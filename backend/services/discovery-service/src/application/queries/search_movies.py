@@ -16,7 +16,7 @@ class SearchMoviesHandler:
         
         tmdb_results = await self.tmdb_client.search_movies(query, page)
         
-        if not tmdb_results:
+        if tmdb_results:
             movies_to_search = tmdb_results[:self.MAX_TORRENT_SEARCHES]
             
             print("*****   XXX TARGET FOUND BY : TMDB *****")

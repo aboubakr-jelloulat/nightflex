@@ -76,6 +76,7 @@ class TMDBClient:
             "page": page,
             "include_adult": False
         }
+        
         async with httpx.AsyncClient() as client:
             response = await client.get(url, params=params)
             response.raise_for_status()

@@ -11,25 +11,6 @@ from src.infrastructure.external_apis.torrent_searcher import TorrentSearcher
 
 router = APIRouter()
 
-searcher = TorrentSearcher()
-
-async def check_torrents(movies: list) -> list:
-    """Check which movies have torrents"""
-    if not movies:
-        return movies
-    
-    for movie in movies:
-        # Extract year from release_date
-        year = movie.get("release_date", "").split("-")[0] if movie.get("release_date") else None
-        
-        # Find torrent
-        torrent = await searcher.find_torrent(movie["title"], year)
-        movie["has_torrent"] = torrent["found"]
-        movie["torrent_source"] = torrent.get("source")
-        movie["torrent_link"] = torrent.get("link")
-    
-    return movies
-
 @router.get("/movies/popular")
 async def get_popular(page: int = 1):
     handler = GetPopularMoviesHandler()
@@ -61,12 +42,8 @@ async def search_movies(query: str, page: int = Query(1, ge=1)):
     handler = SearchMoviesHandler()
     result = await handler.handle(query, page)
     
-    # Check which movies have torrents - only for search
     movies = result.get("results", [])
-    movies = await check_torrents(movies)
-    result["results"] = movies
-    
-    return result
+    return movies
 
 ## Filter
 @router.get("/movies/discover")
