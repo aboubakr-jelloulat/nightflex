@@ -7,7 +7,6 @@ from src.application.queries.get_top_rated_movies import GetTopRatedMoviesHandle
 from src.application.queries.get_latest_movie import GetLatestMovieHandler
 from src.application.queries.get_tranding_movies import GetTrendingMoviesHandler
 from src.application.queries.search_movies import SearchMoviesHandler
-from src.infrastructure.external_apis.torrent_searcher import TorrentSearcher
 
 router = APIRouter()
 
@@ -35,16 +34,6 @@ async def get_trending(time_window: str = "week", page: int = 1):
     movies = await handler.handle(time_window, page)
     return movies 
 
-@router.get("/movies/search")
-async def search_movies(query: str, page: int = Query(1, ge=1)):
-    if not query or len(query.strip()) < 1:
-        raise HTTPException(status_code=400, detail="Search query is required")
-    handler = SearchMoviesHandler()
-    result = await handler.handle(query, page)
-    
-    movies = result.get("results", [])
-    return movies
-
 ## Filter
 @router.get("/movies/discover")
 async def discover_movies(
@@ -58,3 +47,12 @@ async def discover_movies(
     handler = DiscoverMoviesHandler()
     movies = await handler.handle(genre, year, min_rating, sort_by, page)
     return movies 
+
+
+@router.get("/movies/search")
+async def search_movies(query: str, page: int = Query(1, ge=1)):
+    if not query or not query.strip():
+        raise HTTPException(status_code=400, detail="Search query is required")
+    handler = SearchMoviesHandler()
+    result = await handler.handle(query.strip(), page)
+    return result["results"]

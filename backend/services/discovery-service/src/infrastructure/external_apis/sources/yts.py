@@ -1,69 +1,76 @@
 import httpx
-from .base import TorrentSource
 
-class YTSSource(TorrentSource):
-    
-    @property
-    def name(self) -> str:
-        return "YTS"
-    
-    def __init__(self):
-        self.domains = ["yts.lt", "yts.ag"]   # "yts.rs"
-        self.quality_order = ["1080p", "720p", "480p"]
-        self.timeout = 10.0
-    
-    async def search(self, title: str, year: str = None) -> str:
-        """Search YTS API and return magnet link"""
-        
-        for domain in self.domains:
-            result = await self._try_domain(domain, title, year)
-            if result:
-                return result
-        
+from src.core.entities.torrent import Torrent
+
+
+class YTSSource:
+    name = "YTS"
+
+    DOMAINS = ["yts.lt", "yts.ag"]
+    QUALITY_PRIORITY = ["1080p", "720p", "480p"]
+
+    async def search(self, client: httpx.AsyncClient, title: str, year: str = None) -> Torrent | None:
+        """Search YTS across mirror domains, return the best matching Torrent."""
+        for domain in self.DOMAINS:
+            movie = await self._search_domain(client, domain, title, year)
+            if movie:
+                torrent = self._pick_best_torrent(movie)
+                if torrent:
+                    return torrent
         return None
-    
-    async def _try_domain(self, domain: str, title: str, year: str = None) -> str:
-        
-        url = f"https://{domain}/api/v2/list_movies.json"
+
+    async def _search_domain(self, client: httpx.AsyncClient, domain: str, title: str, year: str = None) -> dict | None:
         params = {"query_term": title, "limit": 5}
         if year:
             params["year"] = year
-        
+
         try:
-            async with httpx.AsyncClient(timeout=self.timeout, follow_redirects=True) as client:
-                response = await client.get(url, params=params)
-                
-                if response.status_code != 200:
-                    return None
-                
-                data = response.json()
-                
-                if data.get("status") != "ok":
-                    return None
-                
-                movies = data.get("data", {}).get("movies", [])
-                
-                return self._find_best_torrent(movies, year)
-                
-        except Exception:
+            response = await client.get(f"https://{domain}/api/v2/list_movies.json", params=params)
+            if response.status_code != 200:
+                return None
+            data = response.json()
+        except (httpx.HTTPError, ValueError):
             return None
-    
-    def _find_best_torrent(self, movies: list, year: str = None) -> str:
-        """Find the best quality torrent from movie list"""
-        
+
+        if data.get("status") != "ok":
+            return None
+
+        movies = data.get("data", {}).get("movies") or []
+        return self._match_year(movies, year)
+
+    @staticmethod
+    def _match_year(movies: list[dict], year: str = None) -> dict | None:
+        if not movies:
+            return None
+        if not year:
+            return movies[0]
         for movie in movies:
-            if year and str(movie.get("year")) != str(year):
-                continue
-            
-            torrents = movie.get("torrents", [])
-            
-            for quality in self.quality_order:
-                for torrent in torrents:
-                    if torrent.get("quality") == quality:
-                        # print(f"[YTS] Selected match: {movie.get('title')} ({movie.get('year')}) " f"[{quality}] -> {movie.get('url')}")  ##############
-                        return torrent.get("url")
-            
-            if torrents:
-                return torrents[0].get("url")
-        
-        return None
+            if str(movie.get("year")) == str(year):
+                return movie
+        return None  # a year was given but nothing matched so don't guess a wrong movie
+
+    def _pick_best_torrent(self, movie: dict) -> Torrent | None:
+        """
+        Picks the highest-priority available quality.
+        """
+        torrents = movie.get("torrents") or []
+        if not torrents:
+            return None
+
+        by_quality = {t.get("quality"): t for t in torrents}
+        chosen = next(
+            (by_quality[q] for q in self.QUALITY_PRIORITY if q in by_quality),
+            torrents[0],
+        )
+
+        return Torrent(
+            title=movie["title"],
+            source=self.name,
+            torrent_url=chosen["url"],
+            size=chosen.get("size"),
+            seeders=chosen.get("seeds"),
+            leechers=chosen.get("peers"),
+            poster=movie.get("medium_cover_image") or movie.get("large_cover_image"),
+            rating=movie.get("rating"),
+            year=movie.get("year"),
+        )

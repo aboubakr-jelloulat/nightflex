@@ -1,0 +1,22 @@
+from dataclasses import dataclass
+from typing import Optional
+
+
+@dataclass
+class Torrent:
+    title: str
+    source: str
+
+    torrent_url: str
+    magnet: Optional[str] = None
+
+    size: Optional[str] = None
+    seeders: Optional[int] = None
+    leechers: Optional[int] = None
+
+    poster: Optional[str] = None
+    rating: Optional[float] = None
+    year: Optional[int] = None
+
+    def to_dict(self) -> dict:
+        return {k: v for k, v in self.__dict__.items() if v is not None}

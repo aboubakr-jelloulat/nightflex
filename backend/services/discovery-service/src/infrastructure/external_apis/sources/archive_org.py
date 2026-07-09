@@ -25,7 +25,7 @@ class ArchiveOrgSource:
         return await self._build_torrent(client, identifier, title)
 
     async def _find_identifier(self, client: httpx.AsyncClient, title: str, year: str = None) -> str | None:
-        query = f'title:("{title}") AND mediatype:(movies OR video)'
+        query = f'title:("{title}") AND mediatype:(movies)'
         if year:
             query += f" AND year:({year})"
 
