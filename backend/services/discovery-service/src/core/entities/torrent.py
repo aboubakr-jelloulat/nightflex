@@ -10,6 +10,8 @@ class Torrent:
     torrent_url: str
     magnet: Optional[str] = None
 
+    identifier: Optional[str] = None
+
     size: Optional[str] = None
     seeders: Optional[int] = None
     leechers: Optional[int] = None

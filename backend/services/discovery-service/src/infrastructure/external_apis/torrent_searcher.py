@@ -4,8 +4,8 @@ import logging
 import httpx
 
 from src.core.entities.torrent import Torrent
-from src.infrastructure.external_apis.sources.archive_org import ArchiveOrgSource
 from src.infrastructure.external_apis.sources.yts import YTSSource
+from src.infrastructure.external_apis.sources.pirate_bay import PirateBaySource
 
 logger = logging.getLogger(__name__)
 
@@ -13,7 +13,7 @@ logger = logging.getLogger(__name__)
 class TorrentSearcher:
 
     def __init__(self):
-        self.sources = [YTSSource(), ArchiveOrgSource()]
+        self.sources = [YTSSource(), PirateBaySource()]
         self._client = httpx.AsyncClient(timeout=10.0, follow_redirects=True)
 
     async def close(self):

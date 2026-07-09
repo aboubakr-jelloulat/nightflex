@@ -67,6 +67,7 @@ class YTSSource:
             title=movie["title"],
             source=self.name,
             torrent_url=chosen["url"],
+            identifier=str(movie.get("id")) if movie.get("id") is not None else None,
             size=chosen.get("size"),
             seeders=chosen.get("seeds"),
             leechers=chosen.get("peers"),
