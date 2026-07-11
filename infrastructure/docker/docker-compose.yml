@@ -1,0 +1,23 @@
+x-service-defaults: &service-defaults
+  restart: unless-stopped
+  networks:
+    - nightflex-network
+
+
+services:
+  discovery-service:
+    build:
+      context: ../../backend/services/discovery-service
+      dockerfile: Dockerfile
+    container_name: discovery-service
+    env_file:
+      - ../../backend/services/discovery-service/.env
+    ports:
+      - "8000:8000"
+
+    <<: *service-defaults
+
+
+networks:
+  nightflex-network:
+    driver: bridge
