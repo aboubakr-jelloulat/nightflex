@@ -11,7 +11,7 @@ class SearchMoviesHandler:
     have a real match behind it.
     """
 
-    MAX_TORRENT_SEARCHES = 15
+    MAX_TORRENT_SEARCHES = 80
 
     def __init__(self):
         self.tmdb_client = TMDBClient()

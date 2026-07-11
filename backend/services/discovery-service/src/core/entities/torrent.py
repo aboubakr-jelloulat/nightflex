@@ -7,7 +7,7 @@ class Torrent:
     title: str
     source: str
 
-    torrent_url: str
+    torrent_url: Optional[str] = None
     magnet: Optional[str] = None
 
     identifier: Optional[str] = None

@@ -51,8 +51,7 @@ async def discover_movies(
 
 @router.get("/movies/search")
 async def search_movies(query: str, page: int = Query(1, ge=1)):
-    if not query or not query.strip():
-        raise HTTPException(status_code=400, detail="Search query is required")
+
     handler = SearchMoviesHandler()
     result = await handler.handle(query.strip(), page)
     return result["results"]

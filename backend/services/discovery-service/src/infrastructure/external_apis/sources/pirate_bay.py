@@ -1,16 +1,20 @@
+import os
 from urllib.parse import quote
 
 import httpx
 
+from dotenv import load_dotenv
+
 from src.core.entities.torrent import Torrent
+
+load_dotenv()
 
 # TPB itself runs on this JSON API (tpb.run and similar are just mirror
 # domains fronting the same API) — no official API, but this is the one
 # the real site uses, and what tools like qBittorrent's search plugins hit.
 _SEARCH_URL = "https://apibay.org/q.php"
 
-# apibay returns this exact sentinel row instead of an empty array when
-# nothing matches — has to be filtered out explicitly.
+
 _NO_RESULTS_HASH = "0000000000000000000000000000000000000000"
 
 _TRACKERS = [
@@ -19,6 +23,9 @@ _TRACKERS = [
     "udp://tracker.openbittorrent.com:6969/announce",
     "udp://exodus.desync.com:6969/announce",
 ]
+
+_TMDB_FIND_URL = "https://api.themoviedb.org/3/find/{imdb_id}"
+_TMDB_IMAGE_BASE = "https://image.tmdb.org/t/p/w500"
 
 
 class PirateBaySource:
@@ -43,6 +50,8 @@ class PirateBaySource:
         if not best:
             return None
 
+        poster = await self._get_poster_by_imdb(client, best.get("imdb"))
+
         return Torrent(
             title=best["name"],
             source=self.name,
@@ -51,7 +60,39 @@ class PirateBaySource:
             size=self._format_size(best.get("size")),
             seeders=self._to_int(best.get("seeders")),
             leechers=self._to_int(best.get("leechers")),
+            poster=poster,
         )
+
+    @staticmethod
+    async def _get_poster_by_imdb(client: httpx.AsyncClient, imdb_id: str | None) -> str | None:
+        """
+        apibay doesn't give a poster, but many entries carry an IMDb id.
+        This is a precise id lookup via TMDB's /find endpoint NOT a
+        fuzzy title search — it can't match the wrong movie the way
+        searching TMDB by title/year could, so it doesn't bring back the
+        mismatch problem this module otherwise avoids TMDB for.
+        """
+        if not imdb_id:
+            return None
+
+        api_key = os.getenv("TMDB_API_KEY")
+        if not api_key:
+            return None
+
+        try:
+            response = await client.get(
+                _TMDB_FIND_URL.format(imdb_id=imdb_id), params={"api_key": api_key, "external_source": "imdb_id"},
+            )
+            data = response.json()
+        except (httpx.HTTPError, ValueError):
+            return None
+
+        movie_results = data.get("movie_results") or []
+        if not movie_results:
+            return None
+
+        poster_path = movie_results[0].get("poster_path")
+        return f"{_TMDB_IMAGE_BASE}{poster_path}" if poster_path else None
 
     @staticmethod
     def _pick_best(results: list[dict], year: str = None) -> dict | None:
