@@ -1,17 +1,11 @@
 import os
-from urllib.parse import quote
-
 import httpx
-
+from urllib.parse import quote
 from dotenv import load_dotenv
-
 from src.core.entities.torrent import Torrent
 
 load_dotenv()
 
-# TPB itself runs on this JSON API (tpb.run and similar are just mirror
-# domains fronting the same API) — no official API, but this is the one
-# the real site uses, and what tools like qBittorrent's search plugins hit.
 _SEARCH_URL = "https://apibay.org/q.php"
 
 
@@ -65,13 +59,6 @@ class PirateBaySource:
 
     @staticmethod
     async def _get_poster_by_imdb(client: httpx.AsyncClient, imdb_id: str | None) -> str | None:
-        """
-        apibay doesn't give a poster, but many entries carry an IMDb id.
-        This is a precise id lookup via TMDB's /find endpoint NOT a
-        fuzzy title search — it can't match the wrong movie the way
-        searching TMDB by title/year could, so it doesn't bring back the
-        mismatch problem this module otherwise avoids TMDB for.
-        """
         if not imdb_id:
             return None
 
@@ -81,8 +68,7 @@ class PirateBaySource:
 
         try:
             response = await client.get(
-                _TMDB_FIND_URL.format(imdb_id=imdb_id), params={"api_key": api_key, "external_source": "imdb_id"},
-            )
+                _TMDB_FIND_URL.format(imdb_id=imdb_id), params={"api_key": api_key, "external_source": "imdb_id"},)
             data = response.json()
         except (httpx.HTTPError, ValueError):
             return None
@@ -104,8 +90,6 @@ class PirateBaySource:
             return None
 
         if year:
-            # best-effort: apibay has no separate year field, so fall back
-            # to matching it inside the release name if present
             year_matches = [r for r in candidates if year in r.get("name", "")]
             if year_matches:
                 candidates = year_matches

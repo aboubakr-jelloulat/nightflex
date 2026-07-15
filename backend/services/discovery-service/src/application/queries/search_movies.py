@@ -3,15 +3,8 @@ from src.infrastructure.external_apis.torrent_searcher import TorrentSearcher
 
 
 class SearchMoviesHandler:
-    """
-    TMDB is used ONLY to build good search terms (title year)  its
-    metadata never reaches the response. Everything returned to the
-    client comes from the `Torrent` that was actually found, so the
-    frontend never shows a poster/rating for something that doesn't
-    have a real match behind it.
-    """
 
-    MAX_TORRENT_SEARCHES = 80
+    MAX_TORRENT_SEARCHES = 30
 
     def __init__(self):
         self.tmdb_client = TMDBClient()

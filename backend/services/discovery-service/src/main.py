@@ -3,10 +3,8 @@ from src.api.routes.movies import router as movies_router
 
 app = FastAPI(
     title="Movie Discovery Service",
-    description="Discover movies from TMDB",
+    description="Discover movies from TMDB & GET torrent links from YTS & The Pirate Bay.",
     version="1.0.0"
 )
 
-# Include routes
 app.include_router(movies_router, prefix="/api/v1")
-

@@ -1,5 +1,4 @@
 import httpx
-
 from src.core.entities.torrent import Torrent
 
 
@@ -20,7 +19,7 @@ class YTSSource:
         return None
 
     async def _search_domain(self, client: httpx.AsyncClient, domain: str, title: str, year: str = None) -> dict | None:
-        params = {"query_term": title, "limit": 5}
+        params = {"query_term": title}
         if year:
             params["year"] = year
 
@@ -28,7 +27,7 @@ class YTSSource:
             response = await client.get(f"https://{domain}/api/v2/list_movies.json", params=params)
             if response.status_code != 200:
                 return None
-            data = response.json()
+            data = response.json()  # Parse JSON response into dictionary
         except (httpx.HTTPError, ValueError):
             return None
 
@@ -47,12 +46,10 @@ class YTSSource:
         for movie in movies:
             if str(movie.get("year")) == str(year):
                 return movie
-        return None  # a year was given but nothing matched so don't guess a wrong movie
+        return None
 
     def _pick_best_torrent(self, movie: dict) -> Torrent | None:
-        """
-        Picks the highest-priority available quality.
-        """
+        """Picks the highest priority available quality."""
         torrents = movie.get("torrents") or []
         if not torrents:
             return None
