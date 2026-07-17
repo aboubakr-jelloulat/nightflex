@@ -26,8 +26,7 @@ class SearchMoviesHandler:
         tmdb_results = await self.tmdb_client.search_movies(query, page)
 
         if not tmdb_results:
-            # TMDB found nothing still worth trying the raw query directly.
-            return [{"title": query, "year": None}]
+            return [{"title": query, "year": None}] # TMDB found nothing still worth trying the raw query directly.
 
         candidates = []
         for movie in tmdb_results[: self.MAX_TORRENT_SEARCHES]:
