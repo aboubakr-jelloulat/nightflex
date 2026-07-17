@@ -44,7 +44,8 @@ class PirateBaySource:
         if not best:
             return None
 
-        poster = await self._get_poster_by_imdb(client, best.get("imdb"))
+
+        meta = await self._get_metadata_by_imdb(client, best.get("imdb"))
 
         return Torrent(
             title=best["name"],
@@ -54,31 +55,49 @@ class PirateBaySource:
             size=self._format_size(best.get("size")),
             seeders=self._to_int(best.get("seeders")),
             leechers=self._to_int(best.get("leechers")),
-            poster=poster,
+            poster=meta["poster"],
+            summary=meta["summary"],
+            rating=meta["rating"],
+            year=meta["year"],
         )
 
+
+
+
     @staticmethod
-    async def _get_poster_by_imdb(client: httpx.AsyncClient, imdb_id: str | None) -> str | None:
+    async def _get_metadata_by_imdb(client: httpx.AsyncClient, imdb_id: str | None) -> dict:
+        default_meta = {"poster": None, "summary": None, "rating": None, "year": None}
+        
         if not imdb_id:
-            return None
+            return default_meta
 
         api_key = os.getenv("TMDB_API_KEY")
         if not api_key:
-            return None
+            return default_meta
 
         try:
-            response = await client.get(
-                _TMDB_FIND_URL.format(imdb_id=imdb_id), params={"api_key": api_key, "external_source": "imdb_id"},)
+            response = await client.get(_TMDB_FIND_URL.format(imdb_id=imdb_id), 
+                params={"api_key": api_key, "external_source": "imdb_id"})
             data = response.json()
         except (httpx.HTTPError, ValueError):
-            return None
+            return default_meta
 
         movie_results = data.get("movie_results") or []
         if not movie_results:
-            return None
+            return default_meta
 
-        poster_path = movie_results[0].get("poster_path")
-        return f"{_TMDB_IMAGE_BASE}{poster_path}" if poster_path else None
+        first_match = movie_results[0]
+        poster_path = first_match.get("poster_path")
+        release_date = first_match.get("release_date")
+        
+        return {
+            "poster": f"{_TMDB_IMAGE_BASE}{poster_path}" if poster_path else None,
+            "summary": first_match.get("overview"),
+            "rating": first_match.get("vote_average"),
+            "year": release_date.split("-")[0] if release_date else None
+        }
+
+
 
     @staticmethod
     def _pick_best(results: list[dict], year: str = None) -> dict | None:
