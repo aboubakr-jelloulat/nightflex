@@ -55,10 +55,7 @@ class YTSSource:
             return None
 
         by_quality = {t.get("quality"): t for t in torrents}
-        chosen = next(
-            (by_quality[q] for q in self.QUALITY_PRIORITY if q in by_quality),
-            torrents[0],
-        )
+        chosen = next((by_quality[q] for q in self.QUALITY_PRIORITY if q in by_quality), torrents[0],)
 
         return Torrent(
             title=movie["title"],
@@ -71,4 +68,5 @@ class YTSSource:
             poster=movie.get("medium_cover_image") or movie.get("large_cover_image"),
             rating=movie.get("rating"),
             year=movie.get("year"),
+            summary=movie.get("summary"),
         )

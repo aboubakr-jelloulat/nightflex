@@ -19,6 +19,7 @@ class Torrent:
     poster: Optional[str] = None
     rating: Optional[float] = None
     year: Optional[int] = None
+    summary: Optional[str] = None
 
     def to_dict(self) -> dict:
         return {k: v for k, v in self.__dict__.items() if v is not None}

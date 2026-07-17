@@ -3,7 +3,6 @@ x-service-defaults: &service-defaults
   networks:
     - nightflex-network
 
-
 services:
   discovery-service:
     build:
@@ -14,9 +13,10 @@ services:
       - ../../backend/services/discovery-service/.env
     ports:
       - "8000:8000"
+    volumes:
+      - ../../backend/services/discovery-service:/app
 
     <<: *service-defaults
-
 
 networks:
   nightflex-network:
