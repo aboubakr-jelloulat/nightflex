@@ -18,6 +18,21 @@ services:
 
     <<: *service-defaults
 
+
+  torrent-service-service:
+    build:
+      context: ../../backend/services/torrent-service
+      dockerfile: Dockerfile
+    container_name: torrent-service
+    env_file:
+      - ../../backend/services/torrent-service/.env
+    ports:
+      - "8001:8001"
+    volumes:
+      - ../../backend/services/torrent-service:/app
+
+    <<: *service-defaults
+
 networks:
   nightflex-network:
     driver: bridge
