@@ -1,11 +1,13 @@
 from uuid import uuid4
 from typing import Optional
+
 from fastapi import APIRouter, BackgroundTasks, HTTPException
 from pydantic import BaseModel
 
+from src.infra.redis_client import get_job as get_job_from_redis, save_job
+
 router = APIRouter()
 
-_jobs: dict[str, dict] = {}
 
 class TorrentPayload(BaseModel):
 	title: str
@@ -17,7 +19,6 @@ class TorrentPayload(BaseModel):
 	seeders: Optional[int] = None
 	leechers: Optional[int] = None
 
-
 class JobResponse(BaseModel):
 	job_id: str
 	status: str
@@ -25,21 +26,47 @@ class JobResponse(BaseModel):
 	streamable: bool = False
 	payload: TorrentPayload
 
+import asyncio
+
+import asyncio
 
 async def run_download(job_id: str, payload: TorrentPayload):
-	_jobs[job_id]["status"] = "downloading"
-	_jobs[job_id]["progress"] = 10
+    job = await get_job_from_redis(job_id)
+    if not job:
+        return
 
-	_jobs[job_id]["progress"] = 50
-	_jobs[job_id]["progress"] = 100
-	_jobs[job_id]["status"] = "streamable"
-	_jobs[job_id]["streamable"] = True
+    print(f"job {job_id}: downloading started")
+    job["status"] = "downloading"
+    job["progress"] = 5
+    await save_job(job_id, job)
+
+    await asyncio.sleep(2)
+    print(f"job {job_id}: progress 20")
+    job["progress"] = 20
+    await save_job(job_id, job)
+
+    await asyncio.sleep(2)
+    print(f"job {job_id}: progress 40")
+    job["progress"] = 40
+    await save_job(job_id, job)
+
+    await asyncio.sleep(2)
+    print(f"job {job_id}: streamable now")
+    job["progress"] = 60
+    job["streamable"] = True
+    await save_job(job_id, job)
+
+    await asyncio.sleep(2)
+    job["progress"] = 100
+    job["status"] = "streamable"
+    job["streamable"] = True
+    await save_job(job_id, job)
+    print(f"job {job_id}: finished")
 
 
 @router.get("/torrent/health")
 async def health():
 	return {"status": "healthy"}
-
 
 @router.post("/torrent/start", response_model=JobResponse)
 async def start_torrent(payload: TorrentPayload, background_tasks: BackgroundTasks):
@@ -47,20 +74,22 @@ async def start_torrent(payload: TorrentPayload, background_tasks: BackgroundTas
 		raise HTTPException(status_code=400, detail="magnet or torrent_url is required")
 
 	job_id = str(uuid4())
-	_jobs[job_id] = {
+	initial_job = {
 		"job_id": job_id,
 		"status": "queued",
 		"progress": 0,
 		"streamable": False,
 		"payload": payload.model_dump(),
 	}
-	background_tasks.add_task(run_download, job_id, payload)
-	return _jobs[job_id]
 
+	await save_job(job_id, initial_job)
+	background_tasks.add_task(run_download, job_id, payload)
+
+	return initial_job
 
 @router.get("/torrent/jobs/{job_id}")
 async def get_job(job_id: str):
-	job = _jobs.get(job_id)
+	job = await get_job_from_redis(job_id)
 	if not job:
 		raise HTTPException(status_code=404, detail="job not found")
 	return job
