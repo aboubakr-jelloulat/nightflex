@@ -27,7 +27,7 @@ services:
       - ../../infrastructure/redis/redis.conf:/usr/local/etc/redis/redis.conf:ro
     <<: *service-defaults
 
-  torrent-service:
+  torrent-service-service:
     build:
       context: ../../backend/services/torrent-service
       dockerfile: Dockerfile
