@@ -36,10 +36,12 @@ services:
       - ../../backend/services/torrent-service/.env
     environment:
       - REDIS_URL=redis://redis:6379/0
+      - DOWNLOAD_PATH=/downloads
     ports:
       - "8001:8001"
     volumes:
       - ../../backend/services/torrent-service:/app
+      - torrent-downloads:/downloads
     depends_on:
       - redis
     <<: *service-defaults
@@ -47,3 +49,6 @@ services:
 networks:
   nightflex-network:
     driver: bridge
+
+volumes:
+  torrent-downloads:

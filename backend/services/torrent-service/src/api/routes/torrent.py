@@ -1,9 +1,8 @@
 from uuid import uuid4
 from typing import Optional
-
+import asyncio
 from fastapi import APIRouter, BackgroundTasks, HTTPException
 from pydantic import BaseModel
-
 from src.infra.redis_client import get_job as get_job_from_redis, save_job
 
 router = APIRouter()
@@ -25,10 +24,6 @@ class JobResponse(BaseModel):
 	progress: int = 0
 	streamable: bool = False
 	payload: TorrentPayload
-
-import asyncio
-
-import asyncio
 
 async def run_download(job_id: str, payload: TorrentPayload):
     job = await get_job_from_redis(job_id)
