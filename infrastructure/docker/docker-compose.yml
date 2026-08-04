@@ -17,6 +17,22 @@ services:
       - ../../backend/services/discovery-service:/app
 
     <<: *service-defaults
+  vault:
+    image: hashicorp/vault:latest
+    container_name: vault
+    cap_add:
+      - IPC_LOCK
+    ulimits:
+      memlock:
+          soft: -1
+          hard: -1
+    ports:
+      - "8200:8200"
+    volumes:
+      - ../vault/config:/vault/config
+      - ../vault/data:/vault/file
+    command: server 
+    <<: *service-defaults
 
 networks:
   nightflex-network:
