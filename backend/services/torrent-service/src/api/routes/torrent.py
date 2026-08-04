@@ -131,12 +131,16 @@ async def run_download(job_id: str, payload: TorrentPayload):
 		loop = asyncio.get_running_loop()
 		await asyncio.to_thread(_download_torrent_sync, loop, job_id, payload, job)
 		print(f"job {job_id}: finished")
+	except httpx.HTTPStatusError as exc:
+		job["status"] = "failed"
+		job["error"] = f"torrent_url returned HTTP {exc.response.status_code}: {exc.request.url}"
+		await save_job(job_id, job)
+		print(f"job {job_id}: failed - {job['error']}")
 	except Exception as exc:
 		job["status"] = "failed"
 		job["error"] = str(exc)
 		await save_job(job_id, job)
-		raise
-
+		print(f"job {job_id}: failed - {job['error']}")
 
 @router.get("/torrent/health")
 async def health():
