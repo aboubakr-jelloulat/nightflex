@@ -1,11 +1,15 @@
 from uuid import uuid4
 from typing import Optional
 import asyncio
+import os
+from pathlib import Path
 from fastapi import APIRouter, BackgroundTasks, HTTPException
 from pydantic import BaseModel
 from src.infra.redis_client import get_job as get_job_from_redis, save_job
 
 router = APIRouter()
+DOWNLOAD_PATH = Path(os.getenv("DOWNLOAD_PATH", "/Users/abdennour/Desktop/nightflex/movies"))
+DOWNLOAD_PATH.mkdir(parents=True, exist_ok=True)
 
 
 class TorrentPayload(BaseModel):
@@ -67,6 +71,7 @@ async def health():
 async def start_torrent(payload: TorrentPayload, background_tasks: BackgroundTasks):
 	if not payload.magnet and not payload.torrent_url:
 		raise HTTPException(status_code=400, detail="magnet or torrent_url is required")
+	DOWNLOAD_PATH.mkdir(parents=True, exist_ok=True)
 
 	job_id = str(uuid4())
 	initial_job = {
@@ -74,6 +79,7 @@ async def start_torrent(payload: TorrentPayload, background_tasks: BackgroundTas
 		"status": "queued",
 		"progress": 0,
 		"streamable": False,
+		"download_path": str(DOWNLOAD_PATH),
 		"payload": payload.model_dump(),
 	}
 

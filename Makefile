@@ -8,7 +8,7 @@ discovery:
 	$(COMPOSE) --profile discovery-service up -d --build
 
 torrent:
-	$(COMPOSE) --profile discovery-service up -d --build
+	$(COMPOSE) --profile torrent-service up -d --build
 
 down:
 	$(COMPOSE) down -v

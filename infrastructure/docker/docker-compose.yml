@@ -27,7 +27,7 @@ services:
       - ../../infrastructure/redis/redis.conf:/usr/local/etc/redis/redis.conf:ro
     <<: *service-defaults
 
-  torrent-service-service:
+  torrent-service:
     build:
       context: ../../backend/services/torrent-service
       dockerfile: Dockerfile
@@ -36,12 +36,12 @@ services:
       - ../../backend/services/torrent-service/.env
     environment:
       - REDIS_URL=redis://redis:6379/0
-      - DOWNLOAD_PATH=/downloads
+      - DOWNLOAD_PATH=/Users/abdennour/Desktop/nightflex/movies
     ports:
       - "8001:8001"
     volumes:
       - ../../backend/services/torrent-service:/app
-      - torrent-downloads:/downloads
+      - /Users/abdennour/Desktop/nightflex/movies:/Users/abdennour/Desktop/nightflex/movies
     depends_on:
       - redis
     <<: *service-defaults
