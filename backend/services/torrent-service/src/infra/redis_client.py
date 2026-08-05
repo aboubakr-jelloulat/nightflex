@@ -17,18 +17,19 @@ def torrent_job_key(job_id:str) ->str:
 	return f"torrent_job:{job_id}"
 
 async def save_job(job_id: str, job_data: dict[str, Any]) -> None:
-    client = get_redis_client()
-    await client.set(torrent_job_key(job_id), json.dumps(job_data))
+	client = get_redis_client()
+	await client.set(torrent_job_key(job_id), json.dumps(job_data))
+	await client.expire(torrent_job_key(job_id), 60 * 60 * 24)
 
 
 async def get_job(job_id: str) -> dict[str, Any] | None:
-    client = get_redis_client()
-    raw = await client.get(torrent_job_key(job_id))
-    if not raw:
-        return None
-    return json.loads(raw)
+	client = get_redis_client()
+	raw = await client.get(torrent_job_key(job_id))
+	if not raw:
+		return None
+	return json.loads(raw)
 
 
 async def delete_job(job_id: str) -> None:
-    client = get_redis_client()
-    await client.delete(torrent_job_key(job_id))
+	client = get_redis_client()
+	await client.delete(torrent_job_key(job_id))
