@@ -15,9 +15,40 @@ services:
       - "8000:8000"
     volumes:
       - ../../backend/services/discovery-service:/app
+    <<: *service-defaults
 
+  redis:
+    image: redis:7-alpine
+    container_name: nightflex-redis
+    ports:
+      - "6379:6379"
+    command: ["redis-server", "/usr/local/etc/redis/redis.conf"]
+    volumes:
+      - ../../infrastructure/redis/redis.conf:/usr/local/etc/redis/redis.conf:ro
+    <<: *service-defaults
+
+  torrent-service:
+    build:
+      context: ../../backend/services/torrent-service
+      dockerfile: Dockerfile
+    container_name: torrent-service
+    env_file:
+      - ../../backend/services/torrent-service/.env
+    environment:
+      - REDIS_URL=redis://redis:6379/0
+      - DOWNLOAD_PATH=/Users/abdennour/Desktop/nightflex/movies
+    ports:
+      - "8001:8001"
+    volumes:
+      - ../../backend/services/torrent-service:/app
+      - /Users/abdennour/Desktop/nightflex/movies:/Users/abdennour/Desktop/nightflex/movies
+    depends_on:
+      - redis
     <<: *service-defaults
 
 networks:
   nightflex-network:
     driver: bridge
+
+volumes:
+  torrent-downloads:
