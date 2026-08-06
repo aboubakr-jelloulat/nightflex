@@ -2,32 +2,34 @@ import httpx
 from src.core.entities.torrent import Torrent
 
 
+#   seeder has 100% of the file and only uploads it to others.
+#   leecher is still downloading the file while sharing the pieces they have. 
+#   peer is a general word for any active user connected to the network swarm
+
 class YTSSource:
     name = "YTS"
 
-    DOMAINS = ["yts.lt", "yts.ag"]
+    DOMAIN = "yts.gg"
     QUALITY_PRIORITY = ["1080p", "720p", "480p"]
+    MIN_SEEDS = 1
 
     async def search(self, client: httpx.AsyncClient, title: str, year: str = None) -> Torrent | None:
-        """Search YTS across mirror domains, return the best matching Torrent."""
-        for domain in self.DOMAINS:
-            movie = await self._search_domain(client, domain, title, year)
-            if movie:
-                torrent = self._pick_best_torrent(movie)
-                if torrent:
-                    return torrent
-        return None
+        """Search YTS, return the best available Torrent for the matched movie."""
+        movie = await self._search_domain(client, title, year)
+        if not movie:
+            return None
+        return self._pick_best_torrent(movie)
 
-    async def _search_domain(self, client: httpx.AsyncClient, domain: str, title: str, year: str = None) -> dict | None:
+    async def _search_domain(self, client: httpx.AsyncClient, title: str, year: str = None) -> dict | None:
         params = {"query_term": title}
         if year:
             params["year"] = year
 
         try:
-            response = await client.get(f"https://{domain}/api/v2/list_movies.json", params=params)
+            response = await client.get(f"https://{self.DOMAIN}/api/v2/list_movies.json", params=params)
             if response.status_code != 200:
                 return None
-            data = response.json()  # Parse JSON response into dictionary
+            data = response.json()
         except (httpx.HTTPError, ValueError):
             return None
 
@@ -48,14 +50,37 @@ class YTSSource:
                 return movie
         return None
 
+    def _is_valid_torrent(self, torrent: dict) -> bool:
+        """Reject dead torrents and anything that isn't a real movie file torrent."""
+        seeds = torrent.get("seeds", 0) or 0
+        peers = torrent.get("peers", 0) or 0
+        if seeds < self.MIN_SEEDS and peers < self.MIN_SEEDS:
+            return False  # dead torrent, no source to download from
+
+        quality = torrent.get("quality", "")
+        if quality not in self.QUALITY_PRIORITY:
+            return False
+
+        return True
+
     def _pick_best_torrent(self, movie: dict) -> Torrent | None:
-        """Picks the highest priority available quality."""
         torrents = movie.get("torrents") or []
-        if not torrents:
+
+        valid = [t for t in torrents if self._is_valid_torrent(t)]
+        if not valid:
             return None
 
-        by_quality = {t.get("quality"): t for t in torrents}
-        chosen = next((by_quality[q] for q in self.QUALITY_PRIORITY if q in by_quality), torrents[0],)
+        def score(t):
+            seeds = t.get("seeds", 0) or 0
+            peers = t.get("peers", 0) or 0
+            try:
+                q_rank = self.QUALITY_PRIORITY.index(t.get("quality"))
+            except ValueError:
+                q_rank = len(self.QUALITY_PRIORITY)
+            return (seeds, peers, -q_rank)
+    
+        # higher seeds first, then peers, then better quality 
+        chosen = max(valid, key=score)
 
         return Torrent(
             title=movie["title"],
