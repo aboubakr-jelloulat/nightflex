@@ -34,7 +34,7 @@ class TorrentPayload(BaseModel):
 class JobResponse(BaseModel):
 	job_id: str
 	status: str
-	progress: int = 0
+	progress: float = 0.0
 	streamable: bool = False
 	payload: TorrentPayload
 
@@ -66,7 +66,7 @@ def _download_torrent_sync(loop: asyncio.AbstractEventLoop, job_id: str, payload
 	def update_job(**updates) -> None:
 		_persist_job(loop, job_id, job, **updates)
 
-	def log_progress(status: str | None = None, progress: int | None = None) -> None:
+	def log_progress(status: str | None = None, progress: int | None = None, **kwargs) -> None:
 		nonlocal last_logged_status, last_logged_progress
 		if status is not None and status != last_logged_status:
 			print(f"job {job_id}: status {status}")
@@ -105,20 +105,37 @@ def _download_torrent_sync(loop: asyncio.AbstractEventLoop, job_id: str, payload
 				torrent_file_path.unlink(missing_ok=True)
 
 	last_reported_progress = -1
+	last_update_time = time.time()
+	start_time = time.time()
+	timeout = 3600  # 1 hour timeout
 	while True:
 		status = handle.status()
-		progress = int(status.progress * 100)
+		progress = round(status.progress * 100, 2)
 
-		if progress != last_reported_progress:
-			update_job(progress=progress)
+		current_time = time.time()
+		# Update job if progress changed or every 10 seconds for better visibility
+		if progress != last_reported_progress or (current_time - last_update_time) > 10:
+			# Update with additional diagnostic info
+			update_job(
+				progress=progress,
+				state=status.state.name,
+				num_peers=status.num_peers,
+				num_seeds=status.num_seeds,
+				download_rate=status.download_rate,
+				upload_rate=status.upload_rate
+			)
 			log_progress(progress=progress)
 			last_reported_progress = progress
+			last_update_time = current_time
 
 		if progress >= 100:
 			break
 
-		time.sleep(1)
+		# Check for timeout
+		if current_time - start_time > timeout:
+			raise TimeoutError(f"Torrent download timed out after {timeout} seconds")
 
+		time.sleep(1)
 	update_job(status="streamable", progress=100, streamable=True)
 	log_progress(status="streamable", progress=100)
 
@@ -158,7 +175,7 @@ async def start_torrent(payload: TorrentPayload, background_tasks: BackgroundTas
 	initial_job = {
 		"job_id": job_id,
 		"status": "queued",
-		"progress": 0,
+		"progress": 0.0,
 		"streamable": False,
 		"download_path": str(DOWNLOAD_PATH),
 		"payload": payload.model_dump(),
