@@ -18,6 +18,44 @@ services:
 
     <<: *service-defaults
 
+  auth-service:
+    build:
+      context: ../../backend/services/auth-service
+      dockerfile: Dockerfile
+    container_name: auth-service
+    env_file:
+      - ../../backend/services/auth-service/.env
+    ports:
+      - "8001:8000"
+    volumes:
+      - ../../backend/services/auth-service:/app
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+    <<: *service-defaults
+  
+  postgres:
+    image: postgres:16-alpine
+    container_name: postgres
+    environment:
+      POSTGRES_USER: user
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: auth_db
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U user -d auth_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    <<: *service-defaults
+
 networks:
   nightflex-network:
     driver: bridge
+
+volumes:
+  postgres-data:
