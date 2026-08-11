@@ -27,3 +27,6 @@ env/
 
 # Docker
 docker-compose.override.yml
+infrastructure/vault/init/init.json
+infrastructure/vault/data/*
+!infrastructure/vault/data/.gitkeep
