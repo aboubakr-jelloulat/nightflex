@@ -23,12 +23,6 @@ _TMDB_IMAGE_BASE = "https://image.tmdb.org/t/p/w500"
 
 
 class PirateBaySource:
-    """
-    TPB only ever gives you an info_hash — there's no `.torrent` file URL,
-    only a magnet link built from that hash. `torrent_url` is left unset
-    on purpose; `Torrent` accepts magnet-only results.
-    """
-
     name = "The Pirate Bay"
 
     async def search(self, client: httpx.AsyncClient, title: str, year: str = None) -> Torrent | None:
@@ -43,7 +37,6 @@ class PirateBaySource:
         best = self._pick_best(results, year)
         if not best:
             return None
-
 
         meta = await self._get_metadata_by_imdb(client, best.get("imdb"))
 
@@ -61,13 +54,10 @@ class PirateBaySource:
             year=meta["year"],
         )
 
-
-
-
     @staticmethod
     async def _get_metadata_by_imdb(client: httpx.AsyncClient, imdb_id: str | None) -> dict:
         default_meta = {"poster": None, "summary": None, "rating": None, "year": None}
-        
+
         if not imdb_id:
             return default_meta
 
@@ -76,8 +66,10 @@ class PirateBaySource:
             return default_meta
 
         try:
-            response = await client.get(_TMDB_FIND_URL.format(imdb_id=imdb_id), 
-                params={"api_key": api_key, "external_source": "imdb_id"})
+            response = await client.get(
+                _TMDB_FIND_URL.format(imdb_id=imdb_id),
+                params={"api_key": api_key, "external_source": "imdb_id"},
+            )
             data = response.json()
         except (httpx.HTTPError, ValueError):
             return default_meta
@@ -89,21 +81,20 @@ class PirateBaySource:
         first_match = movie_results[0]
         poster_path = first_match.get("poster_path")
         release_date = first_match.get("release_date")
-        
+
         return {
             "poster": f"{_TMDB_IMAGE_BASE}{poster_path}" if poster_path else None,
             "summary": first_match.get("overview"),
             "rating": first_match.get("vote_average"),
-            "year": release_date.split("-")[0] if release_date else None
+            "year": release_date.split("-")[0] if release_date else None,
         }
-
-
 
     @staticmethod
     def _pick_best(results: list[dict], year: str = None) -> dict | None:
         candidates = [
             r for r in results
             if r.get("info_hash") and r["info_hash"] != _NO_RESULTS_HASH
+            and (PirateBaySource._to_int(r.get("seeders")) or 0) > 0 # # Skip torrents with 0 seeders 
         ]
         if not candidates:
             return None
