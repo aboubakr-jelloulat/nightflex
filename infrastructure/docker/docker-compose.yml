@@ -45,6 +45,7 @@ services:
     depends_on:
       - redis
     <<: *service-defaults
+
   vault:
     image: hashicorp/vault:latest
     container_name: vault
@@ -59,7 +60,28 @@ services:
     volumes:
       - ../vault/config:/vault/config
       - ../vault/data:/vault/file
-    command: server 
+      - ../vault/policies:/vault/policies
+      - ../vault/init:/vault/init
+
+    command: server  -config=/vault/config/vault.hcl
+    <<: *service-defaults
+
+  vault-init:
+    image: hashicorp/vault:latest
+    container_name: vault-init
+    depends_on:
+      - vault
+    volumes:
+       - ../vault/init:/vault/init
+       - ../vault/policies:/vault/policies
+    entrypoint: >
+      /bin/sh -c "
+      apk add --no-cache jq curl >/dev/null &&
+      until curl -s http://vault:8200/v1/sys/health >/dev/null; do sleep 1; done &&
+      /vault/init/bootstrap.sh
+      "
+    networks:
+      - nightflex-network
     <<: *service-defaults
 
 networks:
