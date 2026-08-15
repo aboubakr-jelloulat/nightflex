@@ -1,3 +1,3 @@
-FROM nginx:latest
+FROM owasp/modsecurity-crs:nginx
 
-COPY nginx.conf /etc/nginx/conf.d/default.conf
+COPY nginx.conf /etc/nginx/templates/conf.d/default.conf.template
