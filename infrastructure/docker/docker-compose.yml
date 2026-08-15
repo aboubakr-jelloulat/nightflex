@@ -84,6 +84,20 @@ services:
       - nightflex-network
     <<: *service-defaults
 
+  gateway:
+    build:
+      context: ../../gateway/nginx
+      dockerfile: Dockerfile
+    container_name: gateway
+    environment:
+      PARANOIA: "2"
+      BLOCKING_PARANOIA: "2"
+    depends_on:
+      - discovery-service
+    ports:
+      - "8080:8080"
+    <<: *service-defaults
+
 networks:
   nightflex-network:
     driver: bridge
