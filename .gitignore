@@ -21,6 +21,9 @@ env/
 
 # Project Specific
 *.log
+
+# auth-service notes
+backend/services/auth-service/docs/*
 *.pid
 *.db
 *.sqlite3

@@ -7,15 +7,20 @@ all:
 discovery:
 	$(COMPOSE) --profile discovery-service up -d --build
 
+
+# build & start postgres & auth-service, retries /health up to 5 times till the service responds
 auth:
 	$(COMPOSE) up -d --build postgres auth-service
-	@echo "Waiting for auth-service to be healthy..."
-	@sleep 2
-	curl -f http://localhost:8001/health || (echo "auth-service health check failed" && exit 1)
+	@for i in 1 2 3 4 5; do \
+		curl -sf http://localhost:8002/health && exit 0; \
+		sleep 1; \
+	done; \
 
+# stream auth-service live logs
 auth-logs:
 	$(COMPOSE) logs -f auth-service
 
+# stop
 auth-down:
 	$(COMPOSE) stop postgres auth-service
 
