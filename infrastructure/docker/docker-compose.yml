@@ -17,6 +17,19 @@ services:
       - ../../backend/services/discovery-service:/app
     <<: *service-defaults
 
+  social-service:
+    build:
+      context: ../../backend/services/social-service
+      dockerfile: Dockerfile
+    container_name: social-service
+    env_file:
+      - ../../backend/services/social-service/.env
+    ports:
+      - "8003:8003"
+    volumes:
+      - ../../backend/services/social-service:/app
+    <<: *service-defaults
+
   redis:
     image: redis:7-alpine
     container_name: nightflex-redis
