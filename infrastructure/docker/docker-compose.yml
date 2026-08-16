@@ -4,6 +4,29 @@ x-service-defaults: &service-defaults
     - nightflex-network
 
 services:
+
+  social-db:
+    image: postgres:16-alpine
+    container_name: social-db
+    environment:
+      POSTGRES_DB: social_db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD_FILE: /run/secrets/social_db_root_password
+      POSTGRES_INITDB_ARGS: "--auth-host=scram-sha-256"
+    secrets:
+      - social_db_root_password
+      - social_app_password
+    volumes:
+      - social-db-data:/var/lib/postgresql/data
+      - ../../backend/services/social-service/src/infrastructure/postgres/social/init.sql.template:/docker-entrypoint-initdb.d/00-init.sql.template:ro
+      - ../../backend/services/social-service/src/infrastructure/postgres/social/entrypoint-wrapper.sh:/docker-entrypoint-initdb.d/01-wrapper.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d social_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    <<: *service-defaults
+
   discovery-service:
     build:
       context: ../../backend/services/discovery-service
@@ -24,10 +47,17 @@ services:
     container_name: social-service
     env_file:
       - ../../backend/services/social-service/.env
+    environment:
+      - DATABASE_URL=postgresql://social_app:@social-db:5432/social_db
+    secrets:
+      - social_app_password
     ports:
       - "8003:8003"
     volumes:
       - ../../backend/services/social-service:/app
+    depends_on:
+      social-db:
+        condition: service_healthy
     <<: *service-defaults
 
   redis:
@@ -117,3 +147,11 @@ networks:
 
 volumes:
   torrent-downloads:
+  social-db-data:
+
+
+secrets:
+  social_db_root_password:
+    file: ../secrets/social_db_root_password.txt
+  social_app_password:
+    file: ../secrets/social_app_password.txt

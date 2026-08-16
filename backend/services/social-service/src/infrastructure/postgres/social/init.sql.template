@@ -1,0 +1,73 @@
+-- Needed for gen_random_uuid()
+CREATE EXTENSION IF NOT EXISTS pgcrypto;
+
+CREATE SCHEMA IF NOT EXISTS social;
+
+-- ---------------- watch_history 
+CREATE TABLE social.watch_history (
+    id                 UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id            UUID NOT NULL,
+    movie_id           INTEGER NOT NULL,
+    movie_title        VARCHAR,
+    movie_poster_path  VARCHAR,
+    progress_seconds   INTEGER NOT NULL DEFAULT 0,
+    completed          BOOLEAN NOT NULL DEFAULT false,
+    last_watched_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+
+    CONSTRAINT uq_watch_history_user_movie UNIQUE (user_id, movie_id)
+);
+
+CREATE INDEX idx_watch_history_user_id ON social.watch_history (user_id);
+
+-- ---------------- comments 
+CREATE TABLE social.comments (
+    id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id     UUID NOT NULL,
+    username    VARCHAR NOT NULL,
+    movie_id    INTEGER NOT NULL,
+    content     TEXT NOT NULL,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX idx_comments_movie_id ON social.comments (movie_id);
+CREATE INDEX idx_comments_user_id ON social.comments (user_id);
+
+-- ---------------- auto-update updated_at on comments ----------------
+CREATE OR REPLACE FUNCTION social.set_updated_at()
+RETURNS TRIGGER AS $$
+BEGIN
+    NEW.updated_at = now();
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER trg_comments_updated_at
+BEFORE UPDATE ON social.comments
+FOR EACH ROW
+EXECUTE FUNCTION social.set_updated_at();
+
+-- ============================================================
+-- Least-privilege application role
+-- The app should NOT connect as the postgres superuser.
+-- Password is injected via env var substitution at container init,
+-- see docker-entrypoint note below.
+-- ============================================================
+
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = 'social_app') THEN
+        CREATE ROLE social_app LOGIN PASSWORD :'social_app_password';
+    END IF;
+END
+$$;
+
+GRANT USAGE ON SCHEMA social TO social_app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA social TO social_app;
+ALTER DEFAULT PRIVILEGES IN SCHEMA social
+    GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO social_app;
+
+-- social_app can use sequences/gen_random_uuid but has no DDL rights,
+-- can't touch other schemas, can't create/drop tables.
+REVOKE CREATE ON SCHEMA social FROM social_app;
+REVOKE ALL ON SCHEMA public FROM social_app;
