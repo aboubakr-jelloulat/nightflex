@@ -5,6 +5,24 @@ x-service-defaults: &service-defaults
 
 services:
 
+  cloudbeaver:
+    image: dbeaver/cloudbeaver:latest
+    container_name: cloudbeaver
+    restart: always
+    env_file:
+      - ../.env
+    environment:
+      - CB_SERVER_NAME=DBeaver Cloud
+      - CB_SERVER_URL=${CB_SERVER_URL}
+      - CB_ADMIN_NAME=${CB_ADMIN_NAME}
+      - CB_ADMIN_PASSWORD=${CB_ADMIN_PASSWORD}
+    ports:
+      - "127.0.0.1:8978:8978"   # localhost only  
+    volumes:
+      - cloudbeaver-data:/opt/cloudbeaver/workspace
+      - cloudbeaver-logs:/opt/cloudbeaver/logs
+    <<: *service-defaults
+
   social-db:
     image: postgres:16-alpine
     container_name: social-db
@@ -148,6 +166,8 @@ networks:
 volumes:
   torrent-downloads:
   social-db-data:
+  cloudbeaver-data:
+  cloudbeaver-logs:
 
 
 secrets:
