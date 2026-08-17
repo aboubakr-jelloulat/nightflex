@@ -1,9 +1,9 @@
--- Needed for gen_random_uuid()
+-- The pgcrypto module provides cryptographic functions for PostgreSQL. Needed for gen_random_uuid()
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
 
 CREATE SCHEMA IF NOT EXISTS social;
 
--- ---------------- watch_history 
+------------------ watch_history Table ----------------
 CREATE TABLE social.watch_history (
     id                 UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     user_id            UUID NOT NULL,
@@ -19,7 +19,7 @@ CREATE TABLE social.watch_history (
 
 CREATE INDEX idx_watch_history_user_id ON social.watch_history (user_id);
 
--- ---------------- comments 
+-- ---------------- comments Table ----------------
 CREATE TABLE social.comments (
     id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     user_id     UUID NOT NULL,
@@ -33,7 +33,18 @@ CREATE TABLE social.comments (
 CREATE INDEX idx_comments_movie_id ON social.comments (movie_id);
 CREATE INDEX idx_comments_user_id ON social.comments (user_id);
 
--- ---------------- auto-update updated_at on comments ----------------
+-- ---------------- auto update updated_at on comments ----------------
+
+-- In many applications, you want to know when a record was last modified. For example:
+
+-- A user edits their comment → you want updated_at to reflect that edit time.
+
+-- Without automation, your application code would need to manually set updated_at on every UPDATE.
+
+-- This trigger automates that, ensuring accuracy and reducing application logic.
+
+-- A trigger is a special kind of stored procedure that automatically executes (fires) when certain events occur on a table.
+
 CREATE OR REPLACE FUNCTION social.set_updated_at()
 RETURNS TRIGGER AS $$
 BEGIN
@@ -47,27 +58,42 @@ BEFORE UPDATE ON social.comments
 FOR EACH ROW
 EXECUTE FUNCTION social.set_updated_at();
 
--- ============================================================
--- Least-privilege application role
+
+-- The Principle of Least Privilege (PoLP)
 -- The app should NOT connect as the postgres superuser.
--- Password is injected via env var substitution at container init,
--- see docker-entrypoint note below.
--- ============================================================
+-- Application connects as social_app with limited rights 
+-- Can only read/write specific tables in one schema 
+-- Cannot create/drop tables or schemas
+
+-- Password is injected via env var substitution at container init
+
 
 DO $$
 BEGIN
     IF NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = 'social_app') THEN
         CREATE ROLE social_app LOGIN PASSWORD :'social_app_password';
     END IF;
-END
 $$;
 
+-- USAGE allows the role to "see" and access objects within the schema
 GRANT USAGE ON SCHEMA social TO social_app;
+
+-- Gives full CRUD permissions on all existing tables but cannot create, alter, or drop tables (DDL operations)
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA social TO social_app;
+
+
+-- Any new tables created in the future in the social schema will automatically get these permissions
+-- Without this, you'd need to manually grant permissions for each new table
+
 ALTER DEFAULT PRIVILEGES IN SCHEMA social
     GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO social_app;
 
--- social_app can use sequences/gen_random_uuid but has no DDL rights,
--- can't touch other schemas, can't create/drop tables.
+
+-- Removes ability to create tables, views, or other objects in the schema
 REVOKE CREATE ON SCHEMA social FROM social_app;
+
+
+-- public schema is the default schema where tables go if no schema specified
+-- We revoke ALL permissions to ensure the app doesn't accidentally create objects there
+
 REVOKE ALL ON SCHEMA public FROM social_app;
