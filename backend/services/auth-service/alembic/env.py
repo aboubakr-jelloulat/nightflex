@@ -18,8 +18,6 @@ from src.models import (  # noqa: F401
     refresh_token,
     password_reset_token,
     two_factor_recovery_code,
-    profile,
-    friendship,
 )
 
 # this is the Alembic Config object, which provides
