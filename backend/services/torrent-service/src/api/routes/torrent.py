@@ -84,6 +84,7 @@ def _download_torrent_sync(loop: asyncio.AbstractEventLoop, job_id: str, payload
 
 	if payload.magnet:
 		handle = lt.add_magnet_uri(session, payload.magnet, {"save_path": str(DOWNLOAD_PATH)})
+		handle.set_sequential_download(True)
 	else:
 		if not payload.torrent_url:
 			raise ValueError("torrent_url is required when magnet is missing")
@@ -100,11 +101,13 @@ def _download_torrent_sync(loop: asyncio.AbstractEventLoop, job_id: str, payload
 				raise RuntimeError("failed to create temporary torrent file")
 			info = lt.torrent_info(str(torrent_file_path))
 			handle = session.add_torrent({"ti": info, "save_path": str(DOWNLOAD_PATH)})
+			handle.set_sequential_download(True)
 		finally:
 			if torrent_file_path is not None:
 				torrent_file_path.unlink(missing_ok=True)
 
 	last_reported_progress = -1
+	streamable_set = False
 	last_update_time = time.time()
 	start_time = time.time()
 	timeout = 3600  # 1 hour timeout
@@ -113,9 +116,7 @@ def _download_torrent_sync(loop: asyncio.AbstractEventLoop, job_id: str, payload
 		progress = round(status.progress * 100, 2)
 
 		current_time = time.time()
-		# Update job if progress changed or every 10 seconds for better visibility
 		if progress != last_reported_progress or (current_time - last_update_time) > 10:
-			# Update with additional diagnostic info
 			update_job(
 				progress=progress,
 				state=status.state.name,
@@ -128,9 +129,13 @@ def _download_torrent_sync(loop: asyncio.AbstractEventLoop, job_id: str, payload
 			last_reported_progress = progress
 			last_update_time = current_time
 
+			if not streamable_set and progress >= 12.0:
+				update_job(streamable=True)
+				streamable_set = True
+				log_progress(status="streamable", progress=progress)
+
 		if progress >= 100:
 			break
-
 		# Check for timeout
 		if current_time - start_time > timeout:
 			raise TimeoutError(f"Torrent download timed out after {timeout} seconds")
