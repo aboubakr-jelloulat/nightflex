@@ -68,12 +68,9 @@ EXECUTE FUNCTION social.set_updated_at();
 -- Password is injected via env var substitution at container init
 
 
-DO $$
-BEGIN
-    IF NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = 'social_app') THEN
-        CREATE ROLE social_app LOGIN PASSWORD ':social_app_password';
-    END IF;
-$$;
+SELECT format('CREATE ROLE social_app LOGIN PASSWORD %L', :'social_app_password')
+WHERE NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = 'social_app')
+\gexec
 
 -- USAGE allows the role to "see" and access objects within the schema
 GRANT USAGE ON SCHEMA social TO social_app;
