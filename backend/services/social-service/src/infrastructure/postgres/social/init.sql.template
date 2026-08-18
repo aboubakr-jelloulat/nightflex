@@ -71,7 +71,7 @@ EXECUTE FUNCTION social.set_updated_at();
 DO $$
 BEGIN
     IF NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = 'social_app') THEN
-        CREATE ROLE social_app LOGIN PASSWORD :'social_app_password';
+        CREATE ROLE social_app LOGIN PASSWORD ':social_app_password';
     END IF;
 $$;
 
