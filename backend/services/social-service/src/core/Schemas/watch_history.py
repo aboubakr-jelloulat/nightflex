@@ -92,7 +92,7 @@ class WatchHistoryResponse(WatchHistoryBase):
     }
 
 
-class WatchHistoryblock(BaseModel):
+class WatchHistoryCreateBulk(BaseModel):
     items: list[WatchHistoryCreate] = Field(
         ...,
         min_length=1,
