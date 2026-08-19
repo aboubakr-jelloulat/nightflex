@@ -15,10 +15,9 @@ class CommentBase(BaseModel):
         max_length=50,
         description="Username from Auth Service)"
     )
-    movie_id: int = Field(
+    movie_id: UUID = Field(
         ..., 
-        description="Movie ID from Torrent Service",
-        ge=1
+        description="Movie ID from Torrent Service"
     )
     content: str = Field(
         ..., 
@@ -81,7 +80,7 @@ class CommentResponse(CommentBase):
                 "id": "123e4567-e89b-12d3-a456-426614174000",
                 "user_id": "123e4567-e89b-12d3-a456-426614174001",
                 "username": "ajelloul",
-                "movie_id": 42,
+                "movie_id": "1337e4567-e89b-12d3-a456-426614174002",
                 "content": "dak chi nadi alkhaya dyali! Highly recommend it.",
                 "created_at": "2026-08-24T10:30:00Z",
                 "updated_at": "2026-08-24T10:30:00Z"
@@ -106,7 +105,7 @@ class CommentListResponse(BaseModel):
                         "id": "123e4567-e89b-12d3-a456-426614174000",
                         "user_id": "123e4567-e89b-12d3-a456-426614174001",
                         "username": "ajelloul",
-                        "movie_id": 42,
+                        "movie_id": "1337e4567-e89b-12d3-a456-426614174002",
                         "content": "dak chi nadi alkhaya dyali! Highly recommend it.",
                         "created_at": "2026-08-24T10:30:00Z",
                         "updated_at": "2026-08-24T10:30:00Z"

@@ -16,7 +16,7 @@ class WatchHistoryBase(BaseModel):
         description="User ID from Auth Service"
     )
 
-    movie_id: int = Field(
+    movie_id: UUID = Field(
         ..., 
         description="Movie ID from Torrent Service",
         ge=1
@@ -81,8 +81,8 @@ class WatchHistoryResponse(WatchHistoryBase):
             "example": {
                 "id": "123e4567-e89b-12d3-a456-426614174000",
                 "user_id": "123e4567-e89b-12d3-a456-426614174001",
-                "movie_id": 1337,
-                "movie_title": "Inception",
+                "movie_id": "999e4567-e89b-12d3-a456-426614174002",
+                "movie_title": "Inception 2010",
                 "movie_poster_path": "/path/inception.jpg",
                 "progress_seconds": 3600,
                 "completed": False,

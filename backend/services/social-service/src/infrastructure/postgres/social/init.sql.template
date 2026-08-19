@@ -7,7 +7,7 @@ CREATE SCHEMA IF NOT EXISTS social;
 CREATE TABLE social.watch_history (
     id                 UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     user_id            UUID NOT NULL,
-    movie_id           INTEGER NOT NULL,
+    movie_id           UUID NOT NULL,
     movie_title        VARCHAR,
     movie_poster_path  VARCHAR,
     progress_seconds   INTEGER NOT NULL DEFAULT 0,
@@ -24,7 +24,7 @@ CREATE TABLE social.comments (
     id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     user_id     UUID NOT NULL,
     username    VARCHAR NOT NULL,
-    movie_id    INTEGER NOT NULL,
+    movie_id    UUID NOT NULL,
     content     TEXT NOT NULL,
     created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()

@@ -18,7 +18,7 @@ class WatchHistory(Base):
 
     id = Column(UUID(as_uuid=True), primary_key=True, server_default=func.gen_random_uuid())
     user_id = Column(UUID(as_uuid=True), nullable=False)
-    movie_id = Column(Integer, nullable=False)
+    movie_id = Column(UUID(as_uuid=True), nullable=False)
     movie_title = Column(String, nullable=True)
     movie_poster_path = Column(String, nullable=True)
     progress_seconds = Column(Integer, nullable=False, server_default='0')
