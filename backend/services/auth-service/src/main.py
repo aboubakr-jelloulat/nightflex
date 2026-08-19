@@ -1,6 +1,6 @@
 from fastapi import FastAPI
 
-from src.routes import health
+from src.routes import auth, health
 
 app = FastAPI(title="auth-service")
 
@@ -11,3 +11,4 @@ async def root() -> dict:
 
 
 app.include_router(health.router)
+app.include_router(auth.router)
