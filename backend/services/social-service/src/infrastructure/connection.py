@@ -1,9 +1,12 @@
 from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy.orm import sessionmaker, declarative_base
 from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession
 from sqlalchemy.orm import sessionmaker as async_sessionmaker
-
 from src.infrastructure.config import db_settings
+
+
+# Base factory function to map Python classes to database tables
+Base = declarative_base()
 
 #  Sync Engine for migrations, scripts 
 sync_engine = create_engine(
