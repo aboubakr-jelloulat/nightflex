@@ -2,6 +2,7 @@ import asyncio
 import os
 import re
 import tempfile
+import shutil
 import time
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -30,6 +31,7 @@ class TorrentPayload(BaseModel):
 	size: Optional[str] = None
 	seeders: Optional[int] = None
 	leechers: Optional[int] = None
+	poster: str
 
 class JobResponse(BaseModel):
 	job_id: str
@@ -110,7 +112,7 @@ def _download_torrent_sync(loop: asyncio.AbstractEventLoop, job_id: str, payload
 	streamable_set = False
 	last_update_time = time.time()
 	start_time = time.time()
-	timeout = 3600  # 1 hour timeout
+	timeout = 3600
 	while True:
 		status = handle.status()
 		progress = round(status.progress * 100, 2)
@@ -168,6 +170,23 @@ async def run_download(job_id: str, payload: TorrentPayload):
 async def health():
 	return {"status": "healthy"}
 
+# this is for la kan desk full 
+def is_movie_too_large(movie_size:str | None) -> bool:
+	if not movie_size:
+		return False
+	s = movie_size.strip().upper()
+	if s.endswith("GB"):
+		needed_bytes = float(s[:-2]) * (1024 ** 3)
+	elif s.endswith("MB"):
+		needed_bytes = float(s[:-2]) * (1024 ** 2)
+	elif s.endswith("KB"):
+		needed_bytes = float(s[:-2]) * 1024
+	else:
+		needed_bytes = float(s)
+	needed_bytes = int(needed_bytes)
+	free_bytes = shutil.disk_usage(DOWNLOAD_PATH).free
+	return needed_bytes > free_bytes
+
 @router.post("/torrent/start", response_model=JobResponse)
 async def start_torrent(payload: TorrentPayload, background_tasks: BackgroundTasks):
 	if not payload.magnet and not payload.torrent_url:
@@ -175,7 +194,8 @@ async def start_torrent(payload: TorrentPayload, background_tasks: BackgroundTas
 	if payload.magnet:
 		_validate_magnet(payload.magnet)
 	DOWNLOAD_PATH.mkdir(parents=True, exist_ok=True)
-
+	if is_movie_too_large(payload.size):
+		raise HTTPException(status_code=507,detail= "not enough space in the desk (we dont have money to get more :<)")
 	job_id = str(uuid4())
 	initial_job = {
 		"job_id": job_id,
