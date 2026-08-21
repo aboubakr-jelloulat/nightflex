@@ -2,10 +2,20 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.application.auth import authenticate, issue_token_pair, register
+from src.app.auth import (
+    authenticate,
+    issue_token_pair,
+    register,
+    revoke_refresh_token,
+)
 from src.core.database import get_db
 from src.models.user import User
-from src.schemas.auth import RegisterRequest, LoginRequest, TokenResponse
+from src.schemas.auth import (
+    LoginRequest,
+    LogoutRequest,
+    RegisterRequest,
+    TokenResponse,
+)
 
 router = APIRouter(prefix="/api/v1/auth", tags=["auth"])
 
@@ -26,6 +36,18 @@ async def register_endpoint(
             detail="email or username already taken",
         )
     return await register(session, payload)
+
+
+@router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
+async def logout_endpoint(
+    payload: LogoutRequest,
+    session: AsyncSession = Depends(get_db),
+) -> None:
+    if not await revoke_refresh_token(session, payload.refresh_token):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="invalid or expired refresh token",
+        )
 
 
 @router.post("/login", response_model=TokenResponse)

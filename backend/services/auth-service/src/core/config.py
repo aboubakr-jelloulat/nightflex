@@ -8,7 +8,7 @@ class Settings(BaseSettings):
     DATABASE_URL: str
 
     # JWT
-    JWT_SECRET_KEY: str = "dev-secret-change-me-please-use-at-least-32-bytes"
+    JWT_SECRET_KEY: str = "dev-secret-change-me"
     JWT_ALGORITHM: str = "HS256"
     JWT_ISSUER: str = "auth-service"
     JWT_AUDIENCE: str = "nightflex"

@@ -48,6 +48,20 @@ async def register(session: AsyncSession, payload: RegisterRequest) -> TokenResp
     return await issue_token_pair(session, user)
 
 
+async def revoke_refresh_token(session: AsyncSession, refresh_plain: str) -> bool:
+    result = await session.execute(
+        select(RefreshToken).where(RefreshToken.token_hash == hash_token(refresh_plain))
+    )
+    token = result.scalar_one_or_none()
+    if token is None or token.revoked:
+        return False
+    if token.expires_at.replace(tzinfo=timezone.utc) < datetime.now(timezone.utc):
+        return False
+    token.revoked = True
+    await session.commit()
+    return True
+
+
 async def authenticate(session: AsyncSession, payload: LoginRequest) -> User | None:
     result = await session.execute(select(User).where(User.username == payload.username))
     user = result.scalar_one_or_none()
