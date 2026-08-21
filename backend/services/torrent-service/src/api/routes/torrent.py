@@ -39,7 +39,6 @@ def init_db():
     conn.commit()
     conn.close()
 
-# Initialize database on module load
 init_db()
 
 def get_db_connection():
