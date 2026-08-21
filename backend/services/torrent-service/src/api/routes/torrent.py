@@ -14,22 +14,22 @@ from fastapi import APIRouter, BackgroundTasks, HTTPException
 from pydantic import BaseModel
 
 class TorrentPayload(BaseModel):
-	title: str
-	source: str
-	magnet: Optional[str] = None
-	torrent_url: Optional[str] = None
-	identifier: Optional[str] = None
-	size: Optional[str] = None
-	seeders: Optional[int] = None
-	leechers: Optional[int] = None
-	poster: str
+    title: str
+    source: str
+    magnet: Optional[str] = None
+    torrent_url: Optional[str] = None
+    identifier: Optional[str] = None
+    size: Optional[str] = None
+    seeders: Optional[int] = None
+    leechers: Optional[int] = None
+    poster: str
 
 class JobResponse(BaseModel):
-	job_id: str
-	status: str
-	progress: float = 0.0
-	streamable: bool = False
-	payload: TorrentPayload
+    job_id: str
+    status: str
+    progress: float = 0.0
+    streamable: bool = False
+    payload: TorrentPayload
 
 
 _job_store: Dict[str, dict] = {}
@@ -211,10 +211,14 @@ async def start_torrent(payload: TorrentPayload, background_tasks: BackgroundTas
     if is_movie_too_large(payload.size):
         raise HTTPException(status_code=507, detail="not enough space in the desk (we dont have money to get more :<)")
     job_id = str(uuid4())
+    job_dir = DOWNLOAD_PATH / job_id # each movie aykon ando subdir based in the job_id
+    job_dir.mkdir(parents=True, exist_ok=True)
     initial_job = {
         "job_id": job_id,
         "status": "queued",
         "progress": 0.0,
+        "download_path": str(job_dir), #hada download path
+        "file_name": None, # well be added when the download is 100%
         "streamable": False,
         "download_path": str(DOWNLOAD_PATH),
         "payload": payload.model_dump(),
