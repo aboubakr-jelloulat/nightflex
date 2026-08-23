@@ -4,6 +4,26 @@ x-service-defaults: &service-defaults
     - nightflex-network
 
 services:
+
+  cloudbeaver:
+    image: dbeaver/cloudbeaver:latest
+    container_name: cloudbeaver
+    restart: always
+    env_file:
+      - ../.env
+    environment:
+      - CB_SERVER_NAME=DBeaver Cloud
+      - CB_SERVER_URL=${CB_SERVER_URL}
+      - CB_ADMIN_NAME=${CB_ADMIN_NAME}
+      - CB_ADMIN_PASSWORD=${CB_ADMIN_PASSWORD}
+    ports:
+      - "127.0.0.1:8978:8978"   # localhost only  
+    volumes:
+      - cloudbeaver-data:/opt/cloudbeaver/workspace
+      - cloudbeaver-logs:/opt/cloudbeaver/logs
+    <<: *service-defaults
+
+
   discovery-service:
     build:
       context: ../../backend/services/discovery-service
@@ -17,6 +37,39 @@ services:
       - ../../backend/services/discovery-service:/app
     <<: *service-defaults
 
+  social-service:
+    build:
+      context: ../../backend/services/social-service
+      dockerfile: Dockerfile
+    container_name: social-service
+    env_file:
+      - ../../backend/services/social-service/.env
+    environment:
+      - POSTGRES_USER=social_app
+      - POSTGRES_HOST=social-db
+      - POSTGRES_PORT=5432
+      - POSTGRES_DB=social_db
+    secrets:
+      - social_app_password
+    ports:
+      - "8003:8003"
+    volumes:
+      - ../../backend/services/social-service:/app
+    depends_on:
+      social-db:
+        condition: service_healthy
+    <<: *service-defaults
+
+  redis:
+    image: redis:7-alpine
+    container_name: nightflex-redis
+    ports:
+      - "6379:6379"
+    command: ["redis-server", "/usr/local/etc/redis/redis.conf"]
+    volumes:
+      - ../../infrastructure/redis/redis.conf:/usr/local/etc/redis/redis.conf:ro
+    <<: *service-defaults
+
   torrent-service:
     build:
       context: ../../backend/services/torrent-service
@@ -24,12 +77,68 @@ services:
     container_name: torrent-service
     env_file:
       - ../../backend/services/torrent-service/.env
+    environment:
+      - REDIS_URL=redis://redis:6379/0
+      - DOWNLOAD_PATH=/Users/ajelloul/Desktop/nightflex/movies
     ports:
       - "8001:8001"
     volumes:
       - ../../backend/services/torrent-service:/app
-      - /Users/abdennour/Desktop/nightflex/movies:/Users/abdennour/Desktop/nightflex/movies
-    depends_on: []
+      - /Users/ajelloul/Desktop/nightflex/movies:/Users/ajelloul/Desktop/nightflex/movies
+    depends_on:
+      - redis
+    <<: *service-defaults
+
+  vault:
+    image: hashicorp/vault:latest
+    container_name: vault
+    cap_add:
+      - IPC_LOCK
+    ulimits:
+      memlock:
+          soft: -1
+          hard: -1
+    ports:
+      - "8200:8200"
+    volumes:
+      - ../vault/config:/vault/config
+      - ../vault/data:/vault/file
+      - ../vault/policies:/vault/policies
+      - ../vault/init:/vault/init
+
+    command: server  -config=/vault/config/vault.hcl
+    <<: *service-defaults
+
+  vault-init:
+    image: hashicorp/vault:latest
+    container_name: vault-init
+    depends_on:
+      - vault
+    volumes:
+       - ../vault/init:/vault/init
+       - ../vault/policies:/vault/policies
+    entrypoint: >
+      /bin/sh -c "
+      apk add --no-cache jq curl >/dev/null &&
+      until curl -s http://vault:8200/v1/sys/health >/dev/null; do sleep 1; done &&
+      /vault/init/bootstrap.sh
+      "
+    networks:
+      - nightflex-network
+    <<: *service-defaults
+
+  gateway:
+    build:
+      context: ../../gateway/nginx
+      dockerfile: Dockerfile
+    container_name: gateway
+    environment:
+      PARANOIA: "2"
+      BLOCKING_PARANOIA: "2"
+    depends_on:
+      - discovery-service
+    ports:
+      - "8080:8080"
     <<: *service-defaults
 
 networks:
@@ -38,3 +147,5 @@ networks:
 
 volumes:
   torrent-downloads:
+  cloudbeaver-data:
+  cloudbeaver-logs:
