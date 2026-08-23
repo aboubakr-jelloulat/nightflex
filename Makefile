@@ -14,8 +14,12 @@ torrent:
 
 	$(COMPOSE) down -v
 
-clean: down
-	# docker system prune -af
+clean:
+	$(COMPOSE) down -v
+
+restart: stop all
+# 	docker system prune -af
+
 # 	docker system prune -af --volumes
 
 re: clean all
