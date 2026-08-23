@@ -4,8 +4,6 @@ from src.infrastructure.external_apis.torrent_searcher import TorrentSearcher
 
 class SearchMoviesHandler:
 
-    MAX_TORRENT_SEARCHES = 30
-
     def __init__(self):
         self.tmdb_client = TMDBClient()
         self.torrent_searcher = TorrentSearcher()
@@ -29,7 +27,7 @@ class SearchMoviesHandler:
             return [{"title": query, "year": None}] # TMDB found nothing still worth trying the raw query directly.
 
         candidates = []
-        for movie in tmdb_results[: self.MAX_TORRENT_SEARCHES]:
+        for movie in tmdb_results:
             release_date = movie.get("release_date")
             year = release_date.split("-")[0] if release_date else None
             candidates.append({"title": movie["title"], "year": year})
