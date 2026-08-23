@@ -36,6 +36,7 @@ class JobResponse(BaseModel):
 
 _job_store: Dict[str, dict] = {}
 
+
 def get_job(job_id: str) -> Optional[dict]:
     """Get job from in-memory store"""
     return _job_store.get(job_id)
@@ -45,11 +46,17 @@ async def save_job(job_id: str, job_data: dict) -> None:
     _job_store[job_id] = job_data.copy()
 
 router = APIRouter()
+
+torrent_session = lt.session()
+torrent_session.listen_on(6881, 6891)
+
 DOWNLOAD_PATH = Path(os.getenv("DOWNLOAD_PATH", "/tmp/nightflex/movies"))
 DOWNLOAD_PATH.mkdir(parents=True, exist_ok=True)
 
 _BTIH_HEX_RE = re.compile(r"^[0-9a-fA-F]{40}$")
 _BTIH_BASE32_RE = re.compile(r"^[A-Z2-7]{32}$")
+
+_torrent_handles: Dict[str, lt.torrent_handle] = {} # this for bob to acess each handle via job_id
 
 
 def _validate_magnet(magnet: str) -> None:
@@ -94,11 +101,8 @@ def _download_torrent_sync(loop: asyncio.AbstractEventLoop, job_id: str, payload
     log_progress(status="downloading", progress=0)
     DOWNLOAD_PATH.mkdir(parents=True, exist_ok=True)
 
-    session = lt.session()
-    session.listen_on(6881, 6891)
-
     if payload.magnet:
-        handle = lt.add_magnet_uri(session, payload.magnet, {"save_path": str(DOWNLOAD_PATH)})
+        handle = lt.add_magnet_uri(torrent_session,payload.magnet,{"save_path": str(DOWNLOAD_PATH)})
         handle.set_sequential_download(True)
     else:
         if not payload.torrent_url:
@@ -115,12 +119,12 @@ def _download_torrent_sync(loop: asyncio.AbstractEventLoop, job_id: str, payload
             if torrent_file_path is None:
                 raise RuntimeError("failed to create temporary torrent file")
             info = lt.torrent_info(str(torrent_file_path))
-            handle = session.add_torrent({"ti": info, "save_path": str(DOWNLOAD_PATH)})
+            handle = torrent_session.add_torrent({"ti": info,"save_path": str(DOWNLOAD_PATH)})
             handle.set_sequential_download(True)
         finally:
             if torrent_file_path is not None:
                 torrent_file_path.unlink(missing_ok=True)
-
+    _torrent_handles[job_id] = handle
     last_reported_progress = -1
     streamable_set = False
     last_update_time = time.time()
