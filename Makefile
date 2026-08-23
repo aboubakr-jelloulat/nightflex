@@ -10,7 +10,8 @@ discovery:
 torrent:
 	$(COMPOSE) --profile torrent-service up -d --build
 
-down:
+	docker compose down -v 2>/dev/null || true
+
 	$(COMPOSE) down -v
 
 clean: down
