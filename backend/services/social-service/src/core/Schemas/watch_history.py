@@ -18,8 +18,7 @@ class WatchHistoryBase(BaseModel):
 
     movie_id: UUID = Field(
         ..., 
-        description="Movie ID from Torrent Service",
-        ge=1
+        description="Movie ID from Torrent Service"
     )
 
     movie_title: Optional[str] = Field(
@@ -91,14 +90,33 @@ class WatchHistoryResponse(WatchHistoryBase):
         }
     }
 
-
-class WatchHistoryCreateBulk(BaseModel):
-    items: list[WatchHistoryCreate] = Field(
-        ...,
-        min_length=1,
-        max_length= 100,
-        description= "Create multiple watch history entries in a single request"
-    )
-
-
+class WatchHistoryListResponse(BaseModel):
+    items: list[WatchHistoryResponse] = Field(..., description="List of watch history entries")
+    total: int = Field(..., description="Total number of watch history entries", ge=0)
+    skip: int = Field(..., description="Number of items skipped", ge=0)
+    limit: int = Field(..., description="Items per page", ge=1, le=100)
+    has_more: bool = Field(..., description="Whether there are more items")
+    
+    model_config = {
+        "json_schema_extra": {
+            "example": {
+                "items": [
+                    {
+                        "id": "123e4567-e89b-12d3-a456-426614174000",
+                        "user_id": "123e4567-e89b-12d3-a456-426614174001",
+                        "movie_id": "999e4567-e89b-12d3-a456-426614174002",
+                        "movie_title": "Inception 2010",
+                        "movie_poster_path": "/path/inception.jpg",
+                        "progress_seconds": 3600,
+                        "completed": False,
+                        "last_watched_at": "2026-08-24T23:30:00Z"
+                    }
+                ],
+                "total": 1,
+                "skip": 0,
+                "limit": 20,
+                "has_more": False
+            }
+        }
+    }
 
