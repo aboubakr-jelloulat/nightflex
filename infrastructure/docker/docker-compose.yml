@@ -26,18 +26,20 @@ services:
   social-db:
     image: postgres:16-alpine
     container_name: social-db
+    ports:
+      - "5432:5432"
     environment:
       POSTGRES_DB: social_db
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD_FILE: /run/secrets/social_db_root_password
-      POSTGRES_INITDB_ARGS: "--auth-host=scram-sha-256"
+      POSTGRES_INITDB_ARGS: "--auth-host=scr0am-sha-256"
     secrets:
       - social_db_root_password
       - social_app_password
     volumes:
       - social-db-data:/var/lib/postgresql/data
-      - ../../backend/services/social-service/src/infrastructure/postgres/social/init.sql.template:/docker-entrypoint-initdb.d/00-init.sql.template:ro
-      - ../../backend/services/social-service/src/infrastructure/postgres/social/entrypoint-wrapper.sh:/docker-entrypoint-initdb.d/01-wrapper.sh:ro
+      - ../../backend/services/social-service/src/infrastructure/postgres/bootstrap/init.sql.template:/docker-entrypoint-initdb.d/00-init.sql.template:ro
+      - ../../backend/services/social-service/src/infrastructure/postgres/bootstrap/entrypoint-wrapper.sh:/docker-entrypoint-initdb.d/01-wrapper.sh:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d social_db"]
       interval: 5s
@@ -64,7 +66,7 @@ services:
       dockerfile: Dockerfile
     container_name: social-service
     env_file:
-      - ../../backend/services/social-service/.env
+      - ../../backend/services/social-service/src/.env
     environment:
       - POSTGRES_USER=social_app
       - POSTGRES_HOST=social-db
