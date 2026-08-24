@@ -4,7 +4,7 @@ from sqlalchemy import select, func
 from sqlalchemy.ext.asyncio import AsyncSession
 from src.core.Models.comment import Comment
 from src.core.Schemas.comment import CommentCreate, CommentUpdate
-
+from sqlalchemy.exc import IntegrityError
 class CommentRepository:
     def __init__(self, session: AsyncSession):
         self.session = session
@@ -19,10 +19,15 @@ class CommentRepository:
             content = request.content
         ) # comment = Comment(**request.model_dump())
         self.session.add(comment)
-        await self.session.commit()
-        await self.session.refresh(comment)
-
+        try:
+            await self.session.commit()
+        except IntegrityError:
+            await self.session.rollback()
+            raise 
+        await self.session.refresh(comment)# Give me the current database version of this comment to get create/update at
         return comment
+    
+
 
     async def get_comments_by_movie(self, movie_id: UUID, 
             offset: int = 0, limit: int = 10) -> Tuple[List[Comment], int]:
