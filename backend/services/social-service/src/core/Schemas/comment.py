@@ -120,14 +120,4 @@ class CommentListResponse(BaseModel):
     }
 
 
-class CommentCreateBulk(BaseModel):
-    """
-    Creates multiple comments in a single request.
-    """
-    items: list[CommentCreate] = Field(
-        ...,
-        min_length=1,
-        max_length=50,
-        description="List of comments to create"
-    )
 
