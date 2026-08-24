@@ -1,8 +1,8 @@
 from typing import List, Tuple
 from uuid import UUID
 from fastapi import HTTPException, status
-from src.infrastructure.repositories import CommentRepository
-from src.core.Schemas import (
+from src.infrastructure.repositories.comment_repository import CommentRepository
+from src.core.Schemas.comment import (
     CommentCreate, 
     CommentUpdate, 
     CommentResponse, 
@@ -19,17 +19,7 @@ class CommentService:
         db_comment = await self.repository.create(data)
         return CommentResponse.model_validate(db_comment)
     
-    async def get_comment(self, comment_id: UUID) -> CommentResponse:
-        """Get a comment by ID"""
-        db_comment = await self.repository.get_comment_by_id(comment_id)
-        if not db_comment:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="Comment not found"
-            )
-        
-        return CommentResponse.model_validate(db_comment)
-    
+
     async def get_movie_comments(self, movie_id: UUID,
             offset: int = 0, limit: int = 10) -> CommentListResponse:
         """Get comments for a movie"""
@@ -42,6 +32,19 @@ class CommentService:
             limit=limit,
             has_more=(offset + len(comments)) < total
         )
+    
+    async def get_comment(self, comment_id: UUID) -> CommentResponse:
+        """Get a comment by ID"""
+        db_comment = await self.repository.get_comment_by_id(comment_id)
+        if not db_comment:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Comment not found"
+            )
+        
+        return CommentResponse.model_validate(db_comment)
+    
+    
     
     async def get_user_comments(self, user_id: UUID, offset: int = 0, limit: int = 50) -> CommentListResponse:
         """Get user comments"""
@@ -66,7 +69,7 @@ class CommentService:
             )
         return CommentResponse.model_validate(db_comment)
     
-    async def delete_comment(self, comment_id: UUID) -> None:
+    async def delete_comment(self, comment_id: UUID) -> str:
         """Delete a comment"""
         deleted = await self.repository.delete(comment_id)
         if not deleted:
@@ -74,3 +77,4 @@ class CommentService:
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="Comment not found"
             )
+        return f"Comment with ID {comment_id} deleted successfully"
