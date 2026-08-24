@@ -11,7 +11,6 @@ Base = declarative_base()
 #  Sync Engine for migrations, scripts 
 sync_engine = create_engine(
     db_settings.postgres_sync_connection_string,
-    echo=True,
     pool_size=10,
     max_overflow=20,
 )
@@ -24,8 +23,7 @@ SyncSessionLocal = sessionmaker(
 
 #  Async Engine for endpoints I/O
 async_engine = create_async_engine(
-    db_settings.postgres_connection_string,  
-    echo=True,
+    db_settings.postgres_connection_string,
     pool_size=10,
     max_overflow=20,
     pool_pre_ping=True,
