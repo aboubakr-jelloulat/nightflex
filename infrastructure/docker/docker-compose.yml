@@ -4,6 +4,23 @@ x-service-defaults: &service-defaults
     - nightflex-network
 
 services:
+
+  discovery-cashe:
+    image: redis:7.2-alpine
+    container_name: discovery-cashe
+    ports:
+      - "6379:6379"
+    volumes:
+      - discovery-cashe-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    <<: *service-defaults
+    
+    
+
   discovery-service:
     build:
       context: ../../backend/services/discovery-service
@@ -52,3 +69,5 @@ networks:
 
 volumes:
   torrent-downloads:
+  discovery-cashe-data:
+
