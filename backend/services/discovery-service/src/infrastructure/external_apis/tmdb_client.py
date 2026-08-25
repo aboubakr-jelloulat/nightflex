@@ -10,18 +10,37 @@ class TMDBClient:
         self.api_key = os.getenv("TMDB_API_KEY")
         self.base_url = "https://api.themoviedb.org/3"
 
+        if not self.api_key:
+            raise RuntimeError("TMDB_API_KEY is not configured")
+
+
+    def _handle_exceptions(self, exc):
+        if isinstance(exc, httpx.RequestError):
+            raise RuntimeError(f"An error occurred while requesting {exc.request.url!r}.") from exc
+
+        if isinstance(exc, httpx.HTTPStatusError):
+            raise RuntimeError(
+                f"Error response {exc.response.status_code} "
+                f"while requesting {exc.request.headers.get('Host')!r}.") from exc
+        
+        
+
     async def get_popular_movies(self, page: int = 1):
         url = f"{self.base_url}/movie/popular"
         params = {
             "api_key": self.api_key,
             "page" : page
         }
-        async with httpx.AsyncClient() as client:
-            response = await client.get(url, params=params)
-            response.raise_for_status()
-            data = response.json()
-
-            return data.get("results", [])
+        try:
+            async with httpx.AsyncClient(timeout=10) as client:
+                response = await client.get(url, params=params)
+                response.raise_for_status()
+                data = response.json()
+        except (httpx.RequestError, httpx.HTTPStatusError) as exc:
+            self._handle_exceptions(exc)
+            return []
+        
+        return data.get("results", [])
     
 
 
@@ -31,13 +50,17 @@ class TMDBClient:
             "api_key" : self.api_key,
             "page" : page
         }
-        async with httpx.AsyncClient() as client:
-            response = await client.get(url, params=params)
-            response.raise_for_status()
-            data = response.json()
-
-            return data.get("results", [])
-
+        try:
+            async with httpx.AsyncClient(timeout=10) as client:
+                response = await client.get(url, params=params)
+                response.raise_for_status()
+                data = response.json()
+        except (httpx.RequestError, httpx.HTTPStatusError) as exc:
+            self._handle_exceptions(exc)
+            return []
+        
+        return data.get("results", [])
+        
 
 
     async def get_latest_movie(self):
@@ -45,11 +68,15 @@ class TMDBClient:
         params = {
             "api_key": self.api_key
         }
-        async with httpx.AsyncClient() as client:
-            response = await client.get(url, params=params)
-            response.raise_for_status()
-
-            return response.json()
+        try:
+            async with httpx.AsyncClient(timeout=10) as client:
+                response = await client.get(url, params=params)
+                response.raise_for_status()
+        except (httpx.RequestError, httpx.HTTPStatusError) as exc:
+            self._handle_exceptions(exc)
+            return {}   
+        
+        return response.json()
         
 
 
@@ -59,12 +86,16 @@ class TMDBClient:
             "api_key": self.api_key,
             "page": page
         }
-        async with httpx.AsyncClient() as client:
-            response = await client.get(url, params=params)
-            response.raise_for_status()
-            data = response.json()
+        try:
+            async with httpx.AsyncClient(timeout=10) as client:
+                response = await client.get(url, params=params)
+                response.raise_for_status()
+                data = response.json()
+        except (httpx.RequestError, httpx.HTTPStatusError) as exc:
+            self._handle_exceptions(exc)
+            return []
 
-            return data.get("results", [])
+        return data.get("results", [])
         
 
 
@@ -77,34 +108,14 @@ class TMDBClient:
             "include_adult": False
         }
         
-        async with httpx.AsyncClient() as client:
-            response = await client.get(url, params=params)
-            response.raise_for_status()
-            data = response.json()
-            return data.get("results", [])
+        try:
+            async with httpx.AsyncClient(timeout=10) as client:
+                response = await client.get(url, params=params)
+                response.raise_for_status()
+                data = response.json()
+        except (httpx.RequestError, httpx.HTTPStatusError) as exc:
+            self._handle_exceptions(exc)
+            return []
+        
+        return data.get("results", [])
     
-
-
-    async def discover_movies(self, genre: int = None, year: int = None, min_rating: float = None, sort_by: str = "popularity.desc", page: int = 1):
-
-        url = f"{self.base_url}/discover/movie"
-        params = {
-            "api_key": self.api_key,
-            "sort_by": sort_by,
-            "page": page,
-            "include_adult": False
-        }
-        
-        if genre:
-            params["with_genres"] = genre
-        if year:
-            params["primary_release_year"] = year
-        if min_rating:
-            params["vote_average.gte"] = min_rating
-        
-        async with httpx.AsyncClient() as client:
-            response = await client.get(url, params=params)
-            response.raise_for_status()
-            data = response.json()
-            return data.get("results", [])
-        
