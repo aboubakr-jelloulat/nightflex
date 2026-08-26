@@ -1,5 +1,6 @@
 import httpx
 from src.core.entities.torrent import Torrent
+from src.infrastructure.external_apis.sources.utils import extract_info_hash_from_url
 
 
 #   seeder has 100% of the file and only uploads it to others.
@@ -12,6 +13,7 @@ class YTSSource:
     DOMAIN = "yts.gg"
     QUALITY_PRIORITY = ["1080p", "720p", "480p"]
     MIN_SEEDS = 1
+
 
     async def search(self, client: httpx.AsyncClient, title: str, year: str = None) -> Torrent | None:
         """Search YTS, return the best available Torrent for the matched movie."""
@@ -85,6 +87,7 @@ class YTSSource:
         return Torrent(
             title=movie["title"],
             source=self.name,
+            info_hash=extract_info_hash_from_url(chosen["url"]),
             torrent_url=chosen["url"],
             identifier=str(movie.get("id")) if movie.get("id") is not None else None,
             size=chosen.get("size"),
