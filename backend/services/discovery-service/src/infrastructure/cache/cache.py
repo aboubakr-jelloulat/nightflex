@@ -1,5 +1,5 @@
 from redis.asyncio import Redis
-from conf import RedisConfig as conf
+from src.infrastructure.cache.conf import RedisConfig as conf
 from typing import Optional
 
 redis: Optional[Redis] = None
@@ -22,7 +22,7 @@ async def init_redis():
             host=conf.redis_host,
             port=conf.redis_port,
             db=conf.redis_db,
-            password=conf.redis_password,
+            password=conf.redis_password(),
             decode_responses=True,
             max_connections=10, # creates the pool with 10 connections.
             socket_connect_timeout=5, # if Redis is down it tries for 5 seconds then fails

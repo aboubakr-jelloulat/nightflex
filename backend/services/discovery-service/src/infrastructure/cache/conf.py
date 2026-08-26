@@ -12,7 +12,7 @@ class RedisConfig:
     redis_port: int = int(os.getenv("REDIS_PORT", 6379))
     redis_db: int = int(os.getenv("REDIS_DB", 0))
     
-    @property
+    @classmethod
     def redis_password(self) -> str: 
         secret = read_secret_file("/run/secrets/redis_password.txt") # Docker secrets prod
         if secret:
@@ -27,4 +27,3 @@ class RedisConfig:
             "1. REDIS_PASSWORD in .env file, or\n"
             "2. REDIS_PASSWORD environment variable, or\n"
             "3. Create /run/secrets/redis_password file.txt")
-
