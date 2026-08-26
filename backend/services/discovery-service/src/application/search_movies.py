@@ -1,7 +1,6 @@
 from src.infrastructure.external_apis.tmdb_client import TMDBClient
 from src.infrastructure.external_apis.torrent_searcher import TorrentSearcher
 
-
 class SearchMoviesHandler:
 
     def __init__(self):
@@ -20,7 +19,6 @@ class SearchMoviesHandler:
         }
 
     async def _build_candidates(self, query: str, page: int) -> list[dict]:
-        """Build the (title, year) search terms to try against the torrent sources."""
         tmdb_results = await self.tmdb_client.search_movies(query, page)
 
         if not tmdb_results:
