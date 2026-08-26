@@ -4,6 +4,19 @@ x-service-defaults: &service-defaults
     - nightflex-network
 
 services:
+  discovery-cashe:
+    image: redis:7.2-alpine
+    container_name: discovery-cashe
+    ports:
+      - "6379:6379"
+    volumes:
+      - discovery-cashe-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    <<: *service-defaults
 
   cloudbeaver:
     image: dbeaver/cloudbeaver:latest
@@ -17,12 +30,11 @@ services:
       - CB_ADMIN_NAME=${CB_ADMIN_NAME}
       - CB_ADMIN_PASSWORD=${CB_ADMIN_PASSWORD}
     ports:
-      - "127.0.0.1:8978:8978"   # localhost only  
+      - "127.0.0.1:8978:8978"   # localhost only
     volumes:
       - cloudbeaver-data:/opt/cloudbeaver/workspace
       - cloudbeaver-logs:/opt/cloudbeaver/logs
     <<: *service-defaults
-
 
   discovery-service:
     build:
@@ -35,6 +47,8 @@ services:
       - "8000:8000"
     volumes:
       - ../../backend/services/discovery-service:/app
+    depends_on:
+      - discovery-cashe
     <<: *service-defaults
 
   # social-service:
@@ -83,8 +97,8 @@ services:
       - IPC_LOCK
     ulimits:
       memlock:
-          soft: -1
-          hard: -1
+        soft: -1
+        hard: -1
     ports:
       - "8200:8200"
     volumes:
@@ -92,8 +106,7 @@ services:
       - ../vault/data:/vault/file
       - ../vault/policies:/vault/policies
       - ../vault/init:/vault/init
-
-    command: server  -config=/vault/config/vault.hcl
+    command: server -config=/vault/config/vault.hcl
     <<: *service-defaults
 
   vault-init:
@@ -102,8 +115,8 @@ services:
     depends_on:
       - vault
     volumes:
-       - ../vault/init:/vault/init
-       - ../vault/policies:/vault/policies
+      - ../vault/init:/vault/init
+      - ../vault/policies:/vault/policies
     entrypoint: >
       /bin/sh -c "
       apk add --no-cache jq curl >/dev/null &&
@@ -136,3 +149,4 @@ volumes:
   torrent-downloads:
   cloudbeaver-data:
   cloudbeaver-logs:
+  discovery-cashe-data:
