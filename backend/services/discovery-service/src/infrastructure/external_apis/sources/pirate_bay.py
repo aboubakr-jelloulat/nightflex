@@ -3,6 +3,7 @@ import httpx
 from urllib.parse import quote
 from dotenv import load_dotenv
 from src.core.entities.torrent import Torrent
+from src.infrastructure.external_apis.sources.utils import normalize_info_hash
 
 load_dotenv()
 
@@ -43,6 +44,7 @@ class PirateBaySource:
         return Torrent(
             title=best["name"],
             source=self.name,
+            info_hash=normalize_info_hash(best.get("info_hash")),
             magnet=self._build_magnet(best["name"], best["info_hash"]),
             identifier=best.get("id"),
             size=self._format_size(best.get("size")),
@@ -99,10 +101,10 @@ class PirateBaySource:
         if not candidates:
             return None
 
-        if year:
-            year_matches = [r for r in candidates if year in r.get("name", "")]
-            if year_matches:
-                candidates = year_matches
+        # if year:
+        #     year_matches = [r for r in candidates if year in r.get("name", "")]
+        #     if year_matches:
+        #         candidates = year_matches
 
         return max(candidates, key=lambda r: PirateBaySource._to_int(r.get("seeders")) or 0)
 

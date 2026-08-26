@@ -6,6 +6,8 @@ from typing import Optional
 class Torrent:
     title: str
     source: str
+    
+    info_hash: Optional[str] = None
 
     torrent_url: Optional[str] = None
     magnet: Optional[str] = None

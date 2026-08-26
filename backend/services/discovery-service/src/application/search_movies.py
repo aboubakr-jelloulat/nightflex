@@ -1,14 +1,13 @@
 from src.infrastructure.external_apis.tmdb_client import TMDBClient
 from src.infrastructure.external_apis.torrent_searcher import TorrentSearcher
 
-
 class SearchMoviesHandler:
 
     def __init__(self):
         self.tmdb_client = TMDBClient()
         self.torrent_searcher = TorrentSearcher()
 
-    async def handle(self, query: str, page: int = 1) -> dict:
+    async def search(self, query: str, page: int = 1) -> dict:
         candidates = await self._build_candidates(query, page)
         torrents = await self.torrent_searcher.find_torrents_parallel(candidates)
 
@@ -20,11 +19,10 @@ class SearchMoviesHandler:
         }
 
     async def _build_candidates(self, query: str, page: int) -> list[dict]:
-        """Build the (title, year) search terms to try against the torrent sources."""
         tmdb_results = await self.tmdb_client.search_movies(query, page)
 
         if not tmdb_results:
-            return [{"title": query, "year": None}] # TMDB found nothing still worth trying the raw query directly.
+            return [{"title": query, "year": None}] # TMDB found nothing still worth trying the raw query directly
 
         candidates = []
         for movie in tmdb_results:
