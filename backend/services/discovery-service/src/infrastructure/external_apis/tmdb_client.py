@@ -1,9 +1,15 @@
 import httpx
 import os
 from dotenv import load_dotenv
+from src.infrastructure.cache.decorator import cache
 
 
 load_dotenv()
+
+CACHE_TTL_POPULAR: int = 3600 * 6
+CACHE_TTL_TOP_RATED: int = 3600 * 12
+CACHE_TTL_LATEST: int = 3600
+CACHE_TTL_TRENDING: int = 3600 * 2
 
 class TMDBClient:
     def __init__(self):
@@ -22,14 +28,14 @@ class TMDBClient:
             raise RuntimeError(
                 f"Error response {exc.response.status_code} "
                 f"while requesting {exc.request.headers.get('Host')!r}.") from exc
-        
-        
 
+
+    @cache(ttl=CACHE_TTL_POPULAR, key_prefix="popular")
     async def get_popular_movies(self, page: int = 1):
         url = f"{self.base_url}/movie/popular"
         params = {
             "api_key": self.api_key,
-            "page" : page
+            "page": page
         }
         try:
             async with httpx.AsyncClient(timeout=10) as client:
@@ -41,14 +47,14 @@ class TMDBClient:
             return []
         
         return data.get("results", [])
-    
 
 
+    @cache(ttl=CACHE_TTL_TOP_RATED, key_prefix="top_rated")
     async def get_top_rated_movies(self, page: int = 1):
         url = f"{self.base_url}/movie/top_rated"
         params = {
-            "api_key" : self.api_key,
-            "page" : page
+            "api_key": self.api_key,
+            "page": page
         }
         try:
             async with httpx.AsyncClient(timeout=10) as client:
@@ -60,9 +66,9 @@ class TMDBClient:
             return []
         
         return data.get("results", [])
-        
 
 
+    @cache(ttl=CACHE_TTL_LATEST, key_prefix="latest")
     async def get_latest_movie(self):
         url = f"{self.base_url}/movie/latest"
         params = {
@@ -74,12 +80,12 @@ class TMDBClient:
                 response.raise_for_status()
         except (httpx.RequestError, httpx.HTTPStatusError) as exc:
             self._handle_exceptions(exc)
-            return {}   
+            return {}
         
         return response.json()
-        
 
 
+    @cache(ttl=CACHE_TTL_TRENDING, key_prefix="trending")
     async def get_trending_movies(self, time_window: str = "week", page: int = 1):
         url = f"{self.base_url}/trending/movie/{time_window}"
         params = {
@@ -96,7 +102,6 @@ class TMDBClient:
             return []
 
         return data.get("results", [])
-        
 
 
     async def search_movies(self, query: str, page: int = 1):
@@ -118,4 +123,3 @@ class TMDBClient:
             return []
         
         return data.get("results", [])
-    
