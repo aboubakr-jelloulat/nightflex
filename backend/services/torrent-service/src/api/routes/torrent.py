@@ -10,8 +10,21 @@ from typing import Optional, Dict
 from uuid import uuid4
 import httpx
 import libtorrent as lt
-from fastapi import APIRouter, BackgroundTasks, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from pydantic import BaseModel
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.exc import IntegrityError   # <-- ADDED for race condition
+
+from infrastructure.db.database import AsyncSessionLocal, get_db
+from infrastructure.db.keys import extract_info_hash, info_hash_from_torrent_url
+from infrastructure.db.repository import (
+    create_downloading_record,
+    get_by_tmdb_id,
+    mark_completed,
+    mark_failed,
+    touch_last_accessed,
+)
+
 
 class TorrentPayload(BaseModel):
 	title: str
@@ -24,7 +37,8 @@ class TorrentPayload(BaseModel):
 	leechers: Optional[int] = None
 	poster: str
 	tmdb_id: Optional[str] = None
-ttmdb_id: Optional[str] = None
+	year: Optional[int] = None
+
 
 class JobResponse(BaseModel):
 	job_id: str
@@ -75,13 +89,38 @@ def _validate_magnet(magnet: str) -> None:
         raise HTTPException(status_code=400, detail="magnet contains an invalid info-hash")
 
 
+def _resolve_info_hash(payload: TorrentPayload) -> str:
+    """Best-effort dedupe key for the torrent source itself."""
+    if payload.magnet:
+        return extract_info_hash(payload.magnet)
+    return info_hash_from_torrent_url(payload.torrent_url)
+
+
 def _persist_job(loop: asyncio.AbstractEventLoop, job_id: str, job: dict, **updates) -> None:
     job.update(updates)
     future = asyncio.run_coroutine_threadsafe(save_job(job_id, job.copy()), loop)
     future.result()
 
 
-def _download_torrent_sync(loop: asyncio.AbstractEventLoop, job_id: str, payload: TorrentPayload, job: dict) -> None:
+def _mark_completed_sync(loop: asyncio.AbstractEventLoop, tmdb_id: int, file_path: str, file_name: str, size_bytes: int | None) -> None:
+    async def _run():
+        async with AsyncSessionLocal() as db:
+            await mark_completed(db, tmdb_id=tmdb_id, file_path=file_path, file_name=file_name, size_bytes=size_bytes)
+
+    future = asyncio.run_coroutine_threadsafe(_run(), loop)
+    future.result()
+
+
+def _mark_failed_sync(loop: asyncio.AbstractEventLoop, tmdb_id: int, error_message: str) -> None:
+    async def _run():
+        async with AsyncSessionLocal() as db:
+            await mark_failed(db, tmdb_id=tmdb_id, error_message=error_message)
+
+    future = asyncio.run_coroutine_threadsafe(_run(), loop)
+    future.result()
+
+
+def _download_torrent_sync(loop: asyncio.AbstractEventLoop, job_id: str, payload: TorrentPayload, job: dict, tmdb_id: int) -> None:
     last_logged_status = None
     last_logged_progress = None
 
@@ -163,25 +202,37 @@ def _download_torrent_sync(loop: asyncio.AbstractEventLoop, job_id: str, payload
     update_job(status="streamable", progress=100, streamable=True)
     log_progress(status="streamable", progress=100)
 
+    # Download finished: persist final state to the DB (file info + completed_at).
+    file_name = handle.status().name if hasattr(handle.status(), "name") else None
+    file_path = str(DOWNLOAD_PATH / file_name) if file_name else str(DOWNLOAD_PATH)
+    size_bytes = handle.status().total_wanted if hasattr(handle.status(), "total_wanted") else None
+    _mark_completed_sync(loop, tmdb_id, file_path, file_name or "", size_bytes)
 
-async def run_download(job_id: str, payload: TorrentPayload):
+
+async def run_download(job_id: str, payload: TorrentPayload, tmdb_id: int):
     job = get_job(job_id)
     if not job:
         return
     try:
         loop = asyncio.get_running_loop()
-        await asyncio.to_thread(_download_torrent_sync, loop, job_id, payload, job)
+        await asyncio.to_thread(_download_torrent_sync, loop, job_id, payload, job, tmdb_id)
         print(f"job {job_id}: finished")
     except httpx.HTTPStatusError as exc:
+        error_message = f"torrent_url returned HTTP {exc.response.status_code}: {exc.request.url}"
         job["status"] = "failed"
-        job["error"] = f"torrent_url returned HTTP {exc.response.status_code}: {exc.request.url}"
+        job["error"] = error_message
         await save_job(job_id, job)
-        print(f"job {job_id}: failed - {job['error']}")
+        async with AsyncSessionLocal() as db:
+            await mark_failed(db, tmdb_id=tmdb_id, error_message=error_message)
+        print(f"job {job_id}: failed - {error_message}")
     except Exception as exc:
+        error_message = str(exc)
         job["status"] = "failed"
-        job["error"] = str(exc)
+        job["error"] = error_message
         await save_job(job_id, job)
-        print(f"job {job_id}: failed - {job['error']}")
+        async with AsyncSessionLocal() as db:
+            await mark_failed(db, tmdb_id=tmdb_id, error_message=error_message)
+        print(f"job {job_id}: failed - {error_message}")
 
 
 @router.get("/torrent/health")
@@ -208,14 +259,73 @@ def is_movie_too_large(movie_size: str | None) -> bool:
 
 
 @router.post("/torrent/start", response_model=JobResponse)
-async def start_torrent(payload: TorrentPayload, background_tasks: BackgroundTasks):
+async def start_torrent(payload: TorrentPayload, background_tasks: BackgroundTasks, db: AsyncSession = Depends(get_db)):
     if not payload.magnet and not payload.torrent_url:
         raise HTTPException(status_code=400, detail="magnet or torrent_url is required")
     if payload.magnet:
         _validate_magnet(payload.magnet)
+    if not payload.tmdb_id:
+        raise HTTPException(status_code=400, detail="tmdb_id is required")
+
+    tmdb_id_int = int(payload.tmdb_id)
+    info_hash = _resolve_info_hash(payload)
+
+    # Dedupe: if this movie (by tmdb_id) is already complete/streamable, don't
+    # start a new download.
+    existing = await get_by_tmdb_id(db, tmdb_id_int)
+    if existing is not None and existing.status in ("complete", "streamable"):
+        job_id = str(uuid4())
+        job = {
+            "job_id": job_id,
+            "status": existing.status,
+            "progress": 100.0,
+            "streamable": existing.status == "streamable",
+            "download_path": existing.file_path,
+            "payload": payload.model_dump(),
+        }
+        await save_job(job_id, job)
+        return job
+
     DOWNLOAD_PATH.mkdir(parents=True, exist_ok=True)
     if is_movie_too_large(payload.size):
         raise HTTPException(status_code=507, detail="not enough space in the desk (we dont have money to get more :<)")
+
+    # --- FIXED: handle race condition with try/except IntegrityError ---
+    # Insert or reuse the durable DB record for this movie (status=downloading).
+    if existing is None:
+        try:
+            await create_downloading_record(
+                db,
+                tmdb_id=tmdb_id_int,
+                title=payload.title,
+                year=payload.year,
+                info_hash=info_hash,
+                source_type="magnet" if payload.magnet else "torrent_url",
+                magnet_link=payload.magnet,
+                torrent_url=payload.torrent_url,
+            )
+        except IntegrityError:
+            await db.rollback()
+            existing = await get_by_tmdb_id(db, tmdb_id_int)
+            if existing is None:
+                raise HTTPException(500, "Concurrency conflict while creating movie record")
+            if existing.status in ("complete", "streamable"):
+                job_id = str(uuid4())
+                job = {
+                    "job_id": job_id,
+                    "status": existing.status,
+                    "progress": 100.0,
+                    "streamable": existing.status == "streamable",
+                    "download_path": existing.file_path,
+                    "payload": payload.model_dump(),
+                }
+                await save_job(job_id, job)
+                return job
+            raise HTTPException(
+                status_code=409,
+                detail=f"Movie with tmdb_id {tmdb_id_int} is already being downloaded"
+            )
+
     job_id = str(uuid4())
     initial_job = {
         "job_id": job_id,
@@ -227,7 +337,7 @@ async def start_torrent(payload: TorrentPayload, background_tasks: BackgroundTas
     }
 
     await save_job(job_id, initial_job)
-    background_tasks.add_task(run_download, job_id, payload)
+    background_tasks.add_task(run_download, job_id, payload, tmdb_id_int)
 
     return initial_job
 
