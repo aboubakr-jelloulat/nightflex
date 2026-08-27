@@ -1,28 +1,32 @@
-import asyncio
 import httpx
 from src.core.entities.torrent import Torrent
-from src.infrastructure.external_apis.sources.pirate_bay import PirateBaySource
 from src.infrastructure.external_apis.sources.yts import YTSSource
 
 
 class TorrentSearcher:
-
     def __init__(self):
-        self.sources = [YTSSource(), PirateBaySource()]
+        self.source = YTSSource()
         self._client = httpx.AsyncClient(timeout=10.0, follow_redirects=True)
 
-    async def close(self):
-        await self._client.aclose()
 
-    async def find_torrents(self, title: str, year: str = None) -> list[Torrent]:
-        results = await asyncio.gather(*[source.search(self._client, title, year) for source in self.sources], return_exceptions=True)
+    async def find(self, title: str, year: str = None, tmdb_id: str = None) -> list[Torrent]:
+        async with httpx.AsyncClient() as client:  
+            results = await self.source.search(client, title, year, tmdb_id)
+            return results if results else []
+
+
+    async def find_torrents(self, movies: list[dict]) -> list[Torrent]:
+        if not movies:
+            return []
+
+        all_torrents = []
+        for movie in movies:
+            title = movie.get("title")
+            year = movie.get("year")
+            tmdb_id = movie.get("tmdb_id") 
+
+            torrents = await self.find(title, year, tmdb_id)
+            if torrents:
+                all_torrents.extend(torrents)
         
-        return [r for r in results if r is not None and not isinstance(r, Exception)]
-
-
-    async def find_torrents_parallel(self, movies: list[dict]) -> list[Torrent]:
-        tasks = [self.find_torrents(m.get("title"), m.get("year")) for m in movies]
-        results = await asyncio.gather(*tasks)
-
-        return [torrent for group in results for torrent in group]
-    
+        return all_torrents
