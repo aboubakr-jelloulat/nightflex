@@ -1,11 +1,32 @@
 import httpx
+import re
 from src.core.entities.torrent import Torrent
-from src.infrastructure.external_apis.sources.utils import extract_info_hash_from_url
+
 
 
 #   seeder has 100% of the file and only uploads it to others.
 #   leecher is still downloading the file while sharing the pieces they have. 
 #   peer is a general word for any active user connected to the network swarm
+
+
+class utility:
+
+    _URL_HASH_RE = re.compile(r"([A-F0-9]{40})", re.IGNORECASE)
+
+    @staticmethod
+    def normalize_info_hash(raw: str | None) -> str | None:
+        if not raw:
+            return None
+        return raw.strip().upper()
+
+    @staticmethod
+
+    def extract_info_hash_from_url(url: str | None) -> str | None:  # ✅ No 'self'
+        if not url:
+            return None
+        match = utility._URL_HASH_RE.search(url)
+        return utility.normalize_info_hash(match.group(1)) if match else None
+
 
 class YTSSource:
     name = "YTS"
@@ -15,12 +36,12 @@ class YTSSource:
     MIN_SEEDS = 1
 
 
-    async def search(self, client: httpx.AsyncClient, title: str, year: str = None) -> Torrent | None:
-        """Search YTS, return the best available Torrent for the matched movie."""
+    async def search(self, client: httpx.AsyncClient, title: str, year: str = None, tmdb_id: str = None) -> list[Torrent]:
+        """Search YTS, return all available Torrents for the matched movie."""
         movie = await self._search_domain(client, title, year)
         if not movie:
-            return None
-        return self._pick_best_torrent(movie)
+            return []
+        return self._get_all_torrents(movie, tmdb_id)
 
     async def _search_domain(self, client: httpx.AsyncClient, title: str, year: str = None) -> dict | None:
         params = {"query_term": title}
@@ -65,36 +86,30 @@ class YTSSource:
 
         return True
 
-    def _pick_best_torrent(self, movie: dict) -> Torrent | None:
+    def _get_all_torrents(self, movie: dict, tmdb_id: str = None) -> list[Torrent]:
+        """Return all valid torrents for a movie."""
         torrents = movie.get("torrents") or []
-
-        valid = [t for t in torrents if self._is_valid_torrent(t)]
-        if not valid:
-            return None
-
-        def score(t):
-            seeds = t.get("seeds", 0) or 0
-            peers = t.get("peers", 0) or 0
-            try:
-                q_rank = self.QUALITY_PRIORITY.index(t.get("quality"))
-            except ValueError:
-                q_rank = len(self.QUALITY_PRIORITY)
-            return (seeds, peers, -q_rank)
-    
-        # higher seeds first, then peers, then better quality 
-        chosen = max(valid, key=score)
-
-        return Torrent(
-            title=movie["title"],
-            source=self.name,
-            info_hash=extract_info_hash_from_url(chosen["url"]),
-            torrent_url=chosen["url"],
-            identifier=str(movie.get("id")) if movie.get("id") is not None else None,
-            size=chosen.get("size"),
-            seeders=chosen.get("seeds"),
-            leechers=chosen.get("peers"),
-            poster=movie.get("medium_cover_image") or movie.get("large_cover_image"),
-            rating=movie.get("rating"),
-            year=movie.get("year"),
-            summary=movie.get("summary"),
-        )
+        
+        all_torrents = []
+        for torrent_data in torrents:
+            if not self._is_valid_torrent(torrent_data):
+                continue
+                
+            torrent = Torrent(
+                title=movie["title"],
+                tmdb_id=tmdb_id,
+                source=self.name,
+                info_hash=utility.extract_info_hash_from_url(torrent_data["url"]),
+                torrent_url=torrent_data["url"],
+                identifier=str(movie.get("id")) if movie.get("id") is not None else None,
+                size=torrent_data.get("size"),
+                seeders=torrent_data.get("seeds"),
+                leechers=torrent_data.get("peers"),
+                poster=movie.get("medium_cover_image") or movie.get("large_cover_image"),
+                rating=movie.get("rating"),
+                year=movie.get("year"),
+                summary=movie.get("summary")
+            )
+            all_torrents.append(torrent)
+        
+        return all_torrents
