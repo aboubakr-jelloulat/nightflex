@@ -51,7 +51,7 @@ async def create_downloading_record(
     await db.commit()
     await db.refresh(movie)
     return movie
-
+get_by_tmdb_id
 
 async def mark_completed(
     db: AsyncSession,
