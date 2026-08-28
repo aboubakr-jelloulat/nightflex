@@ -20,8 +20,7 @@ class utility:
         return raw.strip().upper()
 
     @staticmethod
-
-    def extract_info_hash_from_url(url: str | None) -> str | None:  # ✅ No 'self'
+    def extract_info_hash_from_url(url: str | None) -> str | None:
         if not url:
             return None
         match = utility._URL_HASH_RE.search(url)
@@ -60,18 +59,19 @@ class YTSSource:
             return None
 
         movies = data.get("data", {}).get("movies") or []
-        return self._match_year(movies, year)
+        # return self._match_year(movies, year)
+        return movies[0] if movies else None
 
-    @staticmethod
-    def _match_year(movies: list[dict], year: str = None) -> dict | None:
-        if not movies:
-            return None
-        if not year:
-            return movies[0]
-        for movie in movies:
-            if str(movie.get("year")) == str(year):
-                return movie
-        return None
+    # @staticmethod
+    # def _match_year(movies: list[dict], year: str = None) -> dict | None:
+    #     if not movies:
+    #         return None
+    #     if not year:
+    #         return movies[0]
+    #     for movie in movies:
+    #         if str(movie.get("year")) == str(year):
+    #             return movie
+    #     return None
 
     def _is_valid_torrent(self, torrent: dict) -> bool:
         """Reject dead torrents and anything that isn't a real movie file torrent."""
