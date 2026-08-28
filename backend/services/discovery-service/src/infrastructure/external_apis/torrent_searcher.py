@@ -15,12 +15,12 @@ class TorrentSearcher:
             return results if results else []
 
 
-    async def find_torrents(self, movies: list[dict]) -> list[Torrent]:
-        if not movies:
+    async def find_torrents(self, candidates: list[dict]) -> list[Torrent]:
+        if not candidates:
             return []
 
         all_torrents = []
-        for movie in movies:
+        for movie in candidates:
             title = movie.get("title")
             year = movie.get("year")
             tmdb_id = movie.get("tmdb_id") 

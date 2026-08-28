@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, HTTPException, Query, status
 from src.application.movie_service import MovieHandler
 from src.application.search_movies import SearchMoviesHandler
 
@@ -32,6 +32,10 @@ async def get_trending(time_window: str = "week", page: int = Query(1, ge=1)):
 
 @router.get("/search")
 async def search_movies(query: str, page: int = Query(1, ge=1)):
-    result = await movie_search_service.search(query.strip(), page)
+    if not query or not query.strip():
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Search query cannot be empty")
+    results = await movie_search_service.search(query.strip(), page)
 
-    return result["results"]
+    return results

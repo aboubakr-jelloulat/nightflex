@@ -6,10 +6,11 @@ from src.infrastructure.cache.decorator import cache
 
 load_dotenv()
 
-CACHE_TTL_POPULAR: int = 3600 * 6
-CACHE_TTL_TOP_RATED: int = 3600 * 12
+CACHE_TTL_POPULAR: int = 3600
+CACHE_TTL_TOP_RATED: int = 3600 * 6
 CACHE_TTL_LATEST: int = 3600
-CACHE_TTL_TRENDING: int = 3600 * 2
+CACHE_TTL_TRENDING: int = 3600
+CACHE_TTL_SEARCH: int = 60 * 5
 
 class TMDBClient:
     def __init__(self):
@@ -103,7 +104,7 @@ class TMDBClient:
 
         return data.get("results", [])
 
-
+    @cache(ttl=CACHE_TTL_SEARCH, key_prefix="search")
     async def search_movies(self, query: str, page: int = 1):
         url = f"{self.base_url}/search/movie"
         params = {

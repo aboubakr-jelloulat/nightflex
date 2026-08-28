@@ -31,7 +31,7 @@ class SearchMoviesHandler:
                     seen_tmdb_ids.add(tmdb_key)
                 seen_titles.add(title_key)
                 unique_torrents.append(torrent)
-
+                
         return {
             "query": query,
             "page": page,
@@ -44,7 +44,7 @@ class SearchMoviesHandler:
         tmdb_results = await self.tmdb_client.search_movies(query, page)
         if not tmdb_results:
             return []
-
+    
         candidates = []
         for movie in tmdb_results:
             release_date = movie.get("release_date")
