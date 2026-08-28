@@ -29,7 +29,7 @@ async def stream(payload: TorrentPayload, request: Request, bg: BackgroundTasks,
         print(f"***** job_id: {job["job_id"]}")
         while 1:
             current_job = await get_job_endpoint(job["job_id"])
-            print(f"current_job: {current_job.get("job_id")}, {current_job.get("progress")}, {current_job.get("status")}, {current_job.get("streamable")}")
+            print(f"** current_job ** : {current_job.get("job_id")}, progress: {current_job.get("progress")}, status: {current_job.get("status")}, streamable: {current_job.get("streamable")}")
             await sleep(10)
 
         # if current_job["streamable"]:
