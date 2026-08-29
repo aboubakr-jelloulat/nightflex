@@ -11,6 +11,7 @@ from src.app.auth import (
 from src.core.database import get_db
 from src.models.user import User
 from src.schemas.auth import (
+    ErrorResponse,
     LoginRequest,
     LogoutRequest,
     RegisterRequest,
@@ -20,7 +21,17 @@ from src.schemas.auth import (
 router = APIRouter(prefix="/api/v1/auth", tags=["auth"])
 
 
-@router.post("/register", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/register",
+    response_model=TokenResponse,
+    status_code=status.HTTP_201_CREATED,
+    responses={
+        409: {
+            "model": ErrorResponse,
+            "description": "email or username already taken",
+        },
+    },
+)
 async def register_endpoint(
     payload: RegisterRequest,
     session: AsyncSession = Depends(get_db),
@@ -38,7 +49,16 @@ async def register_endpoint(
     return await register(session, payload)
 
 
-@router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
+@router.post(
+    "/logout",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses={
+        401: {
+            "model": ErrorResponse,
+            "description": "invalid or expired refresh token",
+        },
+    },
+)
 async def logout_endpoint(
     payload: LogoutRequest,
     session: AsyncSession = Depends(get_db),
@@ -50,7 +70,16 @@ async def logout_endpoint(
         )
 
 
-@router.post("/login", response_model=TokenResponse)
+@router.post(
+    "/login",
+    response_model=TokenResponse,
+    responses={
+        401: {
+            "model": ErrorResponse,
+            "description": "invalid credentials",
+        },
+    },
+)
 async def login_endpoint(
     payload: LoginRequest,
     session: AsyncSession = Depends(get_db),
