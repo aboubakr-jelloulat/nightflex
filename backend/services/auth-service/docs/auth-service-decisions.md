@@ -1,0 +1,27 @@
+# auth-service Decisions
+
+- [x] Python 3.13 + FastAPI
+- [x] SQLAlchemy async + asyncpg
+- [x] Alembic
+- [x] Port: host 8002 -> container 8000
+- [x] Bind-mount volume for dev
+- [x] .env: DATABASE_URL required + other settings defaulted
+- [x] Passwords: argon2id. Params from config: time_cost=2, memory_cost=19456, parallelism=1, hash_len=32. Hash only, never reversible.
+- [x] JWT: HS256, sub/jti/iss/aud/exp. Access = 15min, Refresh = 7days
+- [ ] OAuth providers: Google + Facebook + 42 Intra
+- [x] Duplicate email -> 409 Conflict
+- [x] Tokens delivered in body + Authorization: Bearer header
+- [ ] Email: stub sender behind interface, gated by EMAIL_ENABLED; FRONTEND_URL for reset links
+- [ ] Testing: pytest + httpx ASGI transport
+- [ ] RabbitMQ: deferred
+- [ ] requirements.txt must add: argon2-cffi, pyjwt, httpx, pytest, pyotp
+- [x] Database (single auth+profile DB)
+- [x] auth + profile are ONE service, ONE DB -> all FKs are real, ON DELETE CASCADE. Cross-service UUIDs only where truly separate
+- [x] Primary keys: UUID (uuid4 default)
+- [x] users: username unique, email unique, password_hash nullable (OAuth-only) is_verified, is_2fa_enabled, two_factor_secret, created_at, updated_at.
+- [x] oauth_links table, one user can link multiple providers. Unique (provider, provider_user_id) + (user_id, provider)
+- [x] refresh_tokens: token_hash unique, expires_at, revoked. Rotation on use. family_id NOT implemented (rejected/deferred).
+- [x] password_reset_tokens: token_hash unique, expires_at, used
+- [x] two_factor_recovery_codes: code_hash unique (hashed), used, single-use backup codes
+- [x] profiles: MERGED into users (first_name, last_name, bio, avatar_url). No separate profiles table.
+- [ ] 2FA: TOTP app (secret on users.two_factor_secret) + hashed recovery codes
