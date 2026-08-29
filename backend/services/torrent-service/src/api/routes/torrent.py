@@ -61,8 +61,19 @@ async def save_job(job_id: str, job_data: dict) -> None:
 
 router = APIRouter()
 
-torrent_session = lt.session()
-torrent_session.listen_on(6881, 6891)
+# --- UPDATED: proper session settings dict instead of deprecated listen_on(),
+# plus DHT/LSD/UPnP/NAT-PMP enabled so the client can actually find peers,
+# and DHT bootstrap routers added. ---
+torrent_session = lt.session({
+    "listen_interfaces": "0.0.0.0:6881",
+    "enable_dht": True,
+    "enable_lsd": True,
+    "enable_upnp": True,
+    "enable_natpmp": True,
+})
+torrent_session.add_dht_router("router.bittorrent.com", 6881)
+torrent_session.add_dht_router("router.utorrent.com", 6881)
+torrent_session.add_dht_router("dht.transmissionbt.com", 6881)
 
 DOWNLOAD_PATH = Path(os.getenv("DOWNLOAD_PATH", "/tmp/nightflex/movies"))
 DOWNLOAD_PATH.mkdir(parents=True, exist_ok=True)
@@ -71,6 +82,11 @@ _BTIH_HEX_RE = re.compile(r"^[0-9a-fA-F]{40}$")
 _BTIH_BASE32_RE = re.compile(r"^[A-Z2-7]{32}$")
 
 _torrent_handles: Dict[str, lt.torrent_handle] = {} # this for bob to acess each handle via job_id
+
+
+def get_handle(job_id: str) -> Optional[lt.torrent_handle]:
+    """Expose the live torrent handle so the stream route can prioritize pieces."""
+    return _torrent_handles.get(job_id)
 
 
 def _validate_magnet(magnet: str) -> None:
@@ -127,19 +143,24 @@ def _download_torrent_sync(loop: asyncio.AbstractEventLoop, job_id: str, payload
     def update_job(**updates) -> None:
         _persist_job(loop, job_id, job, **updates)
 
+    # --- UPDATED: log now prints peers/seeds/state/rate so stalls are visible ---
     def log_progress(status: str | None = None, progress: int | None = None, **kwargs) -> None:
         nonlocal last_logged_status, last_logged_progress
         if status is not None and status != last_logged_status:
             print(f"job {job_id}: status {status}")
             last_logged_status = status
         if progress is not None and progress != last_logged_progress:
-            print(f"job {job_id}: progress {progress}%")
+            print(
+                f"job {job_id}: progress {progress}% "
+                f"peers={kwargs.get('num_peers')} seeds={kwargs.get('num_seeds')} "
+                f"state={kwargs.get('state')} down={kwargs.get('download_rate')}B/s"
+            )
             last_logged_progress = progress
 
     update_job(status="downloading", progress=0, streamable=False)
     log_progress(status="downloading", progress=0)
     DOWNLOAD_PATH.mkdir(parents=True, exist_ok=True)
-
+    print("****************  derna mkdir hahahah   *********")
     if payload.magnet:
         handle = lt.add_magnet_uri(torrent_session,payload.magnet,{"save_path": str(DOWNLOAD_PATH)})
         handle.set_sequential_download(True)
@@ -164,11 +185,31 @@ def _download_torrent_sync(loop: asyncio.AbstractEventLoop, job_id: str, payload
             if torrent_file_path is not None:
                 torrent_file_path.unlink(missing_ok=True)
     _torrent_handles[job_id] = handle
+
+    # Wait briefly for metadata so we can expose file size/piece info to the
+    # stream route right away (magnet links don't have this until libtorrent
+    # fetches metadata from peers/DHT).
+    meta_wait_start = time.time()
+    while not handle.status().has_metadata and time.time() - meta_wait_start < 30:
+        time.sleep(0.5)
+    if handle.status().has_metadata:
+        info = handle.torrent_file()
+        update_job(
+            total_size=info.total_size(),
+            piece_length=info.piece_length(),
+            num_pieces=info.num_pieces(),
+        )
+
     last_reported_progress = -1
     streamable_set = False
     last_update_time = time.time()
     start_time = time.time()
     timeout = 3600
+    # --- ADDED: stall detection so a dead torrent (0 peers) fails fast
+    # instead of hanging silently for the full hour-long timeout. ---
+    stall_timeout = 120
+    last_progress_change_time = time.time()
+
     while True:
         status = handle.status()
         progress = round(status.progress * 100, 2)
@@ -183,7 +224,13 @@ def _download_torrent_sync(loop: asyncio.AbstractEventLoop, job_id: str, payload
                 download_rate=status.download_rate,
                 upload_rate=status.upload_rate
             )
-            log_progress(progress=progress)
+            log_progress(
+                progress=progress,
+                num_peers=status.num_peers,
+                num_seeds=status.num_seeds,
+                state=status.state.name,
+                download_rate=status.download_rate,
+            )
             last_reported_progress = progress
             last_update_time = current_time
 
@@ -192,11 +239,22 @@ def _download_torrent_sync(loop: asyncio.AbstractEventLoop, job_id: str, payload
                 streamable_set = True
                 log_progress(status="streamable", progress=progress)
 
+        # --- ADDED: track whether real progress is being made ---
+        if progress != last_reported_progress:
+            last_progress_change_time = current_time
+
         if progress >= 100:
             break
         # Check for timeout
         if current_time - start_time > timeout:
             raise TimeoutError(f"Torrent download timed out after {timeout} seconds")
+
+        # --- ADDED: fail fast if there are no peers and no progress for a while ---
+        if status.num_peers == 0 and (current_time - last_progress_change_time) > stall_timeout:
+            raise TimeoutError(
+                f"No peers found for {stall_timeout}s — torrent appears dead "
+                f"(seeders reported by source: {payload.seeders})"
+            )
 
         time.sleep(1)
     update_job(status="streamable", progress=100, streamable=True)
