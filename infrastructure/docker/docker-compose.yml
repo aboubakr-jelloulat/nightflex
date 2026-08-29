@@ -2,7 +2,9 @@ x-service-defaults: &service-defaults
   restart: unless-stopped
   networks:
     - nightflex-network
-
+secrets:
+  postgres_password:
+    file: ../../secrets/postgres_password.txt
 services:
   discovery-cashe:
     image: redis:7.2-alpine
@@ -79,10 +81,13 @@ services:
     image: postgres:16-alpine
     container_name: nightflex-postgres
     restart: unless-stopped
-    env_file:
-    - ../../backend/services/torrent-service/.env 
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-nightflex}
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+      POSTGRES_DB: ${POSTGRES_DB:-nightflex_torrent}
     volumes:
       - pgdata:/var/lib/postgresql/data
+      - ../../backend/services/torrent-service/infrastructure/bootstrap/init.sql:/docker-entrypoint-initdb.d/00-init.sql:ro
     ports:
       - "5432:5432"
     healthcheck:
@@ -90,7 +95,9 @@ services:
       timeout: 5s
       interval: 5s
       retries: 5
-    <<: *service-defaults 
+    secrets:
+      - postgres_password
+    <<: *service-defaults
 
   torrent-service:
     build:
