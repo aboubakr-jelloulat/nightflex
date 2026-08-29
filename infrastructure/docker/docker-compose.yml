@@ -209,6 +209,23 @@ services:
     devices:
       - /dev/kmsg:/dev/kmsg
     <<: *service-defaults
+  grafana:
+    image: grafana/grafana:10.4.2
+    container_name: nightflex-grafana
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+    volumes:
+      - ../monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ../monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      - prometheus
+    <<: *service-defaults
 
 
 networks:
@@ -222,3 +239,4 @@ volumes:
   discovery-cashe-data:
   pgdata:
   prometheus-data:
+  grafana-data:
