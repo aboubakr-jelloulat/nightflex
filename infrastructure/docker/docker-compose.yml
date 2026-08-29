@@ -4,72 +4,6 @@ x-service-defaults: &service-defaults
     - nightflex-network
 
 services:
-  discovery-service:
-    build:
-      context: ../../backend/services/discovery-service
-      dockerfile: Dockerfile
-    container_name: discovery-service
-    env_file:
-      - ../../backend/services/discovery-service/.env
-    ports:
-      - "8000:8000"
-    volumes:
-      - ../../backend/services/discovery-service:/app
-    depends_on:
-      - discovery-cashe
-    <<: *service-defaults
-
-  discovery-cashe:
-    image: redis:7.2-alpine
-    container_name: discovery-cashe
-    ports:
-      - "6379:6379"
-    volumes:
-      - discovery-cashe-data:/data
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-    <<: *service-defaults
-
-  auth-service:
-    build:
-      context: ../../backend/services/auth-service
-      dockerfile: Dockerfile
-    container_name: auth-service
-    env_file:
-      - ../../backend/services/auth-service/.env
-    ports:
-      - "8002:8000"
-    depends_on:
-      auth-db:
-        condition: service_healthy
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
-      interval: 5s
-      timeout: 5s
-      retries: 5
-    <<: *service-defaults
-
-  auth-db:
-    image: postgres:16-alpine
-    container_name: auth-db
-    environment:
-      POSTGRES_USER: user
-      POSTGRES_PASSWORD: password
-      POSTGRES_DB: auth_db
-    volumes:
-      - auth-db-data:/var/lib/postgresql/data
-    ports:
-      - "5433:5432"
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U user -d auth_db"]
-      interval: 5s
-      timeout: 5s
-      retries: 5
-    <<: *service-defaults
-
   frontend:
     build:
       context: ../../frontend
@@ -77,66 +11,10 @@ services:
     container_name: frontend
     ports:
       - "3000:80"
-    depends_on:
-      auth-service:
-        condition: service_healthy
-    <<: *service-defaults
-
-  cloudbeaver:
-    image: dbeaver/cloudbeaver:latest
-    container_name: cloudbeaver
-    restart: always
-    environment:
-      - CB_SERVER_NAME=DBeaver Cloud
-      - CB_SERVER_URL=http://localhost:8978
-      - CB_ADMIN_NAME=admin
-      - CB_ADMIN_PASSWORD=admin
-    ports:
-      - "127.0.0.1:8978:8978"
-    volumes:
-      - cloudbeaver-data:/opt/cloudbeaver/workspace
-      - cloudbeaver-logs:/opt/cloudbeaver/logs
-    <<: *service-defaults
-
-  vault:
-    image: hashicorp/vault:latest
-    container_name: vault
-    cap_add:
-      - IPC_LOCK
-    ulimits:
-      memlock:
-        soft: -1
-        hard: -1
-    ports:
-      - "8200:8200"
-    volumes:
-      - ../vault/config:/vault/config
-      - ../vault/data:/vault/file
-      - ../vault/policies:/vault/policies
-      - ../vault/init:/vault/init
-    command: server -config=/vault/config/vault.hcl
-    <<: *service-defaults
-
-  gateway:
-    build:
-      context: ../../gateway/nginx
-      dockerfile: Dockerfile
-    container_name: gateway
-    environment:
-      PARANOIA: "2"
-      BLOCKING_PARANOIA: "2"
-    depends_on:
-      - discovery-service
-    ports:
-      - "8080:8080"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     <<: *service-defaults
 
 networks:
   nightflex-network:
     driver: bridge
-
-volumes:
-  auth-db-data:
-  discovery-cashe-data:
-  cloudbeaver-data:
-  cloudbeaver-logs:
