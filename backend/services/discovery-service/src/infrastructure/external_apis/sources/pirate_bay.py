@@ -1,6 +1,7 @@
 import os
 import httpx
 from urllib.parse import quote
+from typing import Optional
 from dotenv import load_dotenv
 from src.core.entities.torrent import Torrent
 from src.infrastructure.external_apis.sources.utils import normalize_info_hash
@@ -8,16 +9,11 @@ from src.infrastructure.external_apis.sources.utils import normalize_info_hash
 load_dotenv()
 
 _SEARCH_URL = "https://apibay.org/q.php"
-
-
 _NO_RESULTS_HASH = "0000000000000000000000000000000000000000"
 
 _TRACKERS = [
     "udp://tracker.opentrackr.org:1337/announce",
-    "udp://open.tracker.cl:1337/announce",
-    "udp://tracker.openbittorrent.com:6969/announce",
-    "udp://exodus.desync.com:6969/announce",
-]
+    "udp://open.tracker.cl:1337/announce"]
 
 _TMDB_FIND_URL = "https://api.themoviedb.org/3/find/{imdb_id}"
 _TMDB_IMAGE_BASE = "https://image.tmdb.org/t/p/w500"
@@ -26,11 +22,11 @@ _TMDB_IMAGE_BASE = "https://image.tmdb.org/t/p/w500"
 class PirateBaySource:
     name = "The Pirate Bay"
 
-    async def search(self, client: httpx.AsyncClient, title: str, year: str = None) -> Torrent | None:
+    async def search(self, client: httpx.AsyncClient, title: str, year: str = None, tmdb_id: str = None) -> Optional[Torrent]:
         query = f"{title} {year}" if year else title
 
         try:
-            response = await client.get(_SEARCH_URL, params={"q": query})
+            response = await client.get(_SEARCH_URL, params={"q": query}, timeout=10.0)
             results = response.json()
         except (httpx.HTTPError, ValueError):
             return None
@@ -53,11 +49,12 @@ class PirateBaySource:
             poster=meta["poster"],
             summary=meta["summary"],
             rating=meta["rating"],
-            year=meta["year"],
+            year=meta["year"] or year, 
+            tmdb_id=tmdb_id
         )
 
     @staticmethod
-    async def _get_metadata_by_imdb(client: httpx.AsyncClient, imdb_id: str | None) -> dict:
+    async def _get_metadata_by_imdb(client: httpx.AsyncClient, imdb_id: Optional[str]) -> dict:
         default_meta = {"poster": None, "summary": None, "rating": None, "year": None}
 
         if not imdb_id:
@@ -69,9 +66,7 @@ class PirateBaySource:
 
         try:
             response = await client.get(
-                _TMDB_FIND_URL.format(imdb_id=imdb_id),
-                params={"api_key": api_key, "external_source": "imdb_id"},
-            )
+                _TMDB_FIND_URL.format(imdb_id=imdb_id), params={"api_key": api_key, "external_source": "imdb_id"}, timeout=5.0 )
             data = response.json()
         except (httpx.HTTPError, ValueError):
             return default_meta
@@ -92,20 +87,13 @@ class PirateBaySource:
         }
 
     @staticmethod
-    def _pick_best(results: list[dict], year: str = None) -> dict | None:
+    def _pick_best(results: list[dict], year: str = None) -> Optional[dict]:
         candidates = [
-            r for r in results
-            if r.get("info_hash") and r["info_hash"] != _NO_RESULTS_HASH
-            and (PirateBaySource._to_int(r.get("seeders")) or 0) > 0 # # Skip torrents with 0 seeders 
+            r for r in results if r.get("info_hash") and r["info_hash"] != _NO_RESULTS_HASH
+            and int(r.get("seeders", 0) or 0) > 0
         ]
         if not candidates:
             return None
-
-        # if year:
-        #     year_matches = [r for r in candidates if year in r.get("name", "")]
-        #     if year_matches:
-        #         candidates = year_matches
-
         return max(candidates, key=lambda r: PirateBaySource._to_int(r.get("seeders")) or 0)
 
     @staticmethod
@@ -114,14 +102,14 @@ class PirateBaySource:
         return f"magnet:?xt=urn:btih:{info_hash}&dn={quote(name)}&{trackers}"
 
     @staticmethod
-    def _to_int(value) -> int | None:
+    def _to_int(value) -> Optional[int]:
         try:
             return int(value)
         except (TypeError, ValueError):
             return None
 
     @staticmethod
-    def _format_size(value) -> str | None:
+    def _format_size(value) -> Optional[str]:
         total_bytes = PirateBaySource._to_int(value)
         if not total_bytes:
             return None
