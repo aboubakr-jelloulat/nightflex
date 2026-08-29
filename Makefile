@@ -1,5 +1,4 @@
-
-COMPOSE	:= docker compose -f infrastructure/docker/docker-compose.yml 
+COMPOSE	:= docker compose -f infrastructure/docker/docker-compose.yml
 
 all:
 	$(COMPOSE) up -d --build
@@ -7,21 +6,15 @@ all:
 discovery:
 	$(COMPOSE) --profile discovery-service up -d --build
 
-torrent:
-	$(COMPOSE) --profile torrent-service up -d --build
+# build & start frontend
+frontend:
+	$(COMPOSE) up -d --build frontend
 
-	docker compose down -v 2>/dev/null || true
-
+down:
 	$(COMPOSE) down -v
 
-clean:
-	$(COMPOSE) down -v
-
-restart: stop all
-# 	docker system prune -af
-
-# 	docker system prune -af --volumes
+clean: down
 
 re: clean all
 
-.PHONY: all discovery down clean re
+.PHONY: all discovery frontend down clean re
