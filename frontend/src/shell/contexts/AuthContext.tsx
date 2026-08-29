@@ -1,0 +1,83 @@
+import { createContext, useState, useCallback, useEffect, type ReactNode } from 'react';
+import * as api from '../../modules/auth/api/auth';
+
+interface AuthContextType {
+  accessToken: string | null;
+  refreshToken: string | null;
+  isAuthenticated: boolean;
+  login: (username: string, password: string) => Promise<void>;
+  register: (data: api.RegisterRequest) => Promise<void>;
+  logout: () => Promise<void>;
+  error: string | null;
+  clearError: () => void;
+}
+
+export const AuthContext = createContext<AuthContextType | null>(null);
+
+interface AuthProviderProps {
+  children: ReactNode;
+}
+
+export function AuthProvider({ children }: AuthProviderProps) {
+  const [accessToken, setAccessToken] = useState<string | null>(null);
+  const [refreshToken, setRefreshToken] = useState<string | null>(() =>
+    localStorage.getItem('refreshToken')
+  );
+  const [error, setError] = useState<string | null>(null);
+
+  const isAuthenticated = !!accessToken;
+
+  const clearError = useCallback(() => setError(null), []);
+
+  const handleAuth = useCallback((tokens: api.TokenResponse) => {
+    setAccessToken(tokens.access_token);
+    setRefreshToken(tokens.refresh_token);
+    localStorage.setItem('refreshToken', tokens.refresh_token);
+    setError(null);
+  }, []);
+
+  const login = useCallback(async (username: string, password: string) => {
+    try {
+      const tokens = await api.login({ username, password });
+      handleAuth(tokens);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Login failed');
+      throw err;
+    }
+  }, [handleAuth]);
+
+  const register = useCallback(async (data: api.RegisterRequest) => {
+    try {
+      const tokens = await api.register(data);
+      handleAuth(tokens);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Registration failed');
+      throw err;
+    }
+  }, [handleAuth]);
+
+  const logout = useCallback(async () => {
+    try {
+      if (refreshToken) {
+        await api.logout(refreshToken);
+      }
+    } finally {
+      setAccessToken(null);
+      setRefreshToken(null);
+      localStorage.removeItem('refreshToken');
+      setError(null);
+    }
+  }, [refreshToken]);
+
+  useEffect(() => {
+    setAccessToken(null);
+  }, []);
+
+  return (
+    <AuthContext.Provider
+      value={{ accessToken, refreshToken, isAuthenticated, login, register, logout, error, clearError }}
+    >
+      {children}
+    </AuthContext.Provider>
+  );
+}
