@@ -24,7 +24,7 @@ CREATE TABLE IF NOT EXISTS torrent.downloaded_movies (
     -- --- File info ---
     file_path VARCHAR,
     file_name VARCHAR,
-    status VARCHAR NOT NULL,           -- 'downloading' | 'streamable' | 'complete' | 'error'
+    status VARCHAR NOT NULL,           --    test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"] 'downloading' | 'streamable' | 'complete' | 'error'
     size_bytes BIGINT,
     downloaded_bytes BIGINT DEFAULT 0,
     subtitle_files JSONB,              -- [{lang, path}, ...]

@@ -5,21 +5,7 @@
 # Portable, per-machine setup for the movies download folder used by
 # torrent-service. Each developer's machine has a different home directory
 # (macOS: /Users/xxx, Linux: /home/xxx), so this script:
-#
-#   1. Figures out a sensible default DOWNLOAD_PATH for the current OS,
-#      unless one is already set (env var, or already in .env).
-#   2. Writes DOWNLOAD_PATH into the project's .env file, so
-#      docker-compose.yml can reference ${DOWNLOAD_PATH} instead of a
-#      hardcoded, machine-specific path.
-#   3. Creates the folder on disk and verifies it's writable.
-#
-# Safe to re-run — it won't overwrite an already-set DOWNLOAD_PATH in .env
-# unless you pass --force.
-#
-# Usage:
-#   ./scripts/setup-download-path.sh
-#   ./scripts/setup-download-path.sh --force            # overwrite existing .env entry
-#   DOWNLOAD_PATH=/custom/path ./scripts/setup-download-path.sh   # explicit override
+
 #
 set -euo pipefail
 

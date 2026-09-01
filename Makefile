@@ -1,11 +1,13 @@
 COMPOSE	:= docker compose -f infrastructure/docker/docker-compose.yml
 SETUP_PATH := scripts/setup-download-path.sh
 
-setup-path:
-	$(SETUP_PATH)
+
 
 all: setup-path
 	$(COMPOSE) up -d --build
+
+setup-path:
+	$(SETUP_PATH)
 
 discovery: setup-path
 	$(COMPOSE) --profile discovery-service up -d --build

@@ -50,6 +50,8 @@ class JobResponse(BaseModel):
 
 _job_store: Dict[str, dict] = {}
 
+STREAM_PROGRESS = 12.0
+
 
 def get_job(job_id: str) -> Optional[dict]:
     """Get job from in-memory store"""
@@ -187,7 +189,7 @@ def _download_torrent_sync(loop: asyncio.AbstractEventLoop, job_id: str, payload
             last_reported_progress = progress
             last_update_time = current_time
 
-            if not streamable_set and progress >= 12.0:
+            if not streamable_set and progress >= STREAM_PROGRESS :
                 update_job(streamable=True)
                 streamable_set = True
                 log_progress(status="streamable", progress=progress)
@@ -290,7 +292,6 @@ async def start_torrent(payload: TorrentPayload, background_tasks: BackgroundTas
     if is_movie_too_large(payload.size):
         raise HTTPException(status_code=507, detail="not enough space in the desk (we dont have money to get more :<)")
 
-    # --- FIXED: handle race condition with try/except IntegrityError ---
     # Insert or reuse the durable DB record for this movie (status=downloading).
     if existing is None:
         try:
