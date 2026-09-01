@@ -11,27 +11,18 @@ class SearchMoviesHandler:
         candidates = await self._build_candidates(query, page)
         torrents = await self.torrent_searcher.find_torrents_parallel(candidates)
 
+        """ problem : Torrent searches might return the same movie from different sources"""
         # Deduplicate torrents by tmdb_id and title
-        seen_tmdb_ids = set()
-        seen_titles = set()
+        seen = set()
         unique_torrents = []
-        
+
         for torrent in torrents:
-            tmdb_key = f"tmdb_{torrent.tmdb_id}" if torrent.tmdb_id else None
-            title_key = f"title_{torrent.title.lower()}"
+            key = torrent.tmdb_id or torrent.title.lower() # use tmdb_id if available, else title as key
+            if key in seen:
+                continue
             
-            is_duplicate = False
-            
-            if tmdb_key and tmdb_key in seen_tmdb_ids:
-                is_duplicate = True
-            elif title_key in seen_titles:
-                is_duplicate = True
-            
-            if not is_duplicate:
-                if tmdb_key:
-                    seen_tmdb_ids.add(tmdb_key)
-                seen_titles.add(title_key)
-                unique_torrents.append(torrent)
+            seen.add(key)
+            unique_torrents.append(torrent)
 
         return {
             "query": query,
@@ -43,7 +34,6 @@ class SearchMoviesHandler:
     async def _build_candidates(self, query: str, page: int) -> list[dict]:
         tmdb_results = await self.tmdb_client.search_movies(query, page)
         if not tmdb_results:
-            print("mal9inach hahahahahhahahahaha")
             return []
         
 
