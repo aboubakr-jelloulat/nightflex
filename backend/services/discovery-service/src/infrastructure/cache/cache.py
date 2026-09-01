@@ -5,14 +5,14 @@ from typing import Optional
 redis: Optional[Redis] = None
 
 
-# Without a connection pool :
-#   every time your app talks to Redis  it creates a brand new connection.
-#   That's like calling your friend hanging up then calling again for every sentence you want to say. Each call takes time to connect.
+"""Without a connection pool :
+  every time your app talks to Redis  it creates a brand new connection.
+  That's like calling your friend hanging up then calling again for every sentence you want to say. Each call takes time to connect.
 
-# With a connection pool :
-#   your app creates a few connections once, keeps them open
-#   and reuses them for all requests. Like having a direct phone line that stays open.
-
+With a connection pool :
+  your app creates a few connections once, keeps them open
+  and reuses them for all requests. Like having a direct phone line that stays open.
+"""
 
 async def init_redis():
     """Initialize Redis connection at app startup"""
@@ -22,11 +22,11 @@ async def init_redis():
             host=conf.redis_host,
             port=conf.redis_port,
             db=conf.redis_db,
-            password=conf.redis_password(),
+            password=conf._redis_password,
             decode_responses=True,
             max_connections=10, # creates the pool with 10 connections.
             socket_connect_timeout=5, # if Redis is down it tries for 5 seconds then fails
-            socket_timeout=5
+            socket_timeout=5 # How long to wait when READING/WRITING data
         )
         await redis.ping()
         print("Redis connected successfully")
