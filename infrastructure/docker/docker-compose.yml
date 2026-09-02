@@ -8,7 +8,7 @@ services:
   discovery-cache:
     image: redis:7.2-alpine
     container_name: discovery-cache
-    command: redis-server --requirepass $$(cat /run/secrets/redis_password)
+    command: sh -c 'redis-server --requirepass "$(cat /run/secrets/redis_password)"'
     ports:
       - "6379:6379"
     volumes:
@@ -44,15 +44,6 @@ services:
         condition: service_healthy
     <<: *service-defaults
 
-  redis:
-    image: redis:7-alpine
-    container_name: nightflex-redis
-    ports:
-      - "6379:6379"
-    command: ["redis-server", "/usr/local/etc/redis/redis.conf"]
-    volumes:
-      - ../../infrastructure/redis/redis.conf:/usr/local/etc/redis/redis.conf:ro
-    <<: *service-defaults
 
   torrent-service:
     build:
@@ -69,8 +60,7 @@ services:
     volumes:
       - ../../backend/services/torrent-service:/app
       - /Users/ajelloul/Desktop/nightflex/movies:/Users/ajelloul/Desktop/nightflex/movies
-    depends_on:
-      - redis
+
     <<: *service-defaults
 
 networks:
