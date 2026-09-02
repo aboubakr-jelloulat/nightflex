@@ -18,7 +18,8 @@ class RedisConfig:
         if cls._redis_password is not None:
             return cls._redis_password
         
-        secret = read_secret_file("/run/secrets/redis_password.txt")
+        secret_path = os.getenv("REDIS_SECRET_PATH", "/run/secrets/redis_password")
+        secret = read_secret_file(secret_path)
         if secret:
             cls._redis_password = secret
             return secret
@@ -29,7 +30,7 @@ class RedisConfig:
             return local_redis_pass
         
         raise ValueError(
-            "No redis password found! Please set:\n"
-            "1. REDIS_PASSWORD in .env file, or\n"
-            "2. add a Docker secret file at /run/secrets/redis_password.txt ."
+            "No Redis password found! Please set:\n"
+            "1. REDIS_PASSWORD in .env file (development, or\n"
+            "2. Docker secret at /run/secrets/redis_password"
         )
