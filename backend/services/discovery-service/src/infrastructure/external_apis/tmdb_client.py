@@ -13,14 +13,14 @@ CACHE_TTL_TRENDING: int = 3600 * 2
 
 class TMDBClient:
     def __init__(self):
-        self.api_key = os.getenv("TMDB_API_KEY")
+        self.access_token = os.getenv("TMDB_ACCESS_TOKEN")
         self.base_url = "https://api.themoviedb.org/3"
 
-        if not self.api_key:
-            raise RuntimeError("TMDB_API_KEY is not configured")
+        if not self.access_token:
+            raise RuntimeError("TMDB_ACCESS_TOKEN is not configured")
         
         self.headers = {
-            "Authorization": f"Bearer {self.api_key}",
+            "Authorization": f"Bearer {self.access_token}",
             "Accept": "application/json"
         }
 
