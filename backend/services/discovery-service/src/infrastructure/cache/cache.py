@@ -22,7 +22,7 @@ async def init_redis():
             host=conf.redis_host,
             port=conf.redis_port,
             db=conf.redis_db,
-            password=conf._redis_password,
+            password=conf.get_redis_password(),
             decode_responses=True,
             max_connections=10, # creates the pool with 10 connections.
             socket_connect_timeout=5, # if Redis is down it tries for 5 seconds then fails
