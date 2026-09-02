@@ -18,8 +18,8 @@ class TorrentSearcher:
         
         torrents = []
         for r in results:
-            if isinstance(r, Exception):
-                raise r
+            if r is None:
+               continue
             if isinstance(r, Torrent):
                 torrents.append(r)
             elif isinstance(r, list):
@@ -38,8 +38,6 @@ class TorrentSearcher:
         
         all_torrents = []
         for group in results:
-            if isinstance(group, Exception):
-                raise group
             if isinstance(group, list):
                 all_torrents.extend(group)
         
