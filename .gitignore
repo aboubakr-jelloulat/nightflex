@@ -26,6 +26,7 @@ env/
 backend/services/auth-service/docs/*
 backend/services/auth-service/.env
 backend/services/auth-service/.env.example
+practice-app/
 *.pid
 *.db
 *.sqlite3
