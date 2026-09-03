@@ -7,12 +7,12 @@ interface AlertProps {
 
 export function Alert({ variant, children }: AlertProps) {
   const variants = {
-    success: 'bg-green-50 text-green-800 border-green-200',
-    error: 'bg-red-50 text-red-800 border-red-200',
+    success: 'bg-[#1A2E1A] text-[#4ADE80] border-[#2A4A2A]',
+    error: 'bg-[#2E1A1A] text-[#F87171] border-[#4A2A2A]',
   };
 
   return (
-    <div className={`p-3 rounded-lg border ${variants[variant]}`}>
+    <div className={`p-3 rounded-xl border ${variants[variant]}`}>
       {children}
     </div>
   );

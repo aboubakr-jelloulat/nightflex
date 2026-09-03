@@ -36,8 +36,9 @@ export function Register() {
   };
 
   return (
-    <div className="max-w-md mx-auto">
-      <h1 className="text-2xl font-bold text-gray-900 mb-6">Register</h1>
+    <div className="w-full max-w-[520px] mx-auto">
+      <h1 className="text-[28px] font-bold text-[#F5F5F5] mb-1">Create account</h1>
+      <p className="text-[14px] text-[#9A9AA0] mb-8">Get started with Nightflex</p>
 
       {error && (
         <div className="mb-4">
@@ -45,27 +46,7 @@ export function Register() {
         </div>
       )}
 
-      <form onSubmit={handleSubmit} className="space-y-4">
-        <Input
-          label="Email"
-          type="email"
-          name="email"
-          value={formData.email}
-          onChange={handleChange}
-          required
-        />
-        <Input
-          label="Username"
-          type="text"
-          name="username"
-          value={formData.username}
-          onChange={handleChange}
-          required
-          minLength={3}
-          maxLength={50}
-          pattern="^[a-zA-Z][a-zA-Z0-9_]*$"
-          title="Must start with a letter and contain only letters, digits, and underscores"
-        />
+      <form onSubmit={handleSubmit} className="space-y-[16px]">
         <Input
           label="First Name"
           type="text"
@@ -87,6 +68,26 @@ export function Register() {
           maxLength={50}
         />
         <Input
+          label="Username"
+          type="text"
+          name="username"
+          value={formData.username}
+          onChange={handleChange}
+          required
+          minLength={3}
+          maxLength={50}
+          pattern="^[a-zA-Z][a-zA-Z0-9_]*$"
+          title="Must start with a letter and contain only letters, digits, and underscores"
+        />
+        <Input
+          label="Email"
+          type="email"
+          name="email"
+          value={formData.email}
+          onChange={handleChange}
+          required
+        />
+        <Input
           label="Password"
           type="password"
           name="password"
@@ -98,14 +99,14 @@ export function Register() {
           title="Must contain uppercase, lowercase, digit, and special character"
         />
         <Button type="submit" isLoading={isLoading} className="w-full">
-          Register
+          Create Account
         </Button>
       </form>
 
-      <p className="mt-4 text-center text-gray-600">
+      <p className="mt-6 text-center text-[#9A9AA0]">
         Already have an account?{' '}
-        <Link to="/login" className="text-indigo-600 hover:text-indigo-700">
-          Login
+        <Link to="/login" className="text-[#E5342A] hover:text-[#C62828]">
+          Sign in
         </Link>
       </p>
     </div>

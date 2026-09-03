@@ -17,18 +17,18 @@ export function Layout() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col">
-      <nav className="bg-white border-b border-gray-200">
-        <div className="max-w-4xl mx-auto px-4 py-3 flex items-center justify-between">
-          <Link to="/" className="text-xl font-bold text-indigo-600">
+    <div className="min-h-screen flex flex-col bg-[#0A0A0B]">
+      <nav className="w-full h-[72px] bg-[#0A0A0B] border-b border-[#2A2A2E]">
+        <div className="max-w-full mx-auto px-6 h-full flex items-center justify-between">
+          <Link to="/" className="text-[28px] font-bold text-[#E5342A] tracking-wider">
             Nightflex
           </Link>
-          <div className="flex items-center gap-4">
+          <div className="flex items-center gap-5">
             {navItems.map((item) => (
               <Link
                 key={item.path}
                 to={item.path}
-                className="text-gray-600 hover:text-gray-900"
+                className="text-[15px] text-[#9A9AA0] hover:text-[#F5F5F5] transition-colors"
               >
                 {item.label}
               </Link>
@@ -42,11 +42,11 @@ export function Layout() {
         </div>
       </nav>
 
-      <main className="flex-1 max-w-4xl mx-auto w-full px-4 py-8">
+      <main className="flex-1 max-w-4xl mx-auto w-full px-6 py-8">
         <Outlet />
       </main>
 
-      <footer className="border-t border-gray-200 py-4 text-center text-gray-500 text-sm">
+      <footer className="border-t border-[#232326] py-4 text-center text-[#8A8A8E] text-sm">
         &copy; 2026 Nightflex
       </footer>
     </div>

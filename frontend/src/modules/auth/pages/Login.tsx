@@ -27,8 +27,9 @@ export function Login() {
   };
 
   return (
-    <div className="max-w-md mx-auto">
-      <h1 className="text-2xl font-bold text-gray-900 mb-6">Login</h1>
+    <div className="w-full max-w-[520px] mx-auto">
+      <h1 className="text-[28px] font-bold text-[#F5F5F5] mb-1">Welcome back</h1>
+      <p className="text-[14px] text-[#9A9AA0] mb-8">Sign in to your account</p>
 
       {error && (
         <div className="mb-4">
@@ -36,7 +37,7 @@ export function Login() {
         </div>
       )}
 
-      <form onSubmit={handleSubmit} className="space-y-4">
+      <form onSubmit={handleSubmit} className="space-y-[16px]">
         <Input
           label="Username"
           type="text"
@@ -53,15 +54,20 @@ export function Login() {
           onChange={(e) => setPassword(e.target.value)}
           required
         />
+        <div className="flex justify-end">
+          <Link to="/forgot-password" className="text-sm text-[#E5342A] hover:text-[#C62828]">
+            Forgot password?
+          </Link>
+        </div>
         <Button type="submit" isLoading={isLoading} className="w-full">
-          Login
+          Sign In
         </Button>
       </form>
 
-      <p className="mt-4 text-center text-gray-600">
+      <p className="mt-6 text-center text-[#9A9AA0]">
         Don't have an account?{' '}
-        <Link to="/register" className="text-indigo-600 hover:text-indigo-700">
-          Register
+        <Link to="/register" className="text-[#E5342A] hover:text-[#C62828]">
+          Sign up
         </Link>
       </p>
     </div>
