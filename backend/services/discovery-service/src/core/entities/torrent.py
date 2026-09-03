@@ -9,6 +9,8 @@ class Torrent:
 
     tmdb_id: Optional[str] = None
     
+    tmdb_id: Optional[str] = None
+    
     info_hash: Optional[str] = None
 
     torrent_url: Optional[str] = None

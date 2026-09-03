@@ -3,16 +3,23 @@ x-service-defaults: &service-defaults
   networks:
     - nightflex-network
 
+
 services:
-  discovery-cashe:
+  discovery-cache:
     image: redis:7.2-alpine
-    container_name: discovery-cashe
+    container_name: discovery-cache
+    command: 
+      - sh
+      - -c
+      - 'redis-server --requirepass "$$(cat /run/secrets/redis_password)"'
     ports:
       - "6379:6379"
     volumes:
-      - discovery-cashe-data:/data
+      - discovery-cache-data:/data
+    secrets:
+      - redis_password
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: ["CMD", "redis-cli", "-a", "$$(cat /run/secrets/redis_password)", "ping"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -44,12 +51,19 @@ services:
     container_name: discovery-service
     env_file:
       - ../../backend/services/discovery-service/.env
+    environment:
+      - REDIS_HOST=discovery-cache
+      - REDIS_PORT=6379
+      - REDIS_DB=0
+    secrets:
+      - redis_password
     ports:
       - "8000:8000"
     volumes:
       - ../../backend/services/discovery-service:/app
     depends_on:
-      - discovery-cashe
+      discovery-cache:
+        condition: service_healthy
     <<: *service-defaults
 
   prometheus:
@@ -208,6 +222,8 @@ services:
       - /dev/disk/:/dev/disk:ro
     devices:
       - /dev/kmsg:/dev/kmsg
+      - /Users/ajelloul/Desktop/nightflex/movies:/Users/ajelloul/Desktop/nightflex/movies
+
     <<: *service-defaults
 
 
@@ -219,6 +235,10 @@ volumes:
   torrent-downloads:
   cloudbeaver-data:
   cloudbeaver-logs:
-  discovery-cashe-data:
+  discovery-cache-data:
   pgdata:
   prometheus-data:
+
+secrets:
+  redis_password:
+    file: ../secrets/redis_password.txt
