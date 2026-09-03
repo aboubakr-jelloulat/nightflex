@@ -27,6 +27,9 @@ env/
 
 # Docker
 docker-compose.override.yml
+infrastructure/vault/init/init.json
+infrastructure/vault/data/*
+!infrastructure/vault/data/.gitkeep
 
 #subject wdakxi
 ft_transendence-1.pdf
@@ -34,5 +37,7 @@ Hypertube-1.pdf
 image.png
 movies
 .continue
+torrent.py.backup
+
 
 secrets

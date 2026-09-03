@@ -1,12 +1,11 @@
 import asyncio
 import httpx
 from src.core.entities.torrent import Torrent
-from src.infrastructure.external_apis.sources.pirate_bay import PirateBaySource
 from src.infrastructure.external_apis.sources.yts import YTSSource
+from src.infrastructure.external_apis.sources.pirate_bay import PirateBaySource
 
 
 class TorrentSearcher:
-
     def __init__(self):
         self.sources = [YTSSource(), PirateBaySource()]
         self.timeout = 10.0

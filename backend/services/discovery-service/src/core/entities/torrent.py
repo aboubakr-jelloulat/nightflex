@@ -6,6 +6,8 @@ from typing import Optional
 class Torrent:
     title: str
     source: str
+
+    tmdb_id: Optional[str] = None
     
     tmdb_id: Optional[str] = None
     
