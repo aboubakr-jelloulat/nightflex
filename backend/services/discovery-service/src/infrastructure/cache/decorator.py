@@ -5,13 +5,6 @@ import json
 
 
 def cache(ttl: int = 3600, key_prefix: str = ""):
-    """
-        Cache decorator
-        
-        Args:
-            ttl: Time to live in seconds 
-            key_func: Optional prefix for cache key
-    """
     def decorator(func):
         @wraps(func)
         async def wrapper(*args, **kwargs):
