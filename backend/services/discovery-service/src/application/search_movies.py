@@ -17,7 +17,7 @@ class SearchMoviesHandler:
         unique_torrents = []
 
         for torrent in torrents:
-            key = torrent.tmdb_id or torrent.title.lower() # use tmdb_id if available, else title as key
+            key = torrent.tmdb_id
             if key in seen:
                 continue
             
