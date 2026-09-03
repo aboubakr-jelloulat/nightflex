@@ -1,7 +1,6 @@
 import httpx
 from typing import Optional
 from src.core.entities.torrent import Torrent
-from src.infrastructure.external_apis.sources.utils import extract_info_hash_from_url
 
 
 class YTSSource:
@@ -60,7 +59,6 @@ class YTSSource:
         return Torrent(
             title=movie["title"],
             source=self.name,
-            info_hash=extract_info_hash_from_url(chosen["url"]),
             torrent_url=chosen["url"],
             identifier=str(movie.get("id")) if movie.get("id") is not None else None,
             size=chosen.get("size"),
