@@ -8,7 +8,10 @@ services:
   discovery-cache:
     image: redis:7.2-alpine
     container_name: discovery-cache
-    command: sh -c 'redis-server --requirepass "$(cat /run/secrets/redis_password)"'
+    command: 
+      - sh
+      - -c
+      - 'redis-server --requirepass "$$(cat /run/secrets/redis_password)"'
     ports:
       - "6379:6379"
     volumes:
