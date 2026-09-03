@@ -4,7 +4,6 @@ from urllib.parse import quote
 from typing import Optional
 from dotenv import load_dotenv
 from src.core.entities.torrent import Torrent
-from src.infrastructure.external_apis.sources.utils import normalize_info_hash
 
 load_dotenv()
 
@@ -49,7 +48,6 @@ class PirateBaySource:
         return Torrent(
             title=best["name"],
             source=self.name,
-            info_hash=normalize_info_hash(best.get("info_hash")),
             magnet=self._build_magnet(best["name"], best["info_hash"]),
             identifier=best.get("id"),
             size=self._format_size(best.get("size")),
