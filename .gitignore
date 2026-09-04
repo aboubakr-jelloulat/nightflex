@@ -33,11 +33,15 @@ infrastructure/vault/data/*
 
 #subject wdakxi
 ft_transendence-1.pdf
+secrets
+up.sh
 Hypertube-1.pdf
 image.png
 movies
 .continue
 torrent.py.backup
+.env.example
+.swap
 
 
 secrets

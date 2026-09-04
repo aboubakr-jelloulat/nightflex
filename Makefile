@@ -1,27 +1,28 @@
+COMPOSE	:= docker compose -f infrastructure/docker/docker-compose.yml
+SETUP_PATH := scripts/setup-download-path.sh
 
-COMPOSE	:= docker compose -f infrastructure/docker/docker-compose.yml 
 
-all:
+
+all: setup-path
 	$(COMPOSE) up -d --build
 
-discovery:
+setup-path:
+	$(SETUP_PATH)
+
+discovery: setup-path
 	$(COMPOSE) --profile discovery-service up -d --build
 
-torrent:
+torrent: setup-path
 	$(COMPOSE) --profile torrent-service up -d --build
 
-	docker compose down -v 2>/dev/null || true
-
-	$(COMPOSE) down -v
+stop:
+	$(COMPOSE) down
 
 clean:
 	$(COMPOSE) down -v
 
 restart: stop all
-# 	docker system prune -af
-
-# 	docker system prune -af --volumes
 
 re: clean all
 
-.PHONY: all discovery down clean re
+.PHONY: all setup-path discovery torrent stop clean restart re
