@@ -2,6 +2,7 @@ import asyncio
 import shutil
 import tempfile
 import time
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import urlparse
 from uuid import uuid4
@@ -11,13 +12,22 @@ import libtorrent as lt
 from fastapi import HTTPException
 
 from infrastructure.db.database import AsyncSessionLocal
-from infrastructure.db.repository import mark_completed, mark_failed
+from infrastructure.db.repository import (
+	delete_movie,
+	get_stale_movies,
+	mark_completed,
+	mark_failed,
+	mark_streamable,
+	touch_last_accessed,
+)
 from src.core.config import DOWNLOAD_PATH, DOWNLOAD_TIMEOUT_SECONDS, STREAM_PROGRESS
 from src.core.job_store import get_job, save_job, set_handle
 from src.schemas.torrent import TorrentPayload
 
 torrent_session = lt.session()
 torrent_session.listen_on(6881, 6891)
+
+STALE_AFTER_DAYS = 30
 
 
 def validate_magnet(magnet: str) -> None:
@@ -73,6 +83,14 @@ def _mark_completed_sync(loop, tmdb_id: int, file_path: str, file_name: str, siz
 	asyncio.run_coroutine_threadsafe(_run(), loop).result()
 
 
+def _mark_streamable_sync(loop, tmdb_id: int, file_path: str, file_name: str) -> None:
+	async def _run():
+		async with AsyncSessionLocal() as db:
+			await mark_streamable(db, tmdb_id=tmdb_id, file_path=file_path, file_name=file_name)
+
+	asyncio.run_coroutine_threadsafe(_run(), loop).result()
+
+
 def _mark_failed_sync(loop, tmdb_id: int, error_message: str) -> None:
 	async def _run():
 		async with AsyncSessionLocal() as db:
@@ -108,7 +126,13 @@ def _download_torrent_sync(loop, job_id: str, payload: TorrentPayload, job: dict
 		job.update(updates)
 		save_job(job_id, job)
 
+	def file_info(status) -> tuple[str, str]:
+		file_name = getattr(status, "name", "") or ""
+		file_path = str(DOWNLOAD_PATH / file_name) if file_name else str(DOWNLOAD_PATH)
+		return file_path, file_name
+
 	update_job(status="downloading", progress=0, streamable=False)
+	print(f"job {job_id}: status downloading")
 	DOWNLOAD_PATH.mkdir(parents=True, exist_ok=True)
 
 	handle = _add_torrent(payload)
@@ -132,12 +156,17 @@ def _download_torrent_sync(loop, job_id: str, payload: TorrentPayload, job: dict
 				download_rate=status.download_rate,
 				upload_rate=status.upload_rate,
 			)
+			print(f"job {job_id}: progress {progress}%")
 			last_reported_progress = progress
 			last_update_time = now
 
 			if not streamable_set and progress >= STREAM_PROGRESS:
-				update_job(streamable=True)
-				streamable_set = True
+				file_path, file_name = file_info(status)
+				if file_name:
+					update_job(streamable=True)
+					streamable_set = True
+					print(f"job {job_id}: status streamable (progress {progress}%)")
+					_mark_streamable_sync(loop, tmdb_id, file_path, file_name)
 
 		if progress >= 100:
 			break
@@ -146,13 +175,46 @@ def _download_torrent_sync(loop, job_id: str, payload: TorrentPayload, job: dict
 
 		time.sleep(1)
 
-	update_job(status="streamable", progress=100, streamable=True)
+	update_job(status="complete", progress=100, streamable=True)
+	print(f"job {job_id}: status complete")
 
 	final_status = handle.status()
-	file_name = getattr(final_status, "name", "") or ""
-	file_path = str(DOWNLOAD_PATH / file_name) if file_name else str(DOWNLOAD_PATH)
+	file_path, file_name = file_info(final_status)
 	size_bytes = getattr(final_status, "total_wanted", None)
 	_mark_completed_sync(loop, tmdb_id, file_path, file_name, size_bytes)
+
+
+async def mark_touched(tmdb_id: int) -> None:
+	"""Call when the streaming service starts serving a movie, to reset its 30-day clock."""
+	async with AsyncSessionLocal() as db:
+		await touch_last_accessed(db, tmdb_id=tmdb_id)
+
+
+async def cleanup_stale_movies() -> list[int]: # this well delete the movie and the db after 30 days
+
+	cutoff = datetime.now(timezone.utc) - timedelta(days=STALE_AFTER_DAYS)
+	removed: list[int] = []
+
+	async with AsyncSessionLocal() as db:
+		stale = await get_stale_movies(db, older_than=cutoff)
+
+		for movie in stale:
+			if movie.file_path:
+				path = Path(movie.file_path)
+				try:
+					if path.is_dir():
+						shutil.rmtree(path, ignore_errors=True)
+					elif path.exists():
+						path.unlink(missing_ok=True)
+				except OSError as exc:
+					print(f"cleanup: failed to remove {path}: {exc}")
+					continue
+
+			await delete_movie(db, tmdb_id=movie.tmdb_id)
+			removed.append(movie.tmdb_id)
+			print(f"cleanup: removed stale movie tmdb_id={movie.tmdb_id}")
+
+	return removed
 
 
 async def run_download(job_id: str, payload: TorrentPayload, tmdb_id: int):
@@ -162,15 +224,18 @@ async def run_download(job_id: str, payload: TorrentPayload, tmdb_id: int):
 	try:
 		loop = asyncio.get_running_loop()
 		await asyncio.to_thread(_download_torrent_sync, loop, job_id, payload, job, tmdb_id)
+		print(f"job {job_id}: finished")
 	except httpx.HTTPStatusError as exc:
 		error_message = f"torrent_url returned HTTP {exc.response.status_code}: {exc.request.url}"
 		job.update(status="failed", error=error_message)
 		save_job(job_id, job)
 		async with AsyncSessionLocal() as db:
 			await mark_failed(db, tmdb_id=tmdb_id, error_message=error_message)
+		print(f"job {job_id}: failed - {error_message}")
 	except Exception as exc:
 		error_message = str(exc)
 		job.update(status="failed", error=error_message)
 		save_job(job_id, job)
 		async with AsyncSessionLocal() as db:
 			await mark_failed(db, tmdb_id=tmdb_id, error_message=error_message)
+		print(f"job {job_id}: failed - {error_message}")

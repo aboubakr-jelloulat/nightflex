@@ -12,7 +12,9 @@ from src.schemas.torrent import JobResponse, TorrentPayload
 from src.services.torrent_service import (
 	build_existing_job_response,
 	build_queued_job,
+	cleanup_stale_movies,
 	is_movie_too_large,
+	mark_touched,
 	run_download,
 	validate_magnet,
 )
@@ -36,6 +38,7 @@ async def start_torrent(payload: TorrentPayload, background_tasks: BackgroundTas
 
 	tmdb_id_int = int(payload.tmdb_id)
 
+	# Dedupe: if this movie is already complete/streamable, don't start a new download.
 	existing = await get_by_tmdb_id(db, tmdb_id_int)
 	if existing is not None and existing.status in ("complete", "streamable"):
 		return build_existing_job_response(payload, existing)
@@ -86,3 +89,17 @@ async def get_job_endpoint(job_id: str):
 @router.get("/torrent/jobs/tmdb/{tmdb_id}")
 async def get_jobs_by_tmdb_id(tmdb_id: str):
 	return [job for job in all_jobs() if job.get("payload", {}).get("tmdb_id") == tmdb_id]
+
+
+@router.post("/torrent/touch/{tmdb_id}")
+async def touch_movie(tmdb_id: int): #. call this when the stream start to reset the last acccesd var
+
+	await mark_touched(tmdb_id)
+	return {"status": "ok", "tmdb_id": tmdb_id}
+
+
+@router.post("/torrent/cleanup")
+async def cleanup(): # this well be running on a schetual in the start of the container and after 24 of it running
+
+	removed = await cleanup_stale_movies()
+	return {"removed_count": len(removed), "removed_tmdb_ids": removed}
