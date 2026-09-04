@@ -7,6 +7,12 @@ class Torrent:
     title: str
     source: str
 
+    tmdb_id: Optional[str] = None
+    
+    tmdb_id: Optional[str] = None
+    
+    info_hash: Optional[str] = None
+
     torrent_url: Optional[str] = None
     magnet: Optional[str] = None
 

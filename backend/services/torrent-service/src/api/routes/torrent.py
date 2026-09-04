@@ -1,177 +1,106 @@
-import asyncio
-import os
-import re
-import tempfile
-import time
-from pathlib import Path
-from urllib.parse import parse_qs, urlparse
-from typing import Optional
 from uuid import uuid4
-import httpx
-import libtorrent as lt
-from fastapi import APIRouter, BackgroundTasks, HTTPException
-from pydantic import BaseModel
-from src.infra.redis_client import get_job as get_job_from_redis, save_job
+
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.exc import IntegrityError
+
+from infrastructure.db.database import get_db
+from infrastructure.db.repository import create_downloading_record, get_by_tmdb_id
+from src.core.config import DOWNLOAD_PATH
+from src.core.job_store import all_jobs, get_job, save_job
+from src.schemas.torrent import JobResponse, TorrentPayload
+from src.services.torrent_service import (
+	build_existing_job_response,
+	build_queued_job,
+	cleanup_stale_movies,
+	is_movie_too_large,
+	mark_touched,
+	run_download,
+	validate_magnet,
+)
 
 router = APIRouter()
-DOWNLOAD_PATH = Path(os.getenv("DOWNLOAD_PATH", "/Users/abdennour/Desktop/nightflex/movies"))
-DOWNLOAD_PATH.mkdir(parents=True, exist_ok=True)
 
-_BTIH_HEX_RE = re.compile(r"^[0-9a-fA-F]{40}$")
-_BTIH_BASE32_RE = re.compile(r"^[A-Z2-7]{32}$")
-
-
-class TorrentPayload(BaseModel):
-	title: str
-	source: str
-	magnet: Optional[str] = None
-	torrent_url: Optional[str] = None
-	identifier: Optional[str] = None
-	size: Optional[str] = None
-	seeders: Optional[int] = None
-	leechers: Optional[int] = None
-
-class JobResponse(BaseModel):
-	job_id: str
-	status: str
-	progress: int = 0
-	streamable: bool = False
-	payload: TorrentPayload
-
-
-def _validate_magnet(magnet: str) -> None:
-	parsed = urlparse(magnet)
-	if parsed.scheme != "magnet":
-		raise HTTPException(status_code=400, detail="magnet must start with magnet:?")
-	query = parse_qs(parsed.query)
-	xt_values = query.get("xt") or []
-	if not xt_values:
-		raise HTTPException(status_code=400, detail="magnet is missing xt=urn:btih:<info-hash>")
-	xt_value = xt_values[0]
-	if not xt_value.startswith("urn:btih:"):
-		raise HTTPException(status_code=400, detail="magnet must contain xt=urn:btih:<info-hash>")
-	info_hash = xt_value.removeprefix("urn:btih:").strip()
-	if not info_hash or not (_BTIH_HEX_RE.fullmatch(info_hash) or _BTIH_BASE32_RE.fullmatch(info_hash.upper())):
-		raise HTTPException(status_code=400, detail="magnet contains an invalid info-hash")
-
-def _persist_job(loop: asyncio.AbstractEventLoop, job_id: str, job: dict, **updates) -> None:
-	job.update(updates)
-	future = asyncio.run_coroutine_threadsafe(save_job(job_id, job.copy()), loop)
-	future.result()
-
-def _download_torrent_sync(loop: asyncio.AbstractEventLoop, job_id: str, payload: TorrentPayload, job: dict) -> None:
-	last_logged_status = None
-	last_logged_progress = None
-
-	def update_job(**updates) -> None:
-		_persist_job(loop, job_id, job, **updates)
-
-	def log_progress(status: str | None = None, progress: int | None = None) -> None:
-		nonlocal last_logged_status, last_logged_progress
-		if status is not None and status != last_logged_status:
-			print(f"job {job_id}: status {status}")
-			last_logged_status = status
-		if progress is not None and progress != last_logged_progress:
-			print(f"job {job_id}: progress {progress}%")
-			last_logged_progress = progress
-
-	update_job(status="downloading", progress=0, streamable=False)
-	log_progress(status="downloading", progress=0)
-	DOWNLOAD_PATH.mkdir(parents=True, exist_ok=True)
-
-	session = lt.session()
-	session.listen_on(6881, 6891)
-
-	if payload.magnet:
-		handle = lt.add_magnet_uri(session, payload.magnet, {"save_path": str(DOWNLOAD_PATH)})
-	else:
-		if not payload.torrent_url:
-			raise ValueError("torrent_url is required when magnet is missing")
-
-		torrent_file_path: Path | None = None
-		with httpx.Client(follow_redirects=True, timeout=60.0) as client:
-			response = client.get(payload.torrent_url)
-			response.raise_for_status()
-			with tempfile.NamedTemporaryFile(suffix=".torrent", delete=False) as temp_file:
-				temp_file.write(response.content)
-				torrent_file_path = Path(temp_file.name)
-		try:
-			if torrent_file_path is None:
-				raise RuntimeError("failed to create temporary torrent file")
-			info = lt.torrent_info(str(torrent_file_path))
-			handle = session.add_torrent({"ti": info, "save_path": str(DOWNLOAD_PATH)})
-		finally:
-			if torrent_file_path is not None:
-				torrent_file_path.unlink(missing_ok=True)
-
-	last_reported_progress = -1
-	while True:
-		status = handle.status()
-		progress = int(status.progress * 100)
-
-		if progress != last_reported_progress:
-			update_job(progress=progress)
-			log_progress(progress=progress)
-			last_reported_progress = progress
-
-		if progress >= 100:
-			break
-
-		time.sleep(1)
-
-	update_job(status="streamable", progress=100, streamable=True)
-	log_progress(status="streamable", progress=100)
-
-
-async def run_download(job_id: str, payload: TorrentPayload):
-	job = await get_job_from_redis(job_id)
-	if not job:
-		return
-	try:
-		loop = asyncio.get_running_loop()
-		await asyncio.to_thread(_download_torrent_sync, loop, job_id, payload, job)
-		print(f"job {job_id}: finished")
-	except httpx.HTTPStatusError as exc:
-		job["status"] = "failed"
-		job["error"] = f"torrent_url returned HTTP {exc.response.status_code}: {exc.request.url}"
-		await save_job(job_id, job)
-		print(f"job {job_id}: failed - {job['error']}")
-	except Exception as exc:
-		job["status"] = "failed"
-		job["error"] = str(exc)
-		await save_job(job_id, job)
-		print(f"job {job_id}: failed - {job['error']}")
 
 @router.get("/torrent/health")
 async def health():
 	return {"status": "healthy"}
 
+
 @router.post("/torrent/start", response_model=JobResponse)
-async def start_torrent(payload: TorrentPayload, background_tasks: BackgroundTasks):
+async def start_torrent(payload: TorrentPayload, background_tasks: BackgroundTasks, db: AsyncSession = Depends(get_db)):
 	if not payload.magnet and not payload.torrent_url:
 		raise HTTPException(status_code=400, detail="magnet or torrent_url is required")
 	if payload.magnet:
-		_validate_magnet(payload.magnet)
+		validate_magnet(payload.magnet)
+	if not payload.tmdb_id:
+		raise HTTPException(status_code=400, detail="tmdb_id is required")
+
+	tmdb_id_int = int(payload.tmdb_id)
+
+	# Dedupe: if this movie is already complete/streamable, don't start a new download.
+	existing = await get_by_tmdb_id(db, tmdb_id_int)
+	if existing is not None and existing.status in ("complete", "streamable"):
+		return build_existing_job_response(payload, existing)
+
 	DOWNLOAD_PATH.mkdir(parents=True, exist_ok=True)
+	if is_movie_too_large(payload.size):
+		raise HTTPException(status_code=507, detail="Not enough disk space for this movie")
+
+	if existing is None:
+		try:
+			await create_downloading_record(
+				db,
+				tmdb_id=tmdb_id_int,
+				title=payload.title,
+				year=payload.year,
+				source_type="magnet" if payload.magnet else "torrent_url",
+				magnet_link=payload.magnet,
+				torrent_url=payload.torrent_url,
+			)
+		except IntegrityError:
+			await db.rollback()
+			existing = await get_by_tmdb_id(db, tmdb_id_int)
+			if existing is None:
+				raise HTTPException(500, "Concurrency conflict while creating movie record")
+			if existing.status in ("complete", "streamable"):
+				return build_existing_job_response(payload, existing)
+			raise HTTPException(
+				status_code=409,
+				detail=f"Movie with tmdb_id {tmdb_id_int} is already being downloaded",
+			)
 
 	job_id = str(uuid4())
-	initial_job = {
-		"job_id": job_id,
-		"status": "queued",
-		"progress": 0,
-		"streamable": False,
-		"download_path": str(DOWNLOAD_PATH),
-		"payload": payload.model_dump(),
-	}
-
-	await save_job(job_id, initial_job)
-	background_tasks.add_task(run_download, job_id, payload)
+	initial_job = build_queued_job(job_id, payload)
+	save_job(job_id, initial_job)
+	background_tasks.add_task(run_download, job_id, payload, tmdb_id_int)
 
 	return initial_job
 
+
 @router.get("/torrent/jobs/{job_id}")
-async def get_job(job_id: str):
-	job = await get_job_from_redis(job_id)
+async def get_job_endpoint(job_id: str):
+	job = get_job(job_id)
 	if not job:
 		raise HTTPException(status_code=404, detail="job not found")
 	return job
+
+
+@router.get("/torrent/jobs/tmdb/{tmdb_id}")
+async def get_jobs_by_tmdb_id(tmdb_id: str):
+	return [job for job in all_jobs() if job.get("payload", {}).get("tmdb_id") == tmdb_id]
+
+
+@router.post("/torrent/touch/{tmdb_id}")
+async def touch_movie(tmdb_id: int): #. call this when the stream start to reset the last acccesd var
+
+	await mark_touched(tmdb_id)
+	return {"status": "ok", "tmdb_id": tmdb_id}
+@router.post("/torrent/cleanup")
+async def cleanup(): # this well be running on a schetual in the start of the container and after 24 of it running
+
+	removed = await cleanup_stale_movies()
+	return {"removed_count": len(removed), "removed_tmdb_ids": removed}
+
+
+

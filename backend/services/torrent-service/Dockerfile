@@ -10,6 +10,7 @@ WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential \
     python3-dev \
+    libboost-all-dev \
     && rm -rf /var/lib/apt/lists/*
 
 COPY requirements.txt .
@@ -18,11 +19,11 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY . .
 
-RUN addgroup --system --gid 1001 lbobgroup && \
-    adduser --system --uid 1001 --gid 1001 lbobuser && \
-    chown -R lbobuser:lbobgroup /app
+RUN addgroup --system --gid 1001 nightflex && \
+    adduser --system --uid 1001 --gid 1001 nightflex && \
+    chown -R nightflex:nightflex /app
 
-USER lbobuser
+USER nightflex
 
 EXPOSE 8001
 

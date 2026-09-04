@@ -1,28 +1,43 @@
 import asyncio
 import httpx
 from src.core.entities.torrent import Torrent
-from src.infrastructure.external_apis.sources.pirate_bay import PirateBaySource
 from src.infrastructure.external_apis.sources.yts import YTSSource
+from src.infrastructure.external_apis.sources.pirate_bay import PirateBaySource
 
 
 class TorrentSearcher:
-
     def __init__(self):
         self.sources = [YTSSource(), PirateBaySource()]
-        self._client = httpx.AsyncClient(timeout=10.0, follow_redirects=True)
+        self.timeout = 10.0
 
-    async def close(self):
-        await self._client.aclose()
-
-    async def find_torrents(self, title: str, year: str = None) -> list[Torrent]:
-        results = await asyncio.gather(*[source.search(self._client, title, year) for source in self.sources], return_exceptions=True)
+    async def find_torrents(self, title: str, year: str = None, tmdb_id: str = None) -> list[Torrent]:
+        async with httpx.AsyncClient(timeout=self.timeout, follow_redirects=True) as client:
+            results = await asyncio.gather(
+                *[source.search(client, title, year, tmdb_id) for source in self.sources], return_exceptions=True)
         
-        return [r for r in results if r is not None and not isinstance(r, Exception)]
-
+        torrents = []
+        for r in results:
+            if r is None:
+               continue
+            if isinstance(r, Torrent):
+                torrents.append(r)
+            elif isinstance(r, list):
+                torrents.extend(r)
+        return torrents
 
     async def find_torrents_parallel(self, movies: list[dict]) -> list[Torrent]:
-        tasks = [self.find_torrents(m.get("title"), m.get("year")) for m in movies]
-        results = await asyncio.gather(*tasks)
-
-        return [torrent for group in results for torrent in group]
-    
+        semaphore = asyncio.Semaphore(5)
+        
+        async def search_with_semaphore(movie):
+            async with semaphore:
+                return await self.find_torrents(movie.get("title"), movie.get("year"), movie.get("tmdb_id"))
+        
+        results = await asyncio.gather(
+            *[search_with_semaphore(movie) for movie in movies], return_exceptions=True)
+        
+        all_torrents = []
+        for group in results:
+            if isinstance(group, list):
+                all_torrents.extend(group)
+        
+        return all_torrents

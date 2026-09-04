@@ -2,8 +2,30 @@ x-service-defaults: &service-defaults
   restart: unless-stopped
   networks:
     - nightflex-network
-
+secrets:
+  postgres_password:
+    file: ../../secrets/postgres_password.txt
 services:
+  discovery-cache:
+    image: redis:7.2-alpine
+    container_name: discovery-cache
+    command: 
+      - sh
+      - -c
+      - 'redis-server --requirepass "$$(cat /run/secrets/redis_password)"'
+    ports:
+      - "6379:6379"
+    volumes:
+      - discovery-cache-data:/data
+    secrets:
+      - redis_password
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "$$(cat /run/secrets/redis_password)", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    <<: *service-defaults
+
 
   cloudbeaver:
     image: dbeaver/cloudbeaver:latest
@@ -13,15 +35,16 @@ services:
       - ../.env
     environment:
       - CB_SERVER_NAME=DBeaver Cloud
-      - CB_SERVER_URL=${CB_SERVER_URL}
-      - CB_ADMIN_NAME=${CB_ADMIN_NAME}
-      - CB_ADMIN_PASSWORD=${CB_ADMIN_PASSWORD}
+      - CB_SERVER_URL=${CB_SERVER_URL:-http://localhost:8978}
+      - CB_ADMIN_NAME=${CB_ADMIN_NAME:-admin}
+      - CB_ADMIN_PASSWORD=${CB_ADMIN_PASSWORD:-admin}
     ports:
-      - "127.0.0.1:8978:8978"   # localhost only  
+      - "127.0.0.1:8978:8978"   # localhost only
     volumes:
       - cloudbeaver-data:/opt/cloudbeaver/workspace
       - cloudbeaver-logs:/opt/cloudbeaver/logs
     <<: *service-defaults
+
 
   social-db:
     image: postgres:16-alpine
@@ -54,12 +77,34 @@ services:
     container_name: discovery-service
     env_file:
       - ../../backend/services/discovery-service/.env
+    environment:
+      - REDIS_HOST=discovery-cache
+      - REDIS_PORT=6379
+      - REDIS_DB=0
+    secrets:
+      - redis_password
     ports:
       - "8000:8000"
     volumes:
       - ../../backend/services/discovery-service:/app
+    depends_on:
+      discovery-cache:
+        condition: service_healthy
     <<: *service-defaults
 
+  prometheus:
+    image: prom/prometheus:v2.53.1
+    container_name: nightflex-prometheus
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=15d
+      - --web.enable-lifecycle
+    volumes:
+      - ../monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ../monitoring/prometheus/rules:/etc/prometheus/rules:ro
+      - prometheus-data:/prometheus
   social-service:
     build:
       context: ../../backend/services/social-service
@@ -87,10 +132,52 @@ services:
     image: redis:7-alpine
     container_name: nightflex-redis
     ports:
-      - "6379:6379"
-    command: ["redis-server", "/usr/local/etc/redis/redis.conf"]
+      - "127.0.0.1:9090:9090"
+    <<: *service-defaults
+
+  # social-service:
+  #   build:
+  #     context: ../../backend/services/social-service
+  #     dockerfile: Dockerfile
+  #   container_name: social-service
+  #   env_file:
+  #     - ../../backend/services/social-service/.env
+  #   environment:
+  #     - POSTGRES_USER=social_app
+  #     - POSTGRES_HOST=social-db
+  #     - POSTGRES_PORT=5432
+  #     - POSTGRES_DB=social_db
+  #   secrets:
+  #     - social_app_password
+  #   ports:
+  #     - "8003:8003"
+  #   volumes:
+  #     - ../../backend/services/social-service:/app
+  #   depends_on:
+  #     social-db:
+  #       condition: service_healthy
+  #   <<: *service-defaults
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: nightflex-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-nightflex}
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+      POSTGRES_DB: ${POSTGRES_DB:-nightflex_torrent}
     volumes:
-      - ../../infrastructure/redis/redis.conf:/usr/local/etc/redis/redis.conf:ro
+      - pgdata:/var/lib/postgresql/data
+      - ../../backend/services/torrent-service/infrastructure/bootstrap/init.sql:/docker-entrypoint-initdb.d/00-init.sql:ro
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      timeout: 5s
+      interval: 5s
+      retries: 5
+    secrets:
+      - postgres_password
     <<: *service-defaults
 
   torrent-service:
@@ -101,15 +188,16 @@ services:
     env_file:
       - ../../backend/services/torrent-service/.env
     environment:
-      - REDIS_URL=redis://redis:6379/0
-      - DOWNLOAD_PATH=/Users/ajelloul/Desktop/nightflex/movies
+      - DOWNLOAD_PATH=/Users/abdennour/Desktop/nightflex/movies
+      - POSTGRES_HOST=postgres
     ports:
       - "8001:8001"
     volumes:
       - ../../backend/services/torrent-service:/app
-      - /Users/ajelloul/Desktop/nightflex/movies:/Users/ajelloul/Desktop/nightflex/movies
+      - /Users/abdennour/Desktop/nightflex/movies:/Users/abdennour/Desktop/nightflex/movies
     depends_on:
-      - redis
+      postgres:
+        condition: service_healthy
     <<: *service-defaults
 
   vault:
@@ -119,8 +207,8 @@ services:
       - IPC_LOCK
     ulimits:
       memlock:
-          soft: -1
-          hard: -1
+        soft: -1
+        hard: -1
     ports:
       - "8200:8200"
     volumes:
@@ -128,8 +216,7 @@ services:
       - ../vault/data:/vault/file
       - ../vault/policies:/vault/policies
       - ../vault/init:/vault/init
-
-    command: server  -config=/vault/config/vault.hcl
+    command: server -config=/vault/config/vault.hcl
     <<: *service-defaults
 
   vault-init:
@@ -138,13 +225,15 @@ services:
     depends_on:
       - vault
     volumes:
-       - ../vault/init:/vault/init
-       - ../vault/policies:/vault/policies
+      - ../vault/init:/vault/init
+      - ../vault/policies:/vault/policies
+    environment:
+      - HOME=/tmp
     entrypoint: >
       /bin/sh -c "
       apk add --no-cache jq curl >/dev/null &&
       until curl -s http://vault:8200/v1/sys/health >/dev/null; do sleep 1; done &&
-      /vault/init/bootstrap.sh
+      sh /vault/init/bootstrap.sh
       "
     networks:
       - nightflex-network
@@ -164,11 +253,51 @@ services:
       - "8080:8080"
     <<: *service-defaults
 
+  node-exporter:
+    image: prom/node-exporter:v1.8.1
+    container_name: nightflex-node-exporter
+    volumes:
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+      - /:/rootfs:ro
+    command:
+      - '--path.procfs=/host/proc'
+      - '--path.rootfs=/rootfs'
+      - '--path.sysfs=/host/sys'
+      - '--collector.filesystem.mount-points-exclude=^/(sys|proc|dev|host|etc)($$|/)'
+    <<: *service-defaults
+
+  
+  cadvisor:
+    image: gcr.io/cadvisor/cadvisor:v0.49.1
+    container_name: nightflex-cadvisor
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker/:/var/lib/docker:ro
+      - /dev/disk/:/dev/disk:ro
+    devices:
+      - /dev/kmsg:/dev/kmsg
+      - /Users/ajelloul/Desktop/nightflex/movies:/Users/ajelloul/Desktop/nightflex/movies
+
+    <<: *service-defaults
+
+
 networks:
   nightflex-network:
     driver: bridge
 
 volumes:
+  cloudbeaver-data:
+  cloudbeaver-logs:
+  discovery-cache-data:
+  pgdata:
+  prometheus-data:
+
+secrets:
+  redis_password:
+    file: ../secrets/redis_password.txt
   torrent-downloads:
   social-db-data:
   cloudbeaver-data:
