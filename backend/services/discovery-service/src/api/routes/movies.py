@@ -26,12 +26,12 @@ async def get_latest_movie():
 
 
 @router.get("/trending")
-async def get_trending(time_window: str = "week", page: int = Query(1, ge=1)):
+async def get_trending(time_window: str = Query("week", regex="^(day|week)$"), page: int = Query(1, ge=1)):
     return await movie_service.trending(time_window, page)
 
 
 @router.get("/search")
-async def search_movies(query: str, page: int = Query(1, ge=1)):
+async def search_movies(query: str = Query(..., min_length=1, max_length=100), page: int = Query(1, ge=1)):
     result = await movie_search_service.search(query.strip(), page)
 
     return result["results"]

@@ -42,3 +42,6 @@ movies
 torrent.py.backup
 .env.example
 .swap
+
+
+secrets
