@@ -91,14 +91,6 @@ def _mark_streamable_sync(loop, tmdb_id: int, file_path: str, file_name: str) ->
 	asyncio.run_coroutine_threadsafe(_run(), loop).result()
 
 
-def _mark_failed_sync(loop, tmdb_id: int, error_message: str) -> None:
-	async def _run():
-		async with AsyncSessionLocal() as db:
-			await mark_failed(db, tmdb_id=tmdb_id, error_message=error_message)
-
-	asyncio.run_coroutine_threadsafe(_run(), loop).result()
-
-
 def _add_torrent(payload: TorrentPayload) -> lt.torrent_handle:
 	if payload.magnet:
 		handle = lt.add_magnet_uri(torrent_session, payload.magnet, {"save_path": str(DOWNLOAD_PATH)})

@@ -21,6 +21,3 @@ def all_jobs():
 def set_handle(job_id: str, handle: lt.torrent_handle) -> None:
 	_torrent_handles[job_id] = handle
 
-
-def get_handle(job_id: str) -> Optional[lt.torrent_handle]:
-	return _torrent_handles.get(job_id)

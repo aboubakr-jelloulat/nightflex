@@ -177,7 +177,6 @@ networks:
     driver: bridge
 
 volumes:
-  torrent-downloads:
   cloudbeaver-data:
   cloudbeaver-logs:
   discovery-cashe-data:
