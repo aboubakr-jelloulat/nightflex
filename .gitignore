@@ -40,3 +40,4 @@ image.png
 movies
 .continue
 torrent.py.backup
+.env.example
