@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 from typing import Optional
-from sqlalchemy import select
+
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from infrastructure.db.models import DownloadedMovie
@@ -10,20 +10,12 @@ async def get_by_tmdb_id(db: AsyncSession, tmdb_id: int) -> Optional[DownloadedM
     return await db.get(DownloadedMovie, tmdb_id)
 
 
-async def get_by_info_hash(db: AsyncSession, info_hash: str) -> Optional[DownloadedMovie]:
-    result = await db.execute(
-        select(DownloadedMovie).where(DownloadedMovie.info_hash == info_hash)
-    )
-    return result.scalar_one_or_none()
-
-
 async def create_downloading_record(
     db: AsyncSession,
     *,
     tmdb_id: int,
     title: str,
     year: Optional[int],
-    info_hash: str,
     source_type: str,
     magnet_link: Optional[str] = None,
     torrent_url: Optional[str] = None,
@@ -38,7 +30,6 @@ async def create_downloading_record(
         tmdb_id=tmdb_id,
         title=title,
         year=year,
-        info_hash=info_hash,
         source_type=source_type,
         magnet_link=magnet_link,
         torrent_url=torrent_url,

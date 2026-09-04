@@ -16,7 +16,6 @@ CREATE TABLE IF NOT EXISTS torrent.downloaded_movies (
     cached_at TIMESTAMPTZ DEFAULT now(),
 
     -- --- Torrent / source info ---
-    info_hash VARCHAR NOT NULL UNIQUE, -- dedupe key for the torrent/file itself
     source_type VARCHAR NOT NULL,      -- 'magnet' | 'torrent_url'
     magnet_link TEXT,
     torrent_url TEXT,
