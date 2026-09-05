@@ -2,9 +2,7 @@ x-service-defaults: &service-defaults
   restart: unless-stopped
   networks:
     - nightflex-network
-secrets:
-  postgres_password:
-    file: ../../secrets/postgres_password.txt
+
 services:
   discovery-cache:
     image: redis:7.2-alpine
@@ -45,6 +43,34 @@ services:
       - cloudbeaver-logs:/opt/cloudbeaver/logs
     <<: *service-defaults
 
+
+  social-db:
+    build:
+      context: .
+      dockerfile: social-db.Dockerfile
+    container_name: social-db
+    ports:
+      - "127.0.0.1:5433:5432"
+    environment:
+      POSTGRES_DB: social_db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD_FILE: /run/secrets/social_db_root_password
+    secrets:
+      - social_db_root_password
+      - social_app_password
+    volumes:
+      - social-db-data:/var/lib/postgresql/data
+      - ../../backend/services/social-service/src/infrastructure/postgres/bootstrap/init.sql.template:/docker-entrypoint-initdb.d/init.sql.template:ro
+      - ./docker-entrypoint.sh:/docker-entrypoint.sh:ro
+    entrypoint: [/docker-entrypoint.sh]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d social_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+    <<: *service-defaults
+
   discovery-service:
     build:
       context: ../../backend/services/discovery-service
@@ -80,32 +106,35 @@ services:
       - ../monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ../monitoring/prometheus/rules:/etc/prometheus/rules:ro
       - prometheus-data:/prometheus
+  social-service:
+    build:
+      context: ../../backend/services/social-service
+      dockerfile: Dockerfile
+    container_name: social-service
+    env_file:
+      - ../../backend/services/social-service/src/.env
+    environment:
+      - POSTGRES_USER=social_app
+      - POSTGRES_HOST=social-db
+      - POSTGRES_PORT=5432
+      - POSTGRES_DB=social_db
+    secrets:
+      - social_app_password
+    ports:
+      - "127.0.0.1:8003:8003"
+    volumes:
+      - ../../backend/services/social-service:/app
+    depends_on:
+      social-db:
+        condition: service_healthy
+    <<: *service-defaults
+
+  redis:
+    image: redis:7-alpine
+    container_name: nightflex-redis
     ports:
       - "127.0.0.1:9090:9090"
     <<: *service-defaults
-
-  # social-service:
-  #   build:
-  #     context: ../../backend/services/social-service
-  #     dockerfile: Dockerfile
-  #   container_name: social-service
-  #   env_file:
-  #     - ../../backend/services/social-service/.env
-  #   environment:
-  #     - POSTGRES_USER=social_app
-  #     - POSTGRES_HOST=social-db
-  #     - POSTGRES_PORT=5432
-  #     - POSTGRES_DB=social_db
-  #   secrets:
-  #     - social_app_password
-  #   ports:
-  #     - "8003:8003"
-  #   volumes:
-  #     - ../../backend/services/social-service:/app
-  #   depends_on:
-  #     social-db:
-  #       condition: service_healthy
-  #   <<: *service-defaults
 
   postgres:
     image: postgres:16-alpine
@@ -236,6 +265,7 @@ services:
 networks:
   nightflex-network:
     driver: bridge
+    # internal: true
 
 volumes:
   cloudbeaver-data:
@@ -243,7 +273,17 @@ volumes:
   discovery-cache-data:
   pgdata:
   prometheus-data:
+  torrent-downloads:
+  social-db-data:
+  
+
 
 secrets:
+  social_db_root_password:
+    file: ../secrets/social_db_root_password.txt
+  social_app_password:
+    file: ../secrets/social_app_password.txt
   redis_password:
     file: ../secrets/redis_password.txt
+  postgres_password:
+    file: ../../secrets/postgres_password.txt

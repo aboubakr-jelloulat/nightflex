@@ -1,0 +1,78 @@
+-- The pgcrypto module provides cryptographic functions for PostgreSQL. Needed for gen_random_uuid()
+CREATE EXTENSION IF NOT EXISTS pgcrypto;
+
+CREATE SCHEMA IF NOT EXISTS social;
+
+CREATE TABLE social.watch_history (
+    id                 UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id            UUID NOT NULL,
+    movie_id           UUID NOT NULL,
+    movie_title        VARCHAR,
+    movie_poster_path  VARCHAR,
+    progress_seconds   INTEGER NOT NULL DEFAULT 0,
+    movie_duration_seconds  INTEGER NOT NULL,
+    completed          BOOLEAN NOT NULL DEFAULT false,
+    last_watched_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT uq_watch_history_user_movie UNIQUE (user_id, movie_id)
+);
+
+-- CONSTRAINT : Prevents duplicate combinations of user_id and movie_id
+-- So User can only have ONE record per movie
+
+CREATE INDEX idx_watch_history_user_id ON social.watch_history (user_id);
+
+
+CREATE TABLE social.comments (
+    id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id     UUID NOT NULL,
+    username    VARCHAR NOT NULL,
+    movie_id    UUID NOT NULL,
+    content     TEXT NOT NULL,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX idx_comments_movie_id ON social.comments (movie_id);
+CREATE INDEX idx_comments_user_id ON social.comments (user_id);
+
+------- Auto-update updated_at on comments 
+CREATE OR REPLACE FUNCTION social.set_updated_at()
+RETURNS TRIGGER AS $$
+BEGIN
+    NEW.updated_at = now();
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER trg_comments_updated_at
+BEFORE UPDATE ON social.comments
+FOR EACH ROW
+EXECUTE FUNCTION social.set_updated_at();
+
+------- Create application role with least privilege 
+-- Create the role with password from environment variable
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = 'social_app') THEN
+        CREATE ROLE social_app LOGIN PASSWORD '${SOCIAL_APP_PASSWORD}';
+        
+    END IF;
+END
+$$;
+
+------- Grant permissions (Principle of Least Privilege) 
+-- USAGE allows the role to "see" and access objects within the schema
+GRANT USAGE ON SCHEMA social TO social_app;
+
+-- Gives full CRUD permissions on all existing tables
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA social TO social_app;
+
+-- Any new tables created in the future will automatically get these permissions
+ALTER DEFAULT PRIVILEGES IN SCHEMA social
+    GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO social_app;
+
+-- Remove ability to create tables, views, or other objects
+REVOKE CREATE ON SCHEMA social FROM social_app;
+
+-- Revoke all permissions on public schema to prevent accidental object creation
+REVOKE ALL ON SCHEMA public FROM social_app;

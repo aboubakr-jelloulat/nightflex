@@ -44,4 +44,5 @@ torrent.py.backup
 .swap
 
 
-secrets
+*.local.md
+infrastructure/secrets/
