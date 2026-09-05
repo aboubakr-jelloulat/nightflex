@@ -75,17 +75,7 @@ class CommentResponse(CommentBase):
 
     model_config = {
         "from_attributes": True,  
-        "json_schema_extra": {
-            "example": {
-                "id": "123e4567-e89b-12d3-a456-426614174000",
-                "user_id": "123e4567-e89b-12d3-a456-426614174001",
-                "username": "ajelloul",
-                "movie_id": "1337e4567-e89b-12d3-a456-426614174002",
-                "content": "dak chi nadi alkhaya dyali! Highly recommend it.",
-                "created_at": "2026-08-24T10:30:00Z",
-                "updated_at": "2026-08-24T10:30:00Z"
-            }
-        }
+       
     }
 
 
@@ -97,27 +87,3 @@ class CommentListResponse(BaseModel):
     limit: int = Field(..., description="Items per page", ge=1, le=100)
     has_more: bool = Field(..., description="Whether there are more items")
     
-    model_config = {
-        "json_schema_extra": {
-            "example": {
-                "items": [
-                    {
-                        "id": "123e4567-e89b-12d3-a456-426614174000",
-                        "user_id": "123e4567-e89b-12d3-a456-426614174001",
-                        "username": "ajelloul",
-                        "movie_id": "1337e4567-e89b-12d3-a456-426614174002",
-                        "content": "dak chi nadi alkhaya dyali! Highly recommend it.",
-                        "created_at": "2026-08-24T10:30:00Z",
-                        "updated_at": "2026-08-24T10:30:00Z"
-                    }
-                ],
-                "total": 1,
-                "skip": 0,
-                "limit": 10,
-                "has_more": False
-            }
-        }
-    }
-
-
-

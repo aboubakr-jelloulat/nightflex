@@ -22,9 +22,9 @@ class CommentRepository:
         try:
             await self.session.commit()
         except IntegrityError:
-            await self.session.rollback()
+            await self.session.rollback() # cancels all pending changes and reverts to the previous state.
             raise 
-        await self.session.refresh(comment)# Give me the current database version of this comment to get create/update at
+        await self.session.refresh(comment)# reloads the object from the database with the current data Get Latest Database State
         return comment
     
 
