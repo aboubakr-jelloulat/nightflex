@@ -5,8 +5,7 @@ from src.infrastructure.connection import Base
 
 
 class Comment(Base):
-    """Comment model for user reviews on movies."""
-    
+
     __tablename__ = "comments"
     __table_args__ = {"schema": "social"}
     

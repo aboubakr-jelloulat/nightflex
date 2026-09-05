@@ -14,6 +14,7 @@ class CommentService:
     def __init__(self, repository: CommentRepository):
         self.repository = repository
     
+    # model_validate: it automatically converts database objects (SQLAlchemy) to API response models with validation.
     async def create_comment(self, data: CommentCreate) -> CommentResponse:
         """Create a new comment""" 
         db_comment = await self.repository.create(data)
