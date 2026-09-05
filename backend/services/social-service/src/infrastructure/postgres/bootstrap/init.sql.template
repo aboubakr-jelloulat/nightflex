@@ -10,6 +10,7 @@ CREATE TABLE social.watch_history (
     movie_title        VARCHAR,
     movie_poster_path  VARCHAR,
     progress_seconds   INTEGER NOT NULL DEFAULT 0,
+    movie_duration_seconds  INTEGER NOT NULL,
     completed          BOOLEAN NOT NULL DEFAULT false,
     last_watched_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
     CONSTRAINT uq_watch_history_user_movie UNIQUE (user_id, movie_id)
@@ -20,38 +21,6 @@ CREATE TABLE social.watch_history (
 
 CREATE INDEX idx_watch_history_user_id ON social.watch_history (user_id);
 
-
--- CHECK CONSTRAINT - Prevents invalid data
-
--- Prevents: (progress=100, completed=false) OR (progress<100, completed=true)
-ALTER TABLE social.watch_history
-ADD CONSTRAINT chk_watch_history_completed 
-CHECK (
-    (progress_seconds < 100 AND completed = false) OR 
-    (progress_seconds >= 100 AND completed = true)
-);
-
--- Auto-sync completed with progress_seconds
-
--- Auto-fixes: progress=100 → completed=true
--- Auto-fixes: progress<100 → completed=false
-
-CREATE OR REPLACE FUNCTION social.sync_watch_history_completed()
-RETURNS TRIGGER AS $$
-BEGIN
-    IF NEW.progress_seconds >= 100 THEN
-        NEW.completed = TRUE;
-    ELSIF NEW.progress_seconds < 100 AND NEW.completed = TRUE THEN
-        NEW.completed = FALSE;
-    END IF;
-    RETURN NEW;
-END;
-$$ LANGUAGE plpgsql;
-
-CREATE TRIGGER trg_watch_history_completed
-BEFORE INSERT OR UPDATE ON social.watch_history
-FOR EACH ROW
-EXECUTE FUNCTION social.sync_watch_history_completed();
 
 CREATE TABLE social.comments (
     id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
