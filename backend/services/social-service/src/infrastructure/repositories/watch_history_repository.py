@@ -19,7 +19,7 @@ class WatchHistoryRepository:
             await self.session.commit()
         except IntegrityError:
             await self.session.rollback()
-            raise  # unique user_id, movie_id 
+            raise
         await self.session.refresh(watch_history)
 
         return watch_history
