@@ -1,5 +1,6 @@
 
 COMPOSE	:= docker compose -f infrastructure/docker/docker-compose.yml
+FRONTEND_COMPOSE	:= docker compose -f /workspaces/nightflex/infrastructure/docker/docker-compose.yml
 
 all:
 	$(COMPOSE) up -d --build
@@ -7,7 +8,14 @@ all:
 discovery:
 	$(COMPOSE) --profile discovery-service up -d --build
 
-# build & start auth-db & auth-service, retries /health up to 5 times till the service responds
+
+frontend:
+	$(FRONTEND_COMPOSE) up -d --build frontend
+
+frontend-stop:
+	$(FRONTEND_COMPOSE) stop frontend
+
+
 auth:
 	$(COMPOSE) up -d --build auth-db auth-service
 	@for i in 1 2 3 4 5; do \
@@ -15,13 +23,17 @@ auth:
 		sleep 1; \
 	done; \
 
-# stream auth-service live logs
+auth-stop:
+	$(COMPOSE) stop auth-db auth-service
+
+
+up: auth frontend
+
+stop: frontend-stop auth-stop
+
+
 auth-logs:
 	$(COMPOSE) logs -f auth-service
-
-# stop
-auth-down:
-	$(COMPOSE) stop auth-db auth-service
 
 down:
 	$(COMPOSE) down -v
@@ -30,5 +42,5 @@ clean: down
 
 re: clean all
 
-.PHONY: all discovery auth auth-logs auth-down down clean re
+.PHONY: all discovery auth auth-logs auth-down down clean re up frontend frontend-stop auth-stop stop
 
