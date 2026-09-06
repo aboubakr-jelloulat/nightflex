@@ -62,6 +62,24 @@ async def revoke_refresh_token(session: AsyncSession, refresh_plain: str) -> boo
     return True # return true, the token was revoked
 
 
+async def rotate_refresh_token(session: AsyncSession, refresh_plain: str) -> TokenResponse | None:
+    result = await session.execute(
+        select(RefreshToken).where(RefreshToken.token_hash == hash_token(refresh_plain))
+    )
+    token = result.scalar_one_or_none()
+    if token is None or token.revoked:
+        return None
+    if token.expires_at.replace(tzinfo=timezone.utc) < datetime.now(timezone.utc):
+        return None
+    user_result = await session.execute(select(User).where(User.id == token.user_id))
+    user = user_result.scalar_one_or_none()
+    token.revoked = True
+    await session.commit()
+    if user is None:
+        return None
+    return await issue_token_pair(session, user)
+
+
 async def authenticate(session: AsyncSession, payload: LoginRequest) -> User | None: # define async authenticate function, taking a DB session and a validated payload (LoginRequest), declaring it returns either a User or None
     result = await session.execute(select(User).where(User.username == payload.username)) # build a return a SELECT query for the User row matching the submitted username, storing the query result in result
     user = result.scalar_one_or_none() # extract the single matching row from result and stores it in user, or None if no user has the username

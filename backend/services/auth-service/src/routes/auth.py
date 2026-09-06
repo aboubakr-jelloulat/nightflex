@@ -7,6 +7,7 @@ from src.app.auth import (
     issue_token_pair,
     register,
     revoke_refresh_token,
+    rotate_refresh_token,
 )
 from src.core.database import get_db
 from src.models.user import User
@@ -15,6 +16,7 @@ from src.schemas.auth import (
     LoginRequest,
     LogoutRequest,
     RegisterRequest,
+    RefreshRequest,
     TokenResponse,
 )
 
@@ -68,6 +70,29 @@ async def logout_endpoint(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="invalid or expired refresh token",
         )
+
+
+@router.post(
+    "/refresh",
+    response_model=TokenResponse,
+    responses={
+        401: {
+            "model": ErrorResponse,
+            "description": "invalid or expired refresh token",
+        },
+    },
+)
+async def refresh_endpoint(
+    payload: RefreshRequest,
+    session: AsyncSession = Depends(get_db),
+) -> TokenResponse:
+    tokens = await rotate_refresh_token(session, payload.refresh_token)
+    if tokens is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="invalid or expired refresh token",
+        )
+    return tokens
 
 
 @router.post(
