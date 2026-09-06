@@ -1,5 +1,6 @@
 import { createContext, useState, useCallback, useEffect, type ReactNode } from 'react';
 import * as api from '../../modules/auth/api/auth';
+import { setAuthClientHandlers } from '../api/client';
 
 interface AuthContextType {
   accessToken: string | null;
@@ -35,6 +36,8 @@ export function AuthProvider({ children }: AuthProviderProps) {
     localStorage.setItem('refreshToken', tokens.refresh_token);
     setError(null);
   }, []);
+
+  const handleTokens = handleAuth;
 
   const login = useCallback(async (username: string, password: string) => {
     try {
@@ -72,6 +75,21 @@ export function AuthProvider({ children }: AuthProviderProps) {
   useEffect(() => {
     setAccessToken(null);
   }, []);
+
+  useEffect(() => {
+    setAuthClientHandlers({
+      getTokens: () => ({ accessToken, refreshToken }),
+      onTokensRefreshed: (tokens) => handleTokens(tokens),
+      onUnauthorized: () => {
+        setAccessToken(null);
+        setRefreshToken(null);
+        localStorage.removeItem('refreshToken');
+        if (!window.location.pathname.startsWith('/login')) {
+          window.location.assign('/login');
+        }
+      },
+    });
+  }, [accessToken, refreshToken, handleTokens]);
 
   return (
     <AuthContext.Provider

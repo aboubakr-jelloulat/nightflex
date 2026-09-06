@@ -1,3 +1,5 @@
+import { apiJson } from '../../../shell/api/client';
+
 const API_BASE = '/api/v1/auth';
 
 export interface TokenResponse {
@@ -19,45 +21,23 @@ interface LoginRequest {
   password: string;
 }
 
-export async function register(data: RegisterRequest): Promise<TokenResponse> {
-  const response = await fetch(`${API_BASE}/register`, {
+export function register(data: RegisterRequest): Promise<TokenResponse> {
+  return apiJson<TokenResponse>(`${API_BASE}/register`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(data),
   });
-
-  if (!response.ok) {
-    const error = await response.json();
-    throw new Error(error.detail || 'Registration failed');
-  }
-
-  return response.json();
 }
 
-export async function login(data: LoginRequest): Promise<TokenResponse> {
-  const response = await fetch(`${API_BASE}/login`, {
+export function login(data: LoginRequest): Promise<TokenResponse> {
+  return apiJson<TokenResponse>(`${API_BASE}/login`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(data),
   });
-
-  if (!response.ok) {
-    const error = await response.json();
-    throw new Error(error.detail || 'Login failed');
-  }
-
-  return response.json();
 }
 
 export async function logout(refreshToken: string): Promise<void> {
-  const response = await fetch(`${API_BASE}/logout`, {
+  await apiJson<void>(`${API_BASE}/logout`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ refresh_token: refreshToken }),
   });
-
-  if (!response.ok) {
-    const error = await response.json();
-    throw new Error(error.detail || 'Logout failed');
-  }
 }
