@@ -6,9 +6,11 @@ all:
 discovery:
 	$(COMPOSE) --profile discovery-service up -d --build
 
-# build & start frontend
 frontend:
 	$(COMPOSE) up -d --build frontend
+
+frontend-stop:
+	$(COMPOSE) stop frontend
 
 down:
 	$(COMPOSE) down -v
@@ -17,4 +19,4 @@ clean: down
 
 re: clean all
 
-.PHONY: all discovery frontend down clean re
+.PHONY: all discovery frontend down clean re frontend-stop
