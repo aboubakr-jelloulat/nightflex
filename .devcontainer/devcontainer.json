@@ -1,5 +1,5 @@
 {
-    "name": "Nightflex - Auth & Microservices",
+    "name": "Nightflex",
     "image": "mcr.microsoft.com/devcontainers/python:3-3.12-bookworm",
 
     "features": {
