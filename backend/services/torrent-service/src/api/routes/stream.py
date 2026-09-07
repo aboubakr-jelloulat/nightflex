@@ -31,7 +31,7 @@ async def start_stream(payload: TorrentPayload, background_tasks: BackgroundTask
     
     if existing and existing.status in ("complete", "streamable"):
         job_id = str(uuid.uuid4())
-        await save_job(job_id, {"job_id": job_id, "status": "ready", "streamable": True, "download_path": existing.file_path})
+        save_job(job_id, {"job_id": job_id, "status": "ready", "streamable": True, "download_path": existing.file_path})
         return {"job_id": job_id, "status": "ready"}
 
     job = await start_torrent(payload=payload, background_tasks=background_tasks, db=db)
