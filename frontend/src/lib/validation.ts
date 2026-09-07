@@ -43,6 +43,12 @@ export function validatePassword(value: string): ValidationResult {
   return ok;
 }
 
+export function validatePasswordConfirm(password: string, confirm: string): ValidationResult {
+  if (!confirm) return { valid: false, message: 'Please confirm your password' };
+  if (confirm !== password) return { valid: false, message: 'Passwords do not match' };
+  return ok;
+}
+
 export function validateName(value: string): ValidationResult {
   const trimmed = value.trim();
   if (!trimmed) return { valid: false, message: 'This field is required' };

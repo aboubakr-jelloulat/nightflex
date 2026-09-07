@@ -9,6 +9,7 @@ import {
   validateUsername,
   validatePassword,
   validateName,
+  validatePasswordConfirm,
   type ValidationResult,
 } from '../../../lib/validation';
 
@@ -19,6 +20,7 @@ export function Register() {
     first_name: '',
     last_name: '',
     password: '',
+    confirm_password: '',
   });
   const [isLoading, setIsLoading] = useState(false);
   const { register, error, clearError, isAuthenticated } = useAuth();
@@ -39,6 +41,7 @@ export function Register() {
       validateUsername(formData.username),
       validateEmail(formData.email),
       validatePassword(formData.password),
+      validatePasswordConfirm(formData.password, formData.confirm_password),
     ];
     return results.every((r) => r.valid);
   }
@@ -51,7 +54,13 @@ export function Register() {
     setIsLoading(true);
     clearError();
     try {
-      await register(formData);
+      await register({
+        email: formData.email,
+        username: formData.username,
+        first_name: formData.first_name,
+        last_name: formData.last_name,
+        password: formData.password,
+      });
       navigate('/dashboard');
     } catch {
       // Error is handled by AuthContext
@@ -108,6 +117,13 @@ export function Register() {
           value={formData.password}
           onChange={(v) => updateField('password', v)}
           validate={validatePassword}
+        />
+        <FormField
+          label="Confirm password"
+          type="password"
+          value={formData.confirm_password}
+          onChange={(v) => updateField('confirm_password', v)}
+          validate={(v) => validatePasswordConfirm(formData.password, v)}
         />
         <Button type="submit" isLoading={isLoading} className="w-full">
           Create Account
