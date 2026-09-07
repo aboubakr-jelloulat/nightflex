@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, Navigate } from 'react-router-dom';
 import { useAuth } from '../../../hooks/auth/useAuth';
 import { Button } from '../../../components/auth/Button';
 import { Input } from '../../../components/auth/Input';
@@ -14,8 +14,12 @@ export function Register() {
     password: '',
   });
   const [isLoading, setIsLoading] = useState(false);
-  const { register, error, clearError } = useAuth();
+  const { register, error, clearError, isAuthenticated } = useAuth();
   const navigate = useNavigate();
+
+  if (isAuthenticated) {
+    return <Navigate to="/dashboard" replace />;
+  }
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     setFormData({ ...formData, [e.target.name]: e.target.value });

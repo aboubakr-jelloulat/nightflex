@@ -1,15 +1,13 @@
 import { Outlet, Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../hooks/auth/useAuth';
 import { Button } from './auth/Button';
-import { modules } from '../registry';
+import { modules, getVisibleNavItems } from '../registry';
 
 export function Layout() {
   const { isAuthenticated, logout } = useAuth();
   const navigate = useNavigate();
 
-  const navItems = modules
-    .flatMap((m) => m.navItems)
-    .filter((item) => !item.requiresAuth || isAuthenticated);
+  const navItems = getVisibleNavItems(modules, isAuthenticated);
 
   const handleLogout = async () => {
     await logout();

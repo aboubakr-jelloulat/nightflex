@@ -24,3 +24,12 @@ export const modules: AppModule[] = [
   // discoveryModule,
   // socialModule,
 ];
+
+export function getVisibleNavItems(
+  modules: AppModule[],
+  isAuthenticated: boolean
+): NavItem[] {
+  return modules
+    .flatMap((m) => m.navItems)
+    .filter((item) => item.requiresAuth === isAuthenticated);
+}
