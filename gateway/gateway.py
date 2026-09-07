@@ -1,1 +1,1 @@
-# Gateway Configuration
+# Main entry point (shared)

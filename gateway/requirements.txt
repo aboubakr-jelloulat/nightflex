@@ -1,1 +1,1 @@
-# Gateway Requirements
+# Gateway Requirements (shared)
