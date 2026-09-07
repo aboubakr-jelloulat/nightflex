@@ -286,4 +286,4 @@ secrets:
   redis_password:
     file: ../secrets/redis_password.txt
   postgres_password:
-    file: ../../secrets/postgres_password.txt
+    file: ../secrets/postgres_password.txt
