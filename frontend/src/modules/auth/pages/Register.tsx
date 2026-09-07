@@ -2,8 +2,15 @@ import { useState, type FormEvent } from 'react';
 import { Link, useNavigate, Navigate } from 'react-router-dom';
 import { useAuth } from '../../../hooks/auth/useAuth';
 import { Button } from '../../../components/auth/Button';
-import { Input } from '../../../components/auth/Input';
+import { FormField } from '../../../components/auth/FormField';
 import { Alert } from '../../../components/auth/Alert';
+import {
+  validateEmail,
+  validateUsername,
+  validatePassword,
+  validateName,
+  type ValidationResult,
+} from '../../../lib/validation';
 
 export function Register() {
   const [formData, setFormData] = useState({
@@ -21,12 +28,26 @@ export function Register() {
     return <Navigate to="/dashboard" replace />;
   }
 
-  const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    setFormData({ ...formData, [e.target.name]: e.target.value });
-  };
+  function updateField(field: keyof typeof formData, value: string) {
+    setFormData((prev) => ({ ...prev, [field]: value }));
+  }
+
+  function validateAll(): boolean {
+    const results: ValidationResult[] = [
+      validateName(formData.first_name),
+      validateName(formData.last_name),
+      validateUsername(formData.username),
+      validateEmail(formData.email),
+      validatePassword(formData.password),
+    ];
+    return results.every((r) => r.valid);
+  }
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    if (!validateAll()) {
+      return;
+    }
     setIsLoading(true);
     clearError();
     try {
@@ -50,57 +71,43 @@ export function Register() {
         </div>
       )}
 
-      <form onSubmit={handleSubmit} className="space-y-[16px]">
-        <Input
-          label="First Name"
-          type="text"
-          name="first_name"
-          value={formData.first_name}
-          onChange={handleChange}
-          required
-          minLength={1}
-          maxLength={50}
-        />
-        <Input
-          label="Last Name"
-          type="text"
-          name="last_name"
-          value={formData.last_name}
-          onChange={handleChange}
-          required
-          minLength={1}
-          maxLength={50}
-        />
-        <Input
+      <form onSubmit={handleSubmit} noValidate className="space-y-[16px]">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <FormField
+            label="First Name"
+            type="text"
+            value={formData.first_name}
+            onChange={(v) => updateField('first_name', v)}
+            validate={validateName}
+          />
+          <FormField
+            label="Last Name"
+            type="text"
+            value={formData.last_name}
+            onChange={(v) => updateField('last_name', v)}
+            validate={validateName}
+          />
+        </div>
+        <FormField
           label="Username"
           type="text"
-          name="username"
           value={formData.username}
-          onChange={handleChange}
-          required
-          minLength={3}
-          maxLength={50}
-          pattern="^[a-zA-Z][a-zA-Z0-9_]*$"
-          title="Must start with a letter and contain only letters, digits, and underscores"
+          onChange={(v) => updateField('username', v)}
+          validate={validateUsername}
         />
-        <Input
+        <FormField
           label="Email"
           type="email"
-          name="email"
           value={formData.email}
-          onChange={handleChange}
-          required
+          onChange={(v) => updateField('email', v)}
+          validate={validateEmail}
         />
-        <Input
+        <FormField
           label="Password"
           type="password"
-          name="password"
           value={formData.password}
-          onChange={handleChange}
-          required
-          minLength={8}
-          maxLength={128}
-          title="Must contain uppercase, lowercase, digit, and special character"
+          onChange={(v) => updateField('password', v)}
+          validate={validatePassword}
         />
         <Button type="submit" isLoading={isLoading} className="w-full">
           Create Account

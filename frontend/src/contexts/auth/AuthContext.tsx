@@ -42,8 +42,6 @@ export function AuthProvider({ children }: AuthProviderProps) {
     setError(null);
   }, []);
 
-  const handleTokens = handleAuth;
-
   const login = useCallback(async (username: string, password: string) => {
     try {
       const tokens = await api.login({ username, password });
@@ -92,7 +90,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
     (async () => {
       try {
         const tokens = await api.refresh({ refresh_token: stored });
-        handleTokens(tokens);
+        handleAuth(tokens);
       } catch (err) {
         if (err instanceof RefreshError && err.status === 401) {
           setAccessToken(null);
@@ -103,14 +101,14 @@ export function AuthProvider({ children }: AuthProviderProps) {
         setIsRestoring(false);
       }
     })();
-  }, [handleTokens]);
+  }, [handleAuth]);
 
   useEffect(() => {
     setAuthClientHandlers({
       getTokens: () => ({ accessToken, refreshToken }),
-      onTokensRefreshed: (tokens) => handleTokens(tokens),
+      onTokensRefreshed: (tokens) => handleAuth(tokens),
     });
-  }, [accessToken, refreshToken, handleTokens]);
+  }, [accessToken, refreshToken, handleAuth]);
 
   return (
     <AuthContext.Provider

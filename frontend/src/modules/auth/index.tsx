@@ -1,21 +1,9 @@
-import type { RouteObject } from 'react-router-dom';
 import { Home } from './pages/Home';
 import { Login } from './pages/Login';
 import { Register } from './pages/Register';
+import type { AppModule } from '../../registry';
 
-export interface NavItem {
-  label: string;
-  path: string;
-  requiresAuth: boolean;
-}
-
-export interface AuthModule {
-  name: string;
-  routes: RouteObject[];
-  navItems: NavItem[];
-}
-
-const authModule: AuthModule = {
+const authModule: AppModule = {
   name: 'auth',
   routes: [
     { path: '/', element: <Home /> },

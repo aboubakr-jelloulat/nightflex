@@ -2,8 +2,12 @@ import { useState, type FormEvent } from 'react';
 import { Link, useNavigate, Navigate } from 'react-router-dom';
 import { useAuth } from '../../../hooks/auth/useAuth';
 import { Button } from '../../../components/auth/Button';
-import { Input } from '../../../components/auth/Input';
+import { FormField } from '../../../components/auth/FormField';
 import { Alert } from '../../../components/auth/Alert';
+import {
+  validateUsername,
+  type ValidationResult,
+} from '../../../lib/validation';
 
 export function Login() {
   const [username, setUsername] = useState('');
@@ -16,8 +20,19 @@ export function Login() {
     return <Navigate to="/dashboard" replace />;
   }
 
+  function validateAll(): boolean {
+    const results: ValidationResult[] = [
+      validateUsername(username),
+      password ? { valid: true, message: '' } : { valid: false, message: 'Password is required' },
+    ];
+    return results.every((r) => r.valid);
+  }
+
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    if (!validateAll()) {
+      return;
+    }
     setIsLoading(true);
     clearError();
     try {
@@ -41,28 +56,21 @@ export function Login() {
         </div>
       )}
 
-      <form onSubmit={handleSubmit} className="space-y-[16px]">
-        <Input
+      <form onSubmit={handleSubmit} noValidate className="space-y-[16px]">
+        <FormField
           label="Username"
           type="text"
           value={username}
-          onChange={(e) => setUsername(e.target.value)}
-          required
-          minLength={3}
-          maxLength={50}
+          onChange={setUsername}
+          validate={validateUsername}
         />
-        <Input
+        <FormField
           label="Password"
           type="password"
           value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          required
+          onChange={setPassword}
+          validate={(v) => (v ? { valid: true, message: '' } : { valid: false, message: 'Password is required' })}
         />
-        <div className="flex justify-end">
-          <Link to="/forgot-password" className="text-sm text-[#E5342A] hover:text-[#C62828]">
-            Forgot password?
-          </Link>
-        </div>
         <Button type="submit" isLoading={isLoading} className="w-full">
           Sign In
         </Button>
