@@ -73,7 +73,7 @@ async def rotate_refresh_token(session: AsyncSession, refresh_plain: str) -> Tok
         return None
     user_result = await session.execute(select(User).where(User.id == token.user_id))
     user = user_result.scalar_one_or_none()
-    token.revoked = True
+    token.expires_at = datetime.now(timezone.utc) + timedelta(seconds=30)
     await session.commit()
     if user is None:
         return None
