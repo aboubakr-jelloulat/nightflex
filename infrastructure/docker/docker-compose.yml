@@ -166,13 +166,13 @@ services:
     env_file:
       - ../../backend/services/torrent-service/.env
     environment:
-      - DOWNLOAD_PATH=/Users/abdennour/Desktop/nightflex/movies
+      - DOWNLOAD_PATH=/app/downloads
       - POSTGRES_HOST=postgres
     ports:
       - "8001:8001"
     volumes:
       - ../../backend/services/torrent-service:/app
-      - /Users/abdennour/Desktop/nightflex/movies:/Users/abdennour/Desktop/nightflex/movies
+      - ./../downloads:/app/downloads
     depends_on:
       postgres:
         condition: service_healthy
