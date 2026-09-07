@@ -172,7 +172,7 @@ services:
       - "8001:8001"
     volumes:
       - ../../backend/services/torrent-service:/app
-      - ./downloads:/app/downloads
+      - ./../downloads:/app/downloads
     depends_on:
       postgres:
         condition: service_healthy
