@@ -1,4 +1,4 @@
-import { useAuth } from '../../../shell/hooks/useAuth';
+import { useAuth } from '../../../hooks/auth/useAuth';
 
 interface JwtPayload {
   sub?: string;

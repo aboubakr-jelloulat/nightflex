@@ -1,19 +1,16 @@
-import type { RouteObject } from 'react-router-dom';
-import { ProtectedRoute } from '../../shell/components/ProtectedRoute';
+import { ProtectedRoute } from '../../components/auth/ProtectedRoute';
 import { Dashboard } from './pages/Dashboard';
-import type { NavItem, DashboardModule } from './types';
+import type { AppModule } from '../../registry';
 
-export type { NavItem };
-
-const dashboardModule: DashboardModule = {
+const dashboardModule: AppModule = {
   name: 'dashboard',
   routes: [
     {
       path: '/dashboard',
       element: <ProtectedRoute />,
-      children: [{ index: true, element: <Dashboard /> }],
+      children: [{ path: '', element: <Dashboard /> }],
     },
-  ] as RouteObject[],
+  ],
   navItems: [
     { label: 'Dashboard', path: '/dashboard', requiresAuth: true },
   ],

@@ -1,4 +1,4 @@
-import { apiJson } from '../../../shell/api/client';
+import { apiJson } from '../../lib/client';
 
 const API_BASE = '/api/v1/profile';
 

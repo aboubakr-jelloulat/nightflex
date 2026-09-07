@@ -1,4 +1,4 @@
-import { apiJson } from '../../../shell/api/client';
+import { apiJson } from '../../lib/client';
 
 const API_BASE = '/api/v1/auth';
 
@@ -39,5 +39,12 @@ export async function logout(refreshToken: string): Promise<void> {
   await apiJson<void>(`${API_BASE}/logout`, {
     method: 'POST',
     body: JSON.stringify({ refresh_token: refreshToken }),
+  });
+}
+
+export function refresh(data: { refresh_token: string }): Promise<TokenResponse> {
+  return apiJson<TokenResponse>(`${API_BASE}/refresh`, {
+    method: 'POST',
+    body: JSON.stringify(data),
   });
 }

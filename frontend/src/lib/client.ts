@@ -1,4 +1,4 @@
-import type { TokenResponse } from '../../modules/auth/api/auth';
+import type { TokenResponse } from '../modules/auth/api';
 
 interface Tokens {
   accessToken: string | null;

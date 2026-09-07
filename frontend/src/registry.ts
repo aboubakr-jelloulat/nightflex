@@ -1,10 +1,23 @@
+import type { RouteObject } from 'react-router-dom';
 import authModule from './modules/auth';
 import dashboardModule from './modules/dashboard';
 import profileModule from './modules/profile';
 // import discoveryModule from './modules/discovery';
 // import socialModule from './modules/social';
 
-export const modules = [
+export interface NavItem {
+  label: string;
+  path: string;
+  requiresAuth: boolean;
+}
+
+export interface AppModule {
+  name: string;
+  routes: RouteObject[];
+  navItems: NavItem[];
+}
+
+export const modules: AppModule[] = [
   authModule,
   dashboardModule,
   profileModule,

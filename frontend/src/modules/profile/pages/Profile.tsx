@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
-import * as api from '../api/profile';
-import { Input } from '../../../shell/components/Input';
-import { Button } from '../../../shell/components/Button';
-import { Alert } from '../../../shell/components/Alert';
+import * as api from '../api';
+import { Input } from '../../../components/auth/Input';
+import { Button } from '../../../components/auth/Button';
+import { Alert } from '../../../components/auth/Alert';
 
 export function Profile() {
   const [profile, setProfile] = useState<api.Profile | null>(null);

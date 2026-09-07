@@ -1,9 +1,9 @@
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { useAuth } from '../../../shell/hooks/useAuth';
-import { Button } from '../../../shell/components/Button';
-import { Input } from '../../../shell/components/Input';
-import { Alert } from '../../../shell/components/Alert';
+import { useAuth } from '../../../hooks/auth/useAuth';
+import { Button } from '../../../components/auth/Button';
+import { Input } from '../../../components/auth/Input';
+import { Alert } from '../../../components/auth/Alert';
 
 export function Login() {
   const [username, setUsername] = useState('');

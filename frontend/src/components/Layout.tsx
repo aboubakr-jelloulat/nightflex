@@ -1,7 +1,7 @@
 import { Outlet, Link, useNavigate } from 'react-router-dom';
-import { useAuth } from '../hooks/useAuth';
-import { Button } from './Button';
-import { modules } from '../../registry';
+import { useAuth } from '../hooks/auth/useAuth';
+import { Button } from './auth/Button';
+import { modules } from '../registry';
 
 export function Layout() {
   const { isAuthenticated, logout } = useAuth();

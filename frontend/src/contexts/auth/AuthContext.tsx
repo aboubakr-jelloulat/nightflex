@@ -1,11 +1,12 @@
-import { createContext, useState, useCallback, useEffect, type ReactNode } from 'react';
-import * as api from '../../modules/auth/api/auth';
-import { setAuthClientHandlers } from '../api/client';
+import { createContext, useState, useCallback, useEffect, useRef, type ReactNode } from 'react';
+import * as api from '../../modules/auth/api';
+import { setAuthClientHandlers } from '../../lib/client';
 
 interface AuthContextType {
   accessToken: string | null;
   refreshToken: string | null;
   isAuthenticated: boolean;
+  isRestoring: boolean;
   login: (username: string, password: string) => Promise<void>;
   register: (data: api.RegisterRequest) => Promise<void>;
   logout: () => Promise<void>;
@@ -25,6 +26,10 @@ export function AuthProvider({ children }: AuthProviderProps) {
     localStorage.getItem('refreshToken')
   );
   const [error, setError] = useState<string | null>(null);
+  const [isRestoring, setIsRestoring] = useState<boolean>(() =>
+    !!localStorage.getItem('refreshToken')
+  );
+  const restoreRef = useRef(false);
 
   const isAuthenticated = !!accessToken;
 
@@ -73,8 +78,30 @@ export function AuthProvider({ children }: AuthProviderProps) {
   }, [refreshToken]);
 
   useEffect(() => {
-    setAccessToken(null);
-  }, []);
+    if (restoreRef.current) {
+      return;
+    }
+    restoreRef.current = true;
+
+    const stored = localStorage.getItem('refreshToken');
+    if (!stored) {
+      setIsRestoring(false);
+      return;
+    }
+
+    (async () => {
+      try {
+        const tokens = await api.refresh({ refresh_token: stored });
+        handleTokens(tokens);
+      } catch {
+        setAccessToken(null);
+        setRefreshToken(null);
+        localStorage.removeItem('refreshToken');
+      } finally {
+        setIsRestoring(false);
+      }
+    })();
+  }, [handleTokens]);
 
   useEffect(() => {
     setAuthClientHandlers({
@@ -93,7 +120,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
 
   return (
     <AuthContext.Provider
-      value={{ accessToken, refreshToken, isAuthenticated, login, register, logout, error, clearError }}
+      value={{ accessToken, refreshToken, isAuthenticated, isRestoring, login, register, logout, error, clearError }}
     >
       {children}
     </AuthContext.Provider>

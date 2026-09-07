@@ -1,26 +1,14 @@
-import type { RouteObject } from 'react-router-dom';
-import { ProtectedRoute } from '../../shell/components/ProtectedRoute';
+import { ProtectedRoute } from '../../components/auth/ProtectedRoute';
 import { Profile } from './pages/Profile';
+import type { AppModule } from '../../registry';
 
-export interface ProfileNavItem {
-  label: string;
-  path: string;
-  requiresAuth: boolean;
-}
-
-export interface ProfileModule {
-  name: string;
-  routes: RouteObject[];
-  navItems: ProfileNavItem[];
-}
-
-const profileModule: ProfileModule = {
+const profileModule: AppModule = {
   name: 'profile',
   routes: [
     {
       path: '/profile',
       element: <ProtectedRoute />,
-      children: [{ index: true, element: <Profile /> }],
+      children: [{ path: '', element: <Profile /> }],
     },
   ],
   navItems: [

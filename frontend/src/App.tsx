@@ -1,6 +1,6 @@
 import { BrowserRouter, Routes, Route } from 'react-router-dom';
-import { AuthProvider } from './shell/contexts/AuthContext';
-import { Layout } from './shell/components/Layout';
+import { AuthProvider } from './contexts/auth/AuthContext';
+import { Layout } from './components/Layout';
 import { modules } from './registry';
 
 export default function App() {
