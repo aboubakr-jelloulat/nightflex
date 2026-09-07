@@ -1,6 +1,5 @@
 import { Outlet, Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../hooks/auth/useAuth';
-import { Button } from './auth/Button';
 import { modules, getVisibleNavItems } from '../registry';
 
 export function Layout() {
@@ -32,9 +31,13 @@ export function Layout() {
               </Link>
             ))}
             {isAuthenticated && (
-              <Button variant="secondary" onClick={handleLogout}>
+              <button
+                type="button"
+                onClick={handleLogout}
+                className="text-[15px] text-[#9A9AA0] hover:text-[#F5F5F5] transition-colors cursor-pointer"
+              >
                 Logout
-              </Button>
+              </button>
             )}
           </div>
         </div>

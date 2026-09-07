@@ -1,6 +1,6 @@
 import { createContext, useState, useCallback, useEffect, useRef, type ReactNode } from 'react';
 import * as api from '../../modules/auth/api';
-import { setAuthClientHandlers } from '../../lib/client';
+import { setAuthClientHandlers, RefreshError } from '../../lib/client';
 
 interface AuthContextType {
   accessToken: string | null;
@@ -93,10 +93,12 @@ export function AuthProvider({ children }: AuthProviderProps) {
       try {
         const tokens = await api.refresh({ refresh_token: stored });
         handleTokens(tokens);
-      } catch {
-        setAccessToken(null);
-        setRefreshToken(null);
-        localStorage.removeItem('refreshToken');
+      } catch (err) {
+        if (err instanceof RefreshError && err.status === 401) {
+          setAccessToken(null);
+          setRefreshToken(null);
+          localStorage.removeItem('refreshToken');
+        }
       } finally {
         setIsRestoring(false);
       }
@@ -107,14 +109,6 @@ export function AuthProvider({ children }: AuthProviderProps) {
     setAuthClientHandlers({
       getTokens: () => ({ accessToken, refreshToken }),
       onTokensRefreshed: (tokens) => handleTokens(tokens),
-      onUnauthorized: () => {
-        setAccessToken(null);
-        setRefreshToken(null);
-        localStorage.removeItem('refreshToken');
-        if (!window.location.pathname.startsWith('/login')) {
-          window.location.assign('/login');
-        }
-      },
     });
   }, [accessToken, refreshToken, handleTokens]);
 

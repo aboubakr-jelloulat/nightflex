@@ -23,11 +23,11 @@ export interface ProfileUpdateRequest {
 }
 
 export function getProfile(): Promise<Profile> {
-  return apiJson<Profile>(`${API_BASE}/profile`, { method: 'GET' });
+  return apiJson<Profile>(API_BASE, { method: 'GET' });
 }
 
 export function updateProfile(data: ProfileUpdateRequest): Promise<Profile> {
-  return apiJson<Profile>(`${API_BASE}/profile`, {
+  return apiJson<Profile>(API_BASE, {
     method: 'PUT',
     body: JSON.stringify(data),
   });

@@ -9,32 +9,37 @@ const API_BASE = '/api/v1/auth';
 
 let getTokens: () => Tokens = () => ({ accessToken: null, refreshToken: null });
 let notifyTokensRefreshed: (tokens: TokenResponse) => void = () => undefined;
-let notifyUnauthorized: () => void = () => undefined;
+
+let refreshPromise: Promise<TokenResponse> | null = null;
 
 export function setAuthClientHandlers(handlers: {
   getTokens: () => Tokens;
   onTokensRefreshed: (tokens: TokenResponse) => void;
-  onUnauthorized: () => void;
 }) {
   getTokens = handlers.getTokens;
   notifyTokensRefreshed = handlers.onTokensRefreshed;
-  notifyUnauthorized = handlers.onUnauthorized;
 }
 
-async function callRefresh(refreshToken: string): Promise<TokenResponse | null> {
-  try {
-    const response = await fetch(`${API_BASE}/refresh`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ refresh_token: refreshToken }),
-    });
-    if (!response.ok) {
-      return null;
-    }
-    return response.json();
-  } catch {
-    return null;
+async function callRefreshOnce(refreshToken: string): Promise<TokenResponse> {
+  const response = await fetch(`${API_BASE}/refresh`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ refresh_token: refreshToken }),
+  });
+  if (!response.ok) {
+    throw new RefreshError(response.status, 'Refresh failed');
   }
+  return response.json();
+}
+
+function callRefresh(refreshToken: string): Promise<TokenResponse> {
+  if (!refreshPromise) {
+    refreshPromise = callRefreshOnce(refreshToken).catch((err) => {
+      refreshPromise = null;
+      throw err;
+    });
+  }
+  return refreshPromise;
 }
 
 function withAuthorization(init: RequestInit, accessToken: string | null): RequestInit {
@@ -43,6 +48,15 @@ function withAuthorization(init: RequestInit, accessToken: string | null): Reque
     headers.set('Authorization', `Bearer ${accessToken}`);
   }
   return { ...init, headers };
+}
+
+export class RefreshError extends Error {
+  status: number;
+  constructor(status: number, detail: string) {
+    super(detail);
+    this.name = 'RefreshError';
+    this.status = status;
+  }
 }
 
 export async function apiFetch(path: string, init: RequestInit = {}): Promise<Response> {
@@ -54,11 +68,6 @@ export async function apiFetch(path: string, init: RequestInit = {}): Promise<Re
   }
 
   const refreshed = await callRefresh(refreshToken);
-  if (!refreshed) {
-    notifyUnauthorized();
-    return response;
-  }
-
   notifyTokensRefreshed(refreshed);
   response = await fetch(
     path,
