@@ -6,12 +6,18 @@
 </head>
 <body style="background:#111; color:#eee; font-family:sans-serif; padding:20px;">
   <h3>Hypertube stream test</h3>
-  <video
-    id="player"
-    controls
-    width="800"
-    src="http://localhost:8001/api/v1/stream/watch/16a7d565-bcd9-47ea-9465-0cd682e8f6bf">
-  </video>
+  
+  <script>
+    const JOB_ID = "4b8c4640-ea1c-4c3d-98f4-6901fef202c3";
+  </script>
+  
+    <video
+        id="player"
+        controls
+        width="800"
+        src="http://localhost:8001/api/v1/stream/watch/14c40f23-25b5-449e-81c6-8bebe70a53cb">
+    </video>
+
   <p>Try: play, pause, and drag the seek bar to a random point. If it jumps
      instantly without re-buffering from zero, Range requests are working.</p>
 </body>
