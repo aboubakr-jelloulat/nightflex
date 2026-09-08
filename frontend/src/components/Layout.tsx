@@ -1,4 +1,4 @@
-import { Outlet, Link, useNavigate } from 'react-router-dom';
+import { Outlet, Link, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../hooks/auth/useAuth';
 import { modules, getVisibleNavItems } from '../registry';
 
@@ -7,6 +7,9 @@ export function Layout() {
   const navigate = useNavigate();
 
   const navItems = getVisibleNavItems(modules, isAuthenticated);
+  const { pathname } = useLocation();
+  const splitPages = ['/login', '/register'];
+  const isSplit = splitPages.includes(pathname);
 
   const handleLogout = async () => {
     await logout();
@@ -43,7 +46,7 @@ export function Layout() {
         </div>
       </nav>
 
-      <main className="flex-1 max-w-4xl mx-auto w-full px-6 py-8">
+      <main className={isSplit ? 'flex-1 w-full min-h-0 flex flex-col' : 'flex-1 max-w-4xl mx-auto w-full px-6 py-8'}>
         <Outlet />
       </main>
 
