@@ -46,3 +46,4 @@ torrent.py.backup
 
 *.local.md
 infrastructure/secrets/
+downloads
