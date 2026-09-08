@@ -71,6 +71,14 @@ export function Login() {
           onChange={setPassword}
           validate={(v) => (v ? { valid: true, message: '' } : { valid: false, message: 'Password is required' })}
         />
+        <div className="text-right -mt-2">
+          <Link
+            to="/forgot-password"
+            className="text-[13px] text-[#9A9AA0] hover:text-[#E5342A]"
+          >
+            Forgot password?
+          </Link>
+        </div>
         <Button type="submit" isLoading={isLoading} className="w-full">
           Sign In
         </Button>
