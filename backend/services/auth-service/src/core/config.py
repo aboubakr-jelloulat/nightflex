@@ -21,6 +21,15 @@ class Settings(BaseSettings): # automatically gets the behavior of reading and v
     EMAIL_ENABLED: bool = False
     FRONTEND_URL: str = "http://localhost:3000"
 
+    SMTP_HOST: str = ""
+    SMTP_PORT: int = 587
+    SMTP_USERNAME: str = ""
+    SMTP_PASSWORD: str = ""
+    SMTP_FROM: str = ""
+    SMTP_USE_TLS: bool = True
+
+    PASSWORD_RESET_TOKEN_EXPIRE_MINUTES: int = 15
+
     GOOGLE_CLIENT_ID: str = ""
     GOOGLE_CLIENT_SECRET: str = ""
     GOOGLE_REDIRECT_URI: str = ""

@@ -8,6 +8,7 @@ argon2-cffi
 pyjwt
 httpx
 email-validator
+aiosmtplib
 pytest
 pytest-asyncio
 aiosqlite

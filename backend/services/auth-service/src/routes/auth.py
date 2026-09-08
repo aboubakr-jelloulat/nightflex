@@ -9,14 +9,18 @@ from src.app.auth import (
     revoke_refresh_token,
     rotate_refresh_token,
 )
+from src.app.password_reset import create_password_reset_token, reset_password
 from src.core.database import get_db
 from src.models.user import User
 from src.schemas.auth import (
     ErrorResponse,
+    ForgotPasswordRequest,
     LoginRequest,
     LogoutRequest,
-    RegisterRequest,
+    MessageResponse,
     RefreshRequest,
+    RegisterRequest,
+    ResetPasswordRequest,
     TokenResponse,
 )
 
@@ -116,3 +120,39 @@ async def login_endpoint(
             detail="invalid credentials",
         )
     return await issue_token_pair(session, user)
+
+
+@router.post(
+    "/forgot-password",
+    response_model=MessageResponse,
+)
+async def forgot_password_endpoint(
+    payload: ForgotPasswordRequest,
+    session: AsyncSession = Depends(get_db),
+) -> MessageResponse:
+    await create_password_reset_token(session, str(payload.email))
+    return MessageResponse(
+        detail="If that email is registered, a reset link has been sent."
+    )
+
+
+@router.post(
+    "/reset-password",
+    response_model=MessageResponse,
+    responses={
+        400: {
+            "model": ErrorResponse,
+            "description": "invalid or expired reset token",
+        },
+    },
+)
+async def reset_password_endpoint(
+    payload: ResetPasswordRequest,
+    session: AsyncSession = Depends(get_db),
+) -> MessageResponse:
+    if not await reset_password(session, payload.token, payload.password):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="invalid or expired reset token",
+        )
+    return MessageResponse(detail="Password updated. Please sign in.")
