@@ -9,6 +9,8 @@ pyjwt
 httpx
 email-validator
 aiosmtplib
+Pillow
+python-multipart
 pytest
 pytest-asyncio
 aiosqlite

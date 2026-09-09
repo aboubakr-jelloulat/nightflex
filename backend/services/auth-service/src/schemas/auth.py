@@ -86,7 +86,8 @@ class UserResponse(BaseModel):
     first_name: str
     last_name: str
     bio: str | None
-    avatar_url: str | None
+    has_avatar: bool
+    avatar_url: str | None = None
     created_at: datetime
     updated_at: datetime
 
@@ -99,7 +100,7 @@ class PublicProfileResponse(BaseModel):
     first_name: str
     last_name: str
     bio: str | None
-    avatar_url: str | None
+    has_avatar: bool
 
 
 class ErrorResponse(BaseModel):

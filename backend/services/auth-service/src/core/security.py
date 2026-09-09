@@ -3,6 +3,9 @@ from hashlib import sha256
 from secrets import token_urlsafe
 from uuid import uuid4
 
+import hmac
+import base64
+
 import jwt
 from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError, InvalidHashError
@@ -60,3 +63,22 @@ def generate_opaque_token() -> str:
 
 def hash_token(token: str) -> str:
     return sha256(token.encode("utf-8")).hexdigest()
+
+
+def sign_avatar_url(user_id: str, expires_at: int) -> str:
+    payload = f"{user_id}:{expires_at}"
+    digest = hmac.new(
+        settings.JWT_SECRET_KEY.encode(), payload.encode(), sha256
+    ).digest()
+    signature = base64.urlsafe_b64encode(digest).decode().rstrip("=")
+    return f"/api/v1/profile/avatar/{user_id}?sig={signature}&exp={expires_at}"
+
+
+def verify_avatar_signature(user_id: str, expires_at: int, signature: str) -> bool:
+    expected = hmac.new(
+        settings.JWT_SECRET_KEY.encode(),
+        f"{user_id}:{expires_at}".encode(),
+        sha256,
+    ).digest()
+    provided = base64.urlsafe_b64decode(signature + "=" * (-len(signature) % 4))
+    return hmac.compare_digest(expected, provided)
