@@ -11,9 +11,7 @@ const dashboardModule: AppModule = {
       children: [{ path: '', element: <Dashboard /> }],
     },
   ],
-  navItems: [
-    { label: 'Dashboard', path: '/dashboard', requiresAuth: true },
-  ],
+  navItems: [],
 };
 
 export default dashboardModule;

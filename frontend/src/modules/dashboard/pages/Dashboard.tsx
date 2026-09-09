@@ -1,4 +1,6 @@
+import { useEffect, useState } from 'react';
 import { useAuth } from '../../../hooks/auth/useAuth';
+import * as profileApi from '../../../modules/profile/api';
 
 interface JwtPayload {
   sub?: string;
@@ -16,13 +18,31 @@ export function decodeJwtPayload(token: string): JwtPayload | null {
 
 export function Dashboard() {
   const { accessToken, refreshToken, logout } = useAuth();
+  const [username, setUsername] = useState<string | null>(null);
   const claims = accessToken ? decodeJwtPayload(accessToken) : null;
   const expiresAt = claims?.exp ? new Date(claims.exp * 1000) : null;
+
+  useEffect(() => {
+    let cancelled = false;
+    profileApi
+      .getProfile()
+      .then((profile) => {
+        if (!cancelled) setUsername(profile.username);
+      })
+      .catch(() => {
+        if (!cancelled) setUsername(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   return (
     <section className="space-y-6">
       <header>
-        <h1 className="text-3xl font-bold text-[#F5F5F5]">Welcome to Nightflex</h1>
+        <h1 className="text-3xl font-bold text-[#F5F5F5]">
+          {username ? `Welcome ${username}` : 'Welcome to Nightflex'}
+        </h1>
         <p className="mt-2 text-[#9A9AA0]">
           You are signed in. Your session is kept alive with a refresh token.
         </p>

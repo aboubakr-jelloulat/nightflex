@@ -11,9 +11,7 @@ const profileModule: AppModule = {
       children: [{ path: '', element: <Profile /> }],
     },
   ],
-  navItems: [
-    { label: 'Profile', path: '/profile', requiresAuth: true },
-  ],
+  navItems: [],
 };
 
 export default profileModule;

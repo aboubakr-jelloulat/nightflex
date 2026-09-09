@@ -101,3 +101,26 @@ export async function apiJson<T>(path: string, init: RequestInit = {}): Promise<
 
   return response.json();
 }
+
+export async function apiSend<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const response = await apiFetch(path, init);
+
+  if (response.status === 204) {
+    return undefined as T;
+  }
+
+  if (!response.ok) {
+    let detail = 'Request failed';
+    try {
+      const error = await response.json();
+      if (error?.detail) {
+        detail = typeof error.detail === 'string' ? error.detail : JSON.stringify(error.detail);
+      }
+    } catch {
+      detail = `Request failed (${response.status})`;
+    }
+    throw new Error(detail);
+  }
+
+  return response.json();
+}

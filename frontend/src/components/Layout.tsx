@@ -1,25 +1,20 @@
-import { Outlet, Link, useNavigate, useLocation } from 'react-router-dom';
+import { Outlet, Link, useLocation } from 'react-router-dom';
 import { useAuth } from '../hooks/auth/useAuth';
 import { modules, getVisibleNavItems } from '../registry';
+import { ProfileDropdown } from './auth/ProfileDropdown';
 
 export function Layout() {
-  const { isAuthenticated, logout } = useAuth();
-  const navigate = useNavigate();
+  const { isAuthenticated } = useAuth();
 
   const navItems = getVisibleNavItems(modules, isAuthenticated);
   const { pathname } = useLocation();
   const splitPages = ['/login', '/register'];
   const isSplit = splitPages.includes(pathname);
 
-  const handleLogout = async () => {
-    await logout();
-    navigate('/login');
-  };
-
   return (
     <div className="min-h-screen flex flex-col bg-[#0A0A0B]">
       <nav className="w-full h-[72px] bg-[#0A0A0B] border-b border-[#2A2A2E]">
-        <div className="max-w-full mx-auto px-6 h-full flex items-center justify-between">
+        <div className="max-w-full mx-auto px-10 h-full flex items-center justify-between">
           <Link to="/" className="text-[28px] font-bold text-[#E5342A] tracking-wider">
             Nightflex
           </Link>
@@ -33,15 +28,7 @@ export function Layout() {
                 {item.label}
               </Link>
             ))}
-            {isAuthenticated && (
-              <button
-                type="button"
-                onClick={handleLogout}
-                className="text-[15px] text-[#9A9AA0] hover:text-[#F5F5F5] transition-colors cursor-pointer"
-              >
-                Logout
-              </button>
-            )}
+            {isAuthenticated && <ProfileDropdown />}
           </div>
         </div>
       </nav>

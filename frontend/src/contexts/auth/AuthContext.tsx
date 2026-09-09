@@ -40,6 +40,13 @@ export function AuthProvider({ children }: AuthProviderProps) {
     setRefreshToken(tokens.refresh_token);
     localStorage.setItem('refreshToken', tokens.refresh_token);
     setError(null);
+    setAuthClientHandlers({
+      getTokens: () => ({
+        accessToken: tokens.access_token,
+        refreshToken: tokens.refresh_token,
+      }),
+      onTokensRefreshed: handleAuth,
+    });
   }, []);
 
   const login = useCallback(async (username: string, password: string) => {
@@ -87,19 +94,27 @@ export function AuthProvider({ children }: AuthProviderProps) {
       return;
     }
 
-    (async () => {
+    const refreshStored = async (): Promise<boolean> => {
       try {
         const tokens = await api.refresh({ refresh_token: stored });
         handleAuth(tokens);
+        return true;
       } catch (err) {
         if (err instanceof RefreshError && err.status === 401) {
           setAccessToken(null);
           setRefreshToken(null);
           localStorage.removeItem('refreshToken');
+          return false;
         }
-      } finally {
-        setIsRestoring(false);
+        return false;
       }
+    };
+
+    (async () => {
+      if (!(await refreshStored()) && localStorage.getItem('refreshToken')) {
+        await refreshStored();
+      }
+      setIsRestoring(false);
     })();
   }, [handleAuth]);
 
