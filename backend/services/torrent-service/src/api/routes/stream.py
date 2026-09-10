@@ -62,6 +62,7 @@ async def watch_stream(job_id: str):
         raise HTTPException(404, "Video file not found")
 
     media_type = mimetypes.guess_type(video_path.name)[0] or "video/x-matroska" # mimetypes: Detects file types mp4, mkv
+    print(f"------------------->{media_type}")
     return FileResponse(video_path, media_type=media_type)
 
 

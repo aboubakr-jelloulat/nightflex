@@ -70,7 +70,7 @@ def build_queued_job(job_id: str, payload: TorrentPayload) -> dict:
 		"status": "queued",
 		"progress": 0.0,
 		"streamable": False,
-		"download_path": str(DOWNLOAD_PATH),
+		"download_path": str(DOWNLOAD_PATH / job_id),
 		"payload": payload.model_dump(),
 	}
 
@@ -91,9 +91,9 @@ def _mark_streamable_sync(loop, tmdb_id: int, file_path: str, file_name: str) ->
 	asyncio.run_coroutine_threadsafe(_run(), loop).result()
 
 
-def _add_torrent(payload: TorrentPayload) -> lt.torrent_handle:
+def _add_torrent(payload: TorrentPayload, save_path: Path) -> lt.torrent_handle:
 	if payload.magnet:
-		handle = lt.add_magnet_uri(torrent_session, payload.magnet, {"save_path": str(DOWNLOAD_PATH)})
+		handle = lt.add_magnet_uri(torrent_session, payload.magnet, {"save_path": str(save_path)})
 	else:
 		if not payload.torrent_url:
 			raise ValueError("torrent_url is required when magnet is missing")
@@ -105,7 +105,7 @@ def _add_torrent(payload: TorrentPayload) -> lt.torrent_handle:
 				torrent_file_path = Path(temp_file.name)
 		try:
 			info = lt.torrent_info(str(torrent_file_path))
-			handle = torrent_session.add_torrent({"ti": info, "save_path": str(DOWNLOAD_PATH)})
+			handle = torrent_session.add_torrent({"ti": info, "save_path": str(save_path)})
 		finally:
 			torrent_file_path.unlink(missing_ok=True)
 
@@ -114,20 +114,22 @@ def _add_torrent(payload: TorrentPayload) -> lt.torrent_handle:
 
 
 def _download_torrent_sync(loop, job_id: str, payload: TorrentPayload, job: dict, tmdb_id: int) -> None:
+	download_path = Path(job["download_path"])
+
 	def update_job(**updates) -> None:
 		job.update(updates)
 		save_job(job_id, job)
 
 	def file_info(status) -> tuple[str, str]:
 		file_name = getattr(status, "name", "") or ""
-		file_path = str(DOWNLOAD_PATH / file_name) if file_name else str(DOWNLOAD_PATH)
+		file_path = str(download_path / file_name) if file_name else str(download_path)
 		return file_path, file_name
 
 	update_job(status="downloading", progress=0, streamable=False)
 	print(f"job {job_id}: status downloading")
-	DOWNLOAD_PATH.mkdir(parents=True, exist_ok=True)
+	download_path.mkdir(parents=True, exist_ok=True)
 
-	handle = _add_torrent(payload)
+	handle = _add_torrent(payload, download_path)
 	set_handle(job_id, handle)
 
 	last_reported_progress = -1
