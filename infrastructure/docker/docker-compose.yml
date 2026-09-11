@@ -4,6 +4,23 @@ x-service-defaults: &service-defaults
     - nightflex-network
 
 services:
+
+  api-gateway:
+    build:
+      context: ../../gateway
+      dockerfile: Dockerfile
+    container_name: api-gateway
+    env_file:
+      - ../../gateway/.env
+    environment:
+      - DISCOVERY_SERVICE_URL=http://discovery-service:8000
+    ports:
+      - "8008:8008"
+    volumes:
+      - ../../gateway:/app
+    <<: *service-defaults
+
+
   discovery-cache:
     image: redis:7.2-alpine
     container_name: discovery-cache
@@ -63,11 +80,7 @@ services:
       - ../../backend/services/social-service/src/infrastructure/postgres/bootstrap/init.sql.template:/docker-entrypoint-initdb.d/init.sql.template:ro
       - ./docker-entrypoint.sh:/docker-entrypoint.sh:ro
     entrypoint: [/docker-entrypoint.sh]
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d social_db"]
-      interval: 5s
-      timeout: 5s
-      retries: 10
+
     restart: unless-stopped
     <<: *service-defaults
 
