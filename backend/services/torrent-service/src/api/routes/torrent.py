@@ -71,6 +71,7 @@ async def start_torrent(payload: TorrentPayload, background_tasks: BackgroundTas
 			)
 
 	job_id = str(uuid4())
+	print(f"-------------------------------------------->>>>>>{job_id}")
 	initial_job = build_queued_job(job_id, payload)
 	save_job(job_id, initial_job)
 	background_tasks.add_task(run_download, job_id, payload, tmdb_id_int)

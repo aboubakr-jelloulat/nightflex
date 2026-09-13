@@ -4,12 +4,12 @@ import uuid
 from pathlib import Path
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
-
 from infrastructure.db.database import get_db
 from infrastructure.db.repository import get_by_tmdb_id
 from src.api.routes.torrent import DOWNLOAD_PATH, TorrentPayload, start_torrent, get_job, save_job
+from src.services.remux_on_fly import mkv_to_fmp4_stream
 
 router = APIRouter(prefix="/stream", tags=["stream"])
 
@@ -61,8 +61,13 @@ async def watch_stream(job_id: str):
     if not video_path or not video_path.exists():
         raise HTTPException(404, "Video file not found")
 
-    media_type = mimetypes.guess_type(video_path.name)[0] or "video/x-matroska" # mimetypes: Detects file types mp4, mkv
-    return FileResponse(video_path, media_type=media_type)
+    print(f"************ video file: {video_path} \n************ media type: {mimetypes.guess_type(video_path.name)[0]}")
+
+    if video_path.suffix.lower() == ".mkv":
+        return StreamingResponse(mkv_to_fmp4_stream(video_path), media_type="video/mp4", headers={"Cache-Control": "no-cache"})
+    else:
+        return FileResponse(path=video_path, media_type="video/mp4", headers={"Accept-Ranges": "bytes"})
+
 
 
 # curl -X GET -D - -o /dev/null -s "http://localhost:8001/api/v1/stream/watch/d40655a3-d1c2-4d48-b1e0-fb35261c00fe"%                                                         ✔  5618  09:05:57 
