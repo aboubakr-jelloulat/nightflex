@@ -12,7 +12,7 @@ if not DISCOVERY_SERVICE_URL:
 
 DISCOVERY_SERVICE_URL = DISCOVERY_SERVICE_URL.rstrip("/")
 
-router = APIRouter(prefix="/api/movies", tags=["Discovery"])
+router = APIRouter(prefix="/api/movies", tags=["API Gateway Discovery"])
 
 http_client = httpx.AsyncClient(base_url=DISCOVERY_SERVICE_URL, timeout=httpx.Timeout(connect=3.0, read=10.0, write=10.0, pool=3.0))
 
