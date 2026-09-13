@@ -1,16 +1,19 @@
-from contextlib import asynccontextmanager
-from fastapi import FastAPI
-from routes import discovery_routes
+from contextlib import AsyncExitStack, asynccontextmanager
 
-# Main entry point (shared)
+from fastapi import FastAPI
+
+from routes import discovery_routes, torrent_routes
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    async with discovery_routes.discovery_lifespan(app):
+    async with AsyncExitStack() as stack:
+        await stack.enter_async_context(discovery_routes.discovery_lifespan(app))
+        await stack.enter_async_context(torrent_routes.torrent_lifespan(app))
         yield
 
 
 app = FastAPI(title="Nightflex API Gateway", lifespan=lifespan)
 
 app.include_router(discovery_routes.router)
+app.include_router(torrent_routes.router)
