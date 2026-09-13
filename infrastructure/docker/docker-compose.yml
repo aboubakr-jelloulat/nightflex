@@ -125,7 +125,7 @@ services:
       dockerfile: Dockerfile
     container_name: social-service
     env_file:
-      - ../../backend/services/social-service/src/.env
+      - ../../backend/services/social-service/.env
     environment:
       - POSTGRES_USER=social_app
       - POSTGRES_HOST=social-db
@@ -259,20 +259,20 @@ services:
     <<: *service-defaults
 
   
-  cadvisor:
-    image: gcr.io/cadvisor/cadvisor:v0.49.1
-    container_name: nightflex-cadvisor
-    volumes:
-      - /:/rootfs:ro
-      - /var/run:/var/run:ro
-      - /sys:/sys:ro
-      - /var/lib/docker/:/var/lib/docker:ro
-      - /dev/disk/:/dev/disk:ro
-    devices:
-      - /dev/kmsg:/dev/kmsg
-      - /Users/ajelloul/Desktop/nightflex/movies:/Users/ajelloul/Desktop/nightflex/movies
+  # cadvisor:
+  #   image: gcr.io/cadvisor/cadvisor:v0.49.1
+  #   container_name: nightflex-cadvisor
+  #   volumes:
+  #     - /:/rootfs:ro
+  #     - /var/run:/var/run:ro
+  #     - /sys:/sys:ro
+  #     - /var/lib/docker/:/var/lib/docker:ro
+  #     - /dev/disk/:/dev/disk:ro
+  #   devices:
+  #     - /dev/kmsg:/dev/kmsg
+  #     - /Users/ajelloul/Desktop/nightflex/movies:/Users/ajelloul/Desktop/nightflex/movies
 
-    <<: *service-defaults
+  #   <<: *service-defaults
 
 
 networks:

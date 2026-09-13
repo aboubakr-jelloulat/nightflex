@@ -42,6 +42,7 @@ movies
 torrent.py.backup
 .env.example
 .swap
+downloads
 
 
 *.local.md
