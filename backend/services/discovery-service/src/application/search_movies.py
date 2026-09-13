@@ -18,10 +18,12 @@ class SearchMoviesHandler:
 
         for torrent in torrents:
             key = torrent.tmdb_id
-            if key in seen:
+            title = torrent.title.lower()
+            if key in seen or title in seen:
                 continue
             
             seen.add(key)
+            seen.add(title)
             unique_torrents.append(torrent)
 
         return {
