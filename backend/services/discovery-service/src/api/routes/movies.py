@@ -34,4 +34,4 @@ async def get_trending(time_window: str = Query("week", regex="^(day|week)$"), p
 async def search_movies(query: str = Query(..., min_length=1, max_length=100), page: int = Query(1, ge=1)):
     result = await movie_search_service.search(query.strip(), page)
 
-    return result["results"]
+    return result
