@@ -5,6 +5,50 @@ x-service-defaults: &service-defaults
 
 services:
 
+  frontend:
+    build:
+      context: ../../frontend
+      dockerfile: Dockerfile
+    container_name: frontend
+    ports:
+      - "3000:80"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    <<: *service-defaults
+
+  auth-service:
+    build:
+      context: ${AUTH_SERVICE_PATH:-../../backend/services/auth-service}
+      dockerfile: Dockerfile
+    container_name: auth-service
+    env_file:
+      - ${AUTH_SERVICE_PATH:-../../backend/services/auth-service}/.env
+    ports:
+      - "8002:8000"
+    depends_on:
+      auth-db:
+        condition: service_healthy
+    <<: *service-defaults
+
+  auth-db:
+    image: postgres:16-alpine
+    container_name: auth-db
+    environment:
+      POSTGRES_USER: user
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: auth_db
+    ports:
+      - "5433:5432"
+    volumes:
+      - auth-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U user -d auth_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    <<: *service-defaults
+
+
   api-gateway:
     build:
       context: ../../gateway
@@ -288,6 +332,7 @@ volumes:
   prometheus-data:
   torrent-downloads:
   social-db-data:
+  auth-db-data:
   
 
 
