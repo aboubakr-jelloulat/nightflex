@@ -5,7 +5,26 @@ interface Tokens {
   refreshToken: string | null;
 }
 
-const API_BASE = '/api/v1/auth';
+const configuredApiUrl = import.meta.env.VITE_API_URL?.trim();
+
+/**
+ * All browser API traffic is routed through Traefik. Keep this as an origin
+ * (without /api/v1) so service modules cannot bypass the shared entrypoint.
+ */
+export const API_BASE_URL = (configuredApiUrl || 'http://localhost:8008').replace(/\/+$/, '');
+const AUTH_API = '/api/v1/auth';
+
+/**
+ * Builds an absolute public URL for non-fetch browser consumers such as the
+ * native video element. Those consumers do not go through `apiFetch`, so a
+ * relative URL would otherwise incorrectly point at the Vite/nginx origin.
+ */
+export function apiUrl(path: string): string {
+  if (!path.startsWith('/api/v1/')) {
+    throw new Error('API requests must use a versioned Traefik route');
+  }
+  return `${API_BASE_URL}${path}`;
+}
 
 let getTokens: () => Tokens = () => ({ accessToken: null, refreshToken: null });
 let notifyTokensRefreshed: (tokens: TokenResponse) => void = () => undefined;
@@ -21,7 +40,7 @@ export function setAuthClientHandlers(handlers: {
 }
 
 async function callRefreshOnce(refreshToken: string): Promise<TokenResponse> {
-  const response = await fetch(`${API_BASE}/refresh`, {
+  const response = await fetch(apiUrl(`${AUTH_API}/refresh`), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ refresh_token: refreshToken }),
@@ -61,7 +80,8 @@ export class RefreshError extends Error {
 
 export async function apiFetch(path: string, init: RequestInit = {}): Promise<Response> {
   const { accessToken, refreshToken } = getTokens();
-  let response = await fetch(path, withAuthorization(init, accessToken));
+  const url = apiUrl(path);
+  let response = await fetch(url, withAuthorization(init, accessToken));
 
   if (response.status !== 401 || !refreshToken) {
     return response;
@@ -70,16 +90,20 @@ export async function apiFetch(path: string, init: RequestInit = {}): Promise<Re
   const refreshed = await callRefresh(refreshToken);
   notifyTokensRefreshed(refreshed);
   response = await fetch(
-    path,
+    url,
     withAuthorization(init, refreshed.access_token),
   );
   return response;
 }
 
 export async function apiJson<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const headers = new Headers(init.headers ?? {});
+  if (init.body && !headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json');
+  }
   const response = await apiFetch(path, {
     ...init,
-    headers: { 'Content-Type': 'application/json', ...init.headers },
+    headers,
   });
 
   if (response.status === 204) {

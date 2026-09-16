@@ -4,6 +4,7 @@ import dashboardModule from './modules/dashboard';
 import profileModule from './modules/profile';
 import browseModule from './modules/browse';
 import watchModule from './modules/watch';
+import searchModule from './modules/search';
 // import discoveryModule from './modules/discovery';
 // import socialModule from './modules/social';
 
@@ -25,6 +26,7 @@ export const modules: AppModule[] = [
   profileModule,
   browseModule,
   watchModule,
+  searchModule,
   // discoveryModule,
   // socialModule,
 ];

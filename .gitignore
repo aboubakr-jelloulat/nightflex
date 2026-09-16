@@ -45,6 +45,7 @@ movies
 .continue
 torrent.py.backup
 .env.example
+!frontend/.env.example
 .swap
 downloads
 

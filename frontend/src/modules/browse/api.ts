@@ -1,10 +1,9 @@
 import { apiJson } from '../../lib/client';
 
-const MOVIES_API = '/api/movies';
-
-// The gateway does not currently register a Social Service router in this branch.
-// Keep this path at the gateway boundary so no UI code ever targets the service itself.
-const WATCH_HISTORY_API = '/api/social/watch-history';
+const MOVIES_API = '/api/v1/movies';
+const WATCH_HISTORY_API = '/api/v1/watch-history';
+const SAVED_MOVIES_STORAGE_KEY = 'nightflex:saved-movies:v1';
+const MAX_SAVED_MOVIES = 100;
 
 export type BrowseFilter = 'trending' | 'popular' | 'topRated' | 'watched' | 'continue' | 'saved';
 
@@ -30,6 +29,55 @@ export interface BrowseMovie {
   size: string | null;
   seeders: number | null;
   leechers: number | null;
+}
+
+function savedMovieKey(movie: BrowseMovie): string {
+  return movie.tmdbId ?? movie.id;
+}
+
+/**
+ * Saved titles are currently a browser preference; authentication tokens are
+ * never stored alongside them. Keep a small bounded collection so this cannot
+ * turn into an unbounded localStorage cache.
+ */
+export function getSavedMovies(): BrowseMovie[] {
+  try {
+    const value = localStorage.getItem(SAVED_MOVIES_STORAGE_KEY);
+    if (!value) return [];
+    const saved = JSON.parse(value) as unknown;
+    return Array.isArray(saved)
+      ? saved.filter((movie): movie is BrowseMovie => (
+        typeof movie === 'object'
+        && movie !== null
+        && typeof (movie as BrowseMovie).id === 'string'
+        && typeof (movie as BrowseMovie).title === 'string'
+      )).slice(0, MAX_SAVED_MOVIES)
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+export function isMovieSaved(movie: BrowseMovie): boolean {
+  const key = savedMovieKey(movie);
+  return getSavedMovies().some((saved) => savedMovieKey(saved) === key);
+}
+
+/** Returns true when the movie is saved after this call, false when removed. */
+export function toggleSavedMovie(movie: BrowseMovie): boolean {
+  const key = savedMovieKey(movie);
+  const saved = getSavedMovies();
+  const existingIndex = saved.findIndex((savedMovie) => savedMovieKey(savedMovie) === key);
+  const next = existingIndex >= 0
+    ? saved.filter((_, index) => index !== existingIndex)
+    : [movie, ...saved].slice(0, MAX_SAVED_MOVIES);
+  try {
+    localStorage.setItem(SAVED_MOVIES_STORAGE_KEY, JSON.stringify(next));
+  } catch {
+    // Saving is a convenience feature; quota/privacy mode must not interrupt playback.
+    return existingIndex >= 0;
+  }
+  return existingIndex < 0;
 }
 
 interface DiscoveryMovie {
@@ -211,11 +259,30 @@ export async function getTopRatedMovies(): Promise<BrowseMovie[]> {
   return response.map(normalizeDiscoveryMovie);
 }
 
-export async function searchMovies(query: string): Promise<BrowseMovie[]> {
-  const response = await apiJson<{ results?: SearchMovie[] }>(
-    `${MOVIES_API}/search?query=${encodeURIComponent(query)}&page=1`,
+export interface TorrentSearchPage {
+  query: string;
+  page: number;
+  totalResults: number;
+  movies: BrowseMovie[];
+}
+
+interface TorrentSearchResponse {
+  query?: string;
+  page?: number;
+  total_results?: number;
+  results?: SearchMovie[];
+}
+
+export async function searchMovies(query: string, page = 1): Promise<TorrentSearchPage> {
+  const response = await apiJson<TorrentSearchResponse>(
+    `${MOVIES_API}/search?query=${encodeURIComponent(query)}&page=${page}`,
   );
-  return (response.results ?? []).map(normalizeSearchMovie);
+  return {
+    query: response.query ?? query,
+    page: response.page ?? page,
+    totalResults: response.total_results ?? 0,
+    movies: (response.results ?? []).map(normalizeSearchMovie),
+  };
 }
 
 function hasTorrentSource(movie: BrowseMovie): boolean {
@@ -229,7 +296,7 @@ function hasTorrentSource(movie: BrowseMovie): boolean {
 export async function findStreamingMovie(movie: BrowseMovie): Promise<BrowseMovie | null> {
   if (movie.tmdbId && hasTorrentSource(movie)) return movie;
 
-  const matches = await searchMovies(movie.title);
+  const { movies: matches } = await searchMovies(movie.title);
   const sameTmdbMovie = matches.find((candidate) => candidate.tmdbId === movie.tmdbId && hasTorrentSource(candidate));
   if (sameTmdbMovie) return sameTmdbMovie;
 
@@ -247,9 +314,10 @@ export async function getWatchHistory(userId: string): Promise<BrowseMovie[]> {
 }
 
 export async function getMoviesForFilter(
-  filter: Exclude<BrowseFilter, 'saved'>,
+  filter: BrowseFilter,
   userId: string | null,
 ): Promise<BrowseMovie[]> {
+  if (filter === 'saved') return getSavedMovies();
   if (filter === 'trending') return getTrendingMovies();
   if (filter === 'popular') return getPopularMovies();
   if (filter === 'topRated') return getTopRatedMovies();

@@ -1,5 +1,17 @@
 # React + TypeScript + Vite
 
+## API configuration
+
+All frontend API requests use the Traefik entrypoint. Set `VITE_API_URL` to the
+Traefik origin (without `/api/v1`); it defaults to `http://localhost:8008`.
+
+```env
+VITE_API_URL=http://localhost:8008
+```
+
+Service modules only use versioned paths such as `/api/v1/movies`,
+`/api/v1/comments`, `/api/v1/watch-history`, and `/api/v1/stream`.
+
 This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
 
 Currently, two official plugins are available:

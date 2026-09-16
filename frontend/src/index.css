@@ -1,5 +1,5 @@
+@import url('https://fonts.googleapis.com/css2?family=Anton&family=Inter:wght@400;500;600;700;800&display=swap');
 @import "tailwindcss";
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
 
 :root {
   --bg-base: #0A0A0B;
@@ -14,13 +14,22 @@
   --text-primary: #F5F5F5;
   --text-secondary: #9A9AA0;
   --text-muted: #8A8A8E;
+  --font-body: 'Inter', system-ui, -apple-system, sans-serif;
+  --font-display: 'Anton', Impact, Haettenschweiler, 'Arial Narrow Bold', sans-serif;
 }
 
 body {
   margin: 0;
-  font-family: 'Inter', system-ui, -apple-system, sans-serif;
+  font-family: var(--font-body);
   background-color: var(--bg-base);
   color: var(--text-primary);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+}
+
+.nightflex-logo {
+  font-family: var(--font-display);
+  font-weight: 400;
+  letter-spacing: .11em;
+  text-transform: uppercase;
 }

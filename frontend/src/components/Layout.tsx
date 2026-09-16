@@ -13,9 +13,9 @@ export function Layout() {
 
   return (
     <div className="min-h-screen flex flex-col bg-[#0A0A0B]">
-      <nav className="w-full h-[72px] bg-[#0A0A0B] border-b border-[#2A2A2E]">
-        <div className="max-w-full mx-auto px-10 h-full flex items-center justify-between">
-          <Link to="/" className="text-[28px] font-bold text-[#E5342A] tracking-wider">
+      <nav className="w-full h-[52px] bg-[#0A0A0B] border-b border-[#202024]">
+        <div className="max-w-[1440px] mx-auto px-5 sm:px-10 h-full flex items-center justify-between">
+          <Link to="/" className="nightflex-logo text-[21px] text-[#F12637]">
             Nightflex
           </Link>
           <div className="flex items-center gap-5">
@@ -33,7 +33,7 @@ export function Layout() {
         </div>
       </nav>
 
-      <main className={isSplit ? 'flex-1 w-full min-h-0 flex flex-col' : 'flex-1 max-w-4xl mx-auto w-full px-6 py-8'}>
+      <main className={isSplit ? 'flex-1 w-full min-h-0 flex flex-col' : 'flex-1 max-w-[1280px] mx-auto w-full px-4 sm:px-6 py-14'}>
         <Outlet />
       </main>
 

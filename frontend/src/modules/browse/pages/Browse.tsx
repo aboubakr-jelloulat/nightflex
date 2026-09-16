@@ -4,7 +4,6 @@ import { useAuth } from '../../../hooks/auth/useAuth';
 import {
   getMoviesForFilter,
   findStreamingMovie,
-  searchMovies,
   userIdFromAccessToken,
   type BrowseFilter,
   type BrowseMovie,
@@ -43,50 +42,36 @@ export function Browse() {
   const [preparingMovieId, setPreparingMovieId] = useState<string | null>(null);
 
   const userId = userIdFromAccessToken(accessToken);
-  const trimmedQuery = query.trim();
-  const isSearching = trimmedQuery.length > 0;
-
   useEffect(() => {
     let cancelled = false;
-    const searchTimer = window.setTimeout(() => {
-      if (activeFilter === 'saved' && !isSearching) {
+    setIsLoading(true);
+    setError(null);
+    void getMoviesForFilter(activeFilter, userId)
+      .then((results) => {
+        if (!cancelled) setMovies(results);
+      })
+      .catch((requestError: unknown) => {
+        if (cancelled) return;
         setMovies([]);
-        setError(null);
-        setIsLoading(false);
-        return;
-      }
-
-      setIsLoading(true);
-      setError(null);
-      const request = isSearching
-        ? searchMovies(trimmedQuery)
-        : activeFilter === 'saved'
-          ? Promise.resolve([])
-          : getMoviesForFilter(activeFilter, userId);
-
-      void request
-        .then((results) => {
-          if (!cancelled) setMovies(results);
-        })
-        .catch((requestError: unknown) => {
-          if (cancelled) return;
-          setMovies([]);
-          setError(requestError instanceof Error && requestError.message === 'AUTHENTICATION_REQUIRED' ? 'auth' : 'request');
-        })
-        .finally(() => {
-          if (!cancelled) setIsLoading(false);
-        });
-    }, isSearching ? 350 : 0);
+        setError(requestError instanceof Error && requestError.message === 'AUTHENTICATION_REQUIRED' ? 'auth' : 'request');
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoading(false);
+      });
 
     return () => {
       cancelled = true;
-      window.clearTimeout(searchTimer);
     };
-  }, [activeFilter, isSearching, trimmedQuery, userId]);
+  }, [activeFilter, userId]);
 
   const handleFilterChange = (filter: BrowseFilter) => {
     setActiveFilter(filter);
-    setQuery('');
+  };
+
+  const handleSearch = () => {
+    const searchQuery = query.trim().slice(0, 100);
+    if (!searchQuery) return;
+    navigate(`/search?query=${encodeURIComponent(searchQuery)}&page=1`);
   };
 
   const handlePlay = async (movie: BrowseMovie) => {
@@ -110,7 +95,7 @@ export function Browse() {
   };
 
   const titleCount = movies.length;
-  const sectionTitle = isSearching ? `Search results for “${trimmedQuery}”` : filterLabels[activeFilter];
+  const sectionTitle = filterLabels[activeFilter];
 
   return (
     <section className="browse-page">
@@ -119,7 +104,7 @@ export function Browse() {
         <p>{isLoading ? 'Loading titles...' : `${titleCount} ${titleCount === 1 ? 'title' : 'titles'} available`}</p>
       </header>
 
-      <SearchBar value={query} onChange={setQuery} />
+      <SearchBar value={query} onChange={setQuery} onSubmit={handleSearch} />
       <FilterTabs activeFilter={activeFilter} onChange={handleFilterChange} />
 
       {playError && <div className="browse-inline-error" role="alert">{playError}</div>}
@@ -133,10 +118,8 @@ export function Browse() {
         <div className="browse-state browse-state--error">Sign in to view your watch history.</div>
       ) : error ? (
         <div className="browse-state browse-state--error">We couldn’t load these titles. Please try again.</div>
-      ) : activeFilter === 'saved' && !isSearching ? (
-        <div className="browse-state">Your saved titles will appear here.</div>
       ) : movies.length === 0 ? (
-        <div className="browse-state">No titles found. Try a different search or filter.</div>
+        <div className="browse-state">{activeFilter === 'saved' ? 'Save a title while watching to keep it here.' : 'No titles found. Try a different search or filter.'}</div>
       ) : (
         <div className="browse-grid">
           {movies.map((movie) => (

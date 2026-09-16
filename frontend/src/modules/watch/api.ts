@@ -1,8 +1,9 @@
-import { apiJson } from '../../lib/client';
+import { apiJson, apiUrl } from '../../lib/client';
 import type { BrowseMovie } from '../browse/api';
 
-const TORRENT_API = '/api/torrents';
-const SOCIAL_API = '/api/social';
+const STREAM_API = '/api/v1/stream';
+const COMMENTS_API = '/api/v1/comments';
+const WATCH_HISTORY_API = '/api/v1/watch-history';
 
 export interface StreamJob {
   job_id: string;
@@ -58,7 +59,7 @@ export async function startStreaming(movie: BrowseMovie): Promise<StreamJob> {
   }
 
   const numericYear = movie.year ? Number(movie.year) : undefined;
-  return apiJson<StreamJob>(`${TORRENT_API}/start`, {
+  return apiJson<StreamJob>(`${STREAM_API}/start`, {
     method: 'POST',
     body: JSON.stringify({
       title: movie.title,
@@ -73,15 +74,15 @@ export async function startStreaming(movie: BrowseMovie): Promise<StreamJob> {
 }
 
 export function streamUrl(jobId: string): string {
-  return `${TORRENT_API}/watch/${encodeURIComponent(jobId)}`;
+  return apiUrl(`${STREAM_API}/watch/${encodeURIComponent(jobId)}`);
 }
 
 export function getComments(movieId: string, offset = 0, limit = 10): Promise<CommentPage> {
-  return apiJson<CommentPage>(`${SOCIAL_API}/comments/movie/${encodeURIComponent(movieId)}?offset=${offset}&limit=${limit}`);
+  return apiJson<CommentPage>(`${COMMENTS_API}/movie/${encodeURIComponent(movieId)}?offset=${offset}&limit=${limit}`);
 }
 
 export function createComment(data: { userId: string; username: string; movieId: string; content: string }): Promise<MovieComment> {
-  return apiJson<MovieComment>(`${SOCIAL_API}/comments`, {
+  return apiJson<MovieComment>(COMMENTS_API, {
     method: 'POST',
     body: JSON.stringify({
       user_id: data.userId,
@@ -93,19 +94,19 @@ export function createComment(data: { userId: string; username: string; movieId:
 }
 
 export function updateComment(commentId: string, content: string): Promise<MovieComment> {
-  return apiJson<MovieComment>(`${SOCIAL_API}/comments/${encodeURIComponent(commentId)}`, {
+  return apiJson<MovieComment>(`${COMMENTS_API}/${encodeURIComponent(commentId)}`, {
     method: 'PATCH',
     body: JSON.stringify({ content }),
   });
 }
 
 export function deleteComment(commentId: string): Promise<void> {
-  return apiJson<void>(`${SOCIAL_API}/comments/${encodeURIComponent(commentId)}`, { method: 'DELETE' });
+  return apiJson<void>(`${COMMENTS_API}/${encodeURIComponent(commentId)}`, { method: 'DELETE' });
 }
 
 export async function getExistingWatchHistory(userId: string, movieId: string): Promise<WatchHistoryEntry | null> {
   const response = await apiJson<WatchHistoryPage>(
-    `${SOCIAL_API}/watch-history/user/${encodeURIComponent(userId)}?offset=0&limit=100`,
+    `${WATCH_HISTORY_API}/user/${encodeURIComponent(userId)}?offset=0&limit=100`,
   );
   return response.items.find((item) => item.movie_id === movieId) ?? null;
 }
@@ -119,7 +120,7 @@ export function createWatchHistory(data: {
   durationSeconds: number;
   completed: boolean;
 }): Promise<WatchHistoryEntry> {
-  return apiJson<WatchHistoryEntry>(`${SOCIAL_API}/watch-history`, {
+  return apiJson<WatchHistoryEntry>(WATCH_HISTORY_API, {
     method: 'POST',
     body: JSON.stringify({
       user_id: data.userId,
@@ -137,7 +138,7 @@ export function updateWatchHistory(
   watchHistoryId: string,
   data: { progressSeconds: number; completed: boolean },
 ): Promise<WatchHistoryEntry> {
-  return apiJson<WatchHistoryEntry>(`${SOCIAL_API}/watch-history/${encodeURIComponent(watchHistoryId)}`, {
+  return apiJson<WatchHistoryEntry>(`${WATCH_HISTORY_API}/${encodeURIComponent(watchHistoryId)}`, {
     method: 'PATCH',
     body: JSON.stringify({ progress_seconds: data.progressSeconds, completed: data.completed }),
   });

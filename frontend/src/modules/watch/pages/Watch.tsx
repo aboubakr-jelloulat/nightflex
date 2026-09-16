@@ -3,7 +3,7 @@ import { Link, useLocation, useParams } from 'react-router-dom';
 import { useAuth } from '../../../hooks/auth/useAuth';
 import { getProfile, type Profile } from '../../profile/api';
 import type { BrowseMovie } from '../../browse/api';
-import { userIdFromAccessToken } from '../../browse/api';
+import { isMovieSaved, toggleSavedMovie, userIdFromAccessToken } from '../../browse/api';
 import { CommentsSection } from '../components/CommentsSection';
 import {
   createWatchHistory,
@@ -37,6 +37,21 @@ function durationLabel(seconds: number | null): string | null {
   return hours ? `${hours}h ${minutes}m` : `${minutes}m`;
 }
 
+function SaveMovieButton({ movie }: { movie: BrowseMovie }) {
+  const [saved, setSaved] = useState(() => isMovieSaved(movie));
+
+  const handleSave = () => {
+    setSaved(toggleSavedMovie(movie));
+  };
+
+  return (
+    <button className="watch-save-action" type="button" onClick={handleSave} aria-pressed={saved}>
+      <span aria-hidden="true">{saved ? '✓' : '▱'}</span>
+      {saved ? 'Saved' : 'Save'}
+    </button>
+  );
+}
+
 export function Watch() {
   const { movieId } = useParams();
   const location = useLocation();
@@ -47,6 +62,7 @@ export function Watch() {
   const [jobId, setJobId] = useState<string | null>(null);
   const [streamState, setStreamState] = useState<'starting' | 'waiting' | 'ready' | 'playing' | 'error'>('starting');
   const [streamError, setStreamError] = useState<string | null>(null);
+  const [bufferProgress, setBufferProgress] = useState(0);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [history, setHistory] = useState<WatchHistoryEntry | null>(null);
   const [videoDuration, setVideoDuration] = useState<number | null>(null);
@@ -88,11 +104,15 @@ export function Watch() {
 
   useEffect(() => {
     if (!movie) {
+      startKeyRef.current = null;
+      setJobId(null);
       setStreamState('error');
       setStreamError('Movie details are unavailable. Return to Browse and select a title to watch.');
       return;
     }
     if (!movie.tmdbId || !movie.posterUrl || (!movie.magnet && !movie.torrentUrl)) {
+      startKeyRef.current = null;
+      setJobId(null);
       setStreamState('error');
       setStreamError('This title does not have an available stream yet.');
       return;
@@ -102,6 +122,8 @@ export function Watch() {
     if (startKeyRef.current === streamKey) return;
     startKeyRef.current = streamKey;
     let cancelled = false;
+    setJobId(null);
+    setBufferProgress(0);
     setStreamState('starting');
     setStreamError(null);
 
@@ -118,6 +140,21 @@ export function Watch() {
 
     return () => { cancelled = true; };
   }, [movie]);
+
+  useEffect(() => {
+    if (!jobId || streamState !== 'waiting') return;
+
+    // The existing backend holds the video request until it is streamable,
+    // but does not expose a progress endpoint. This is intentionally a
+    // visual preparation indicator—not a download measurement.
+    const timer = window.setInterval(() => {
+      setBufferProgress((current) => {
+        const increment = current < 50 ? 5 : current < 75 ? 3 : 1;
+        return Math.min(92, current + increment);
+      });
+    }, 900);
+    return () => window.clearInterval(timer);
+  }, [jobId, streamState]);
 
   useEffect(() => {
     if (!history || !videoRef.current || !Number.isFinite(history.progress_seconds)) return;
@@ -176,13 +213,13 @@ export function Watch() {
       .catch(() => setStreamState('ready'));
   };
 
-  const playerMessage = streamState === 'starting'
-    ? 'Preparing your movie...'
+  const playerTitle = streamState === 'starting'
+    ? 'Preparing your movie'
     : streamState === 'waiting'
-      ? 'The movie is being prepared. Playback will begin when the stream is ready.'
+      ? `Buffering stream — ${bufferProgress}%`
       : streamState === 'ready'
-        ? 'Your stream is ready to play.'
-      : null;
+        ? 'Your stream is ready to play'
+        : null;
 
   if (!movie) {
     return (
@@ -229,6 +266,7 @@ export function Watch() {
             <span aria-hidden="true">▶</span>
             {streamState === 'playing' ? 'Playing now' : streamState === 'ready' ? 'Start watching' : 'Preparing stream'}
           </button>
+          <SaveMovieButton key={movie.tmdbId ?? movie.id} movie={movie} />
         </div>
       </header>
 
@@ -242,7 +280,7 @@ export function Watch() {
                 className="watch-player"
                 controls
                 autoPlay
-                preload="metadata"
+                preload="auto"
                 poster={movie.posterUrl ?? undefined}
                 src={streamUrl(jobId)}
                 onLoadedMetadata={onLoadedMetadata}
@@ -256,14 +294,14 @@ export function Watch() {
                 }}
               />
             )}
-            {playerMessage && (
+            {playerTitle && (
               <div className="watch-player-status">
                 <span className="watch-player-status__spinner" />
                 <div className="watch-player-status__copy">
                   <span>Stream preparation</span>
-                  <strong>{playerMessage.split('.')[0]}.</strong>
-                  <p>{playerMessage.includes('.') ? playerMessage.slice(playerMessage.indexOf('.') + 1).trim() : 'The torrent is being prepared in the background.'}</p>
-                  <div className="watch-player-status__steps"><span className="watch-player-status__step watch-player-status__step--complete">Movie found</span><span className="watch-player-status__step">Preparing playback</span></div>
+                  <strong>{playerTitle}</strong>
+                  <p>{streamState === 'waiting' ? 'We start playback only after there is a safe buffer, so the video does not fail or stop immediately.' : 'Press play to begin watching.'}</p>
+                  <div className="watch-player-status__steps"><span className="watch-player-status__step watch-player-status__step--complete">Movie found</span><span className={`watch-player-status__step ${streamState === 'ready' ? 'watch-player-status__step--complete' : ''}`}>{streamState === 'ready' ? 'Ready to play' : 'Building buffer'}</span></div>
                   {streamState === 'ready' && <button type="button" onClick={attemptPlayback}>Start playback</button>}
                 </div>
               </div>
@@ -282,7 +320,7 @@ export function Watch() {
             {movie.size && <div><dt>Size</dt><dd>{movie.size}</dd></div>}
             {movie.seeders !== null && <div><dt>Seeders</dt><dd>{movie.seeders}</dd></div>}
             {movie.leechers !== null && <div><dt>Peers</dt><dd>{movie.leechers}</dd></div>}
-          </dl><p className={streamState === 'playing' ? 'watch-stream-status watch-stream-status--live' : 'watch-stream-status'}>{streamState === 'playing' ? 'Live stream active' : 'Stream preparing'}</p></section>}
+          </dl><p className={streamState === 'playing' ? 'watch-stream-status watch-stream-status--live' : 'watch-stream-status'}>{streamState === 'playing' ? 'Live stream active' : streamState === 'waiting' ? `Preparing ${bufferProgress}%` : 'Stream preparing'}</p></section>}
         </aside>
       </div>
     </section>
