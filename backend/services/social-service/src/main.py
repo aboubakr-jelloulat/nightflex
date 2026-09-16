@@ -11,4 +11,3 @@ app = FastAPI(
 
 app.include_router(history_router)
 app.include_router(comments_router)
-

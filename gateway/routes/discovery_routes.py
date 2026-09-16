@@ -78,11 +78,6 @@ async def trending(time_window: Literal["day", "week"] = Query("week"), page: in
     return await forward_get("/trending", {"time_window": time_window, "page": page})
 
 
-@router.get("/latest")
-async def latest():
-    return await forward_get("/latest", {})
-
-
 # @router.get("/search")
 # async def search(query: str = Query(..., min_length=1, max_length=100), page: int = Query(1, ge=1, le=500), user_id: str = Depends(get_current_user)):
 #     return await forward_get("/search", {"query": query, "page": page}, user_id)
