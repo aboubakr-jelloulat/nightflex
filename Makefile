@@ -26,3 +26,7 @@ restart: stop all
 re: clean all
 
 .PHONY: all setup-path discovery torrent stop clean restart re
+
+.PHONY: run
+run:
+	$(COMPOSE) up -d --build
