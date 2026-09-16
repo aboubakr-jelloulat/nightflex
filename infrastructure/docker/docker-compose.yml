@@ -4,10 +4,29 @@ x-service-defaults: &service-defaults
     - nightflex-network
 
 services:
+
+  traefik:
+    image: traefik:v3.7
+    container_name: traefik
+    command:
+      - "--api.insecure=true"
+      - "--providers.docker=true"
+      - "--providers.docker.exposedbydefault=false"
+      - "--providers.docker.network=nightflex-network"
+      - "--entrypoints.web.address=:80"
+    ports:
+      - "8008:80"
+      - "8080:8080"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    <<: *service-defaults
+
+
+
   discovery-cache:
     image: redis:7.2-alpine
     container_name: discovery-cache
-    command: 
+    command:
       - sh
       - -c
       - 'redis-server --requirepass "$$(cat /run/secrets/redis_password)"'
@@ -25,51 +44,6 @@ services:
     <<: *service-defaults
 
 
-  cloudbeaver:
-    image: dbeaver/cloudbeaver:latest
-    container_name: cloudbeaver
-    restart: always
-    env_file:
-      - ../.env
-    environment:
-      - CB_SERVER_NAME=DBeaver Cloud
-      - CB_SERVER_URL=${CB_SERVER_URL:-http://localhost:8978}
-      - CB_ADMIN_NAME=${CB_ADMIN_NAME:-admin}
-      - CB_ADMIN_PASSWORD=${CB_ADMIN_PASSWORD:-admin}
-    ports:
-      - "127.0.0.1:8978:8978"   # localhost only
-    volumes:
-      - cloudbeaver-data:/opt/cloudbeaver/workspace
-      - cloudbeaver-logs:/opt/cloudbeaver/logs
-    <<: *service-defaults
-
-
-  social-db:
-    build:
-      context: .
-      dockerfile: social-db.Dockerfile
-    container_name: social-db
-    ports:
-      - "127.0.0.1:5433:5432"
-    environment:
-      POSTGRES_DB: social_db
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD_FILE: /run/secrets/social_db_root_password
-    secrets:
-      - social_db_root_password
-      - social_app_password
-    volumes:
-      - social-db-data:/var/lib/postgresql/data
-      - ../../backend/services/social-service/src/infrastructure/postgres/bootstrap/init.sql.template:/docker-entrypoint-initdb.d/init.sql.template:ro
-      - ./docker-entrypoint.sh:/docker-entrypoint.sh:ro
-    entrypoint: [/docker-entrypoint.sh]
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d social_db"]
-      interval: 5s
-      timeout: 5s
-      retries: 10
-    restart: unless-stopped
-    <<: *service-defaults
 
   discovery-service:
     build:
@@ -92,49 +66,13 @@ services:
       discovery-cache:
         condition: service_healthy
     <<: *service-defaults
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.discovery.rule=PathPrefix(`/api/v1/movies`)"
+      - "traefik.http.routers.discovery.entrypoints=web"
+      - "traefik.http.routers.discovery.service=discovery"
+      - "traefik.http.services.discovery.loadbalancer.server.port=8000"
 
-  prometheus:
-    image: prom/prometheus:v2.53.1
-    container_name: nightflex-prometheus
-    restart: unless-stopped
-    command:
-      - --config.file=/etc/prometheus/prometheus.yml
-      - --storage.tsdb.path=/prometheus
-      - --storage.tsdb.retention.time=15d
-      - --web.enable-lifecycle
-    volumes:
-      - ../monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
-      - ../monitoring/prometheus/rules:/etc/prometheus/rules:ro
-      - prometheus-data:/prometheus
-  social-service:
-    build:
-      context: ../../backend/services/social-service
-      dockerfile: Dockerfile
-    container_name: social-service
-    env_file:
-      - ../../backend/services/social-service/.env
-    environment:
-      - POSTGRES_USER=social_app
-      - POSTGRES_HOST=social-db
-      - POSTGRES_PORT=5432
-      - POSTGRES_DB=social_db
-    secrets:
-      - social_app_password
-    ports:
-      - "127.0.0.1:8003:8003"
-    volumes:
-      - ../../backend/services/social-service:/app
-    depends_on:
-      social-db:
-        condition: service_healthy
-    <<: *service-defaults
-
-  redis:
-    image: redis:7-alpine
-    container_name: nightflex-redis
-    ports:
-      - "127.0.0.1:9090:9090"
-    <<: *service-defaults
 
   postgres:
     image: postgres:16-alpine
@@ -158,6 +96,7 @@ services:
       - postgres_password
     <<: *service-defaults
 
+
   torrent-service:
     build:
       context: ../../backend/services/torrent-service
@@ -177,6 +116,78 @@ services:
       postgres:
         condition: service_healthy
     <<: *service-defaults
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.torrent.rule=PathPrefix(`/api/v1/stream`)"
+      - "traefik.http.routers.torrent.entrypoints=web"
+      - "traefik.http.routers.torrent.service=torrent"
+      - "traefik.http.services.torrent.loadbalancer.server.port=8001"
+
+  social-db:
+    build:
+      context: .
+      dockerfile: social-db.Dockerfile
+    container_name: social-db
+    ports:
+      - "127.0.0.1:5433:5432"
+    environment:
+      POSTGRES_DB: social_db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD_FILE: /run/secrets/social_db_root_password
+    secrets:
+      - social_db_root_password
+      - social_app_password
+    volumes:
+      - social-db-data:/var/lib/postgresql/data
+      - ../../backend/services/social-service/src/infrastructure/postgres/bootstrap/init.sql.template:/docker-entrypoint-initdb.d/init.sql.template:ro
+      - ./docker-entrypoint.sh:/docker-entrypoint.sh:ro
+    entrypoint: [/docker-entrypoint.sh]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U social_app -d social_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+    restart: unless-stopped
+    <<: *service-defaults
+
+  social-service:
+    build:
+      context: ../../backend/services/social-service
+      dockerfile: Dockerfile
+    container_name: social-service
+    env_file:
+      - ../../backend/services/social-service/src/.env
+    environment:
+      - POSTGRES_USER=social_app
+      - POSTGRES_HOST=social-db
+      - POSTGRES_PORT=5432
+      - POSTGRES_DB=social_db
+    secrets:
+      - social_app_password
+    ports:
+      - "127.0.0.1:8003:8003"
+    volumes:
+      - ../../backend/services/social-service:/app
+    depends_on:
+      social-db:
+        condition: service_healthy
+    <<: *service-defaults
+    labels:
+      - "traefik.enable=true"
+
+      # Comments + Watch History  one router
+      - "traefik.http.routers.social.rule=PathPrefix(`/api/v1/comments`) || PathPrefix(`/api/v1/watch-history`)"
+      - "traefik.http.routers.social.entrypoints=web"
+      - "traefik.http.routers.social.service=social"
+      - "traefik.http.routers.social.priority=100"
+
+      - "traefik.http.services.social.loadbalancer.server.port=8003"
+
+
+
+
 
   vault:
     image: hashicorp/vault:latest
@@ -196,6 +207,7 @@ services:
       - ../vault/init:/vault/init
     command: server -config=/vault/config/vault.hcl
     <<: *service-defaults
+
 
   vault-init:
     image: hashicorp/vault:latest
@@ -217,19 +229,6 @@ services:
       - nightflex-network
     <<: *service-defaults
 
-  gateway:
-    build:
-      context: ../../gateway/nginx
-      dockerfile: Dockerfile
-    container_name: gateway
-    environment:
-      PARANOIA: "2"
-      BLOCKING_PARANOIA: "2"
-    depends_on:
-      - discovery-service
-    ports:
-      - "8080:8080"
-    <<: *service-defaults
 
   node-exporter:
     image: prom/node-exporter:v1.8.1
@@ -245,7 +244,24 @@ services:
       - '--collector.filesystem.mount-points-exclude=^/(sys|proc|dev|host|etc)($$|/)'
     <<: *service-defaults
 
-  
+
+
+  prometheus:
+    image: prom/prometheus:v2.53.1
+    container_name: nightflex-prometheus
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=15d
+      - --web.enable-lifecycle
+    volumes:
+      - ../monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ../monitoring/prometheus/rules:/etc/prometheus/rules:ro
+      - prometheus-data:/prometheus
+
+
+
   # cadvisor:
   #   image: gcr.io/cadvisor/cadvisor:v0.49.1
   #   container_name: nightflex-cadvisor
@@ -275,7 +291,6 @@ volumes:
   prometheus-data:
   torrent-downloads:
   social-db-data:
-  
 
 
 secrets:
@@ -287,3 +302,4 @@ secrets:
     file: ../secrets/redis_password.txt
   postgres_password:
     file: ../secrets/postgres_password.txt
+  
