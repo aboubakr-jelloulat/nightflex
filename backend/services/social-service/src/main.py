@@ -9,6 +9,5 @@ app = FastAPI(
 )
 
 
-app.include_router(history_router)
-app.include_router(comments_router)
-
+app.include_router(history_router, prefix="/api/v1")
+app.include_router(comments_router, prefix="/api/v1")
