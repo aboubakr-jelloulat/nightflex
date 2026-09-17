@@ -51,7 +51,7 @@ class DownloadedMovie(Base):
     # --- File info ---
     file_path: Mapped[str | None] = mapped_column(String)
     file_name: Mapped[str | None] = mapped_column(String)
-    status: Mapped[str] = mapped_column(String, nullable=False)  # downloading | streamable | complete | error
+    status: Mapped[str] = mapped_column(String, nullable=False)  # downloading | streamable | complete | cancelled | error
     size_bytes: Mapped[int | None] = mapped_column(BigInteger)
     downloaded_bytes: Mapped[int | None] = mapped_column(BigInteger, default=0, server_default="0")
     subtitle_files: Mapped[list | None] = mapped_column(JSONB)  # [{lang, path}, ...]

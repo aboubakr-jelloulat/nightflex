@@ -35,8 +35,7 @@ export function Search() {
 
     setIsLoading(true);
     setError(false);
-    // call searchMovies 
-    void searchMovies(query, page) 
+    void searchMovies(query, page)
       .then((searchResult) => {
         if (!cancelled) setResult(searchResult);
       })
@@ -50,7 +49,7 @@ export function Search() {
         if (!cancelled) setIsLoading(false);
       });
     return () => { cancelled = true; };
-  }, [page, query]); // [page, query] dependency array ensures that the effect runs whenever the page or query changes
+  }, [page, query]);
 
   
   const submitSearch = () => {
@@ -63,7 +62,6 @@ export function Search() {
     setSearchParams({ query, page: String(nextPage) });
   };
 
-  // handlePlay function to find streaming movie 
   const handlePlay = async (movie: BrowseMovie) => {
     setPreparingMovieId(movie.id);
     setPlayError(null);
@@ -73,7 +71,6 @@ export function Search() {
         setPlayError('A stream is not available for this title yet. Try another result.');
         return;
       }
-      // sessionStorage is used to store the streaming movie data so that it can be accessed on the watch page to send the data to the other page
       sessionStorage.setItem(`nightflex:watch-movie:${streamingMovie.tmdbId}`, JSON.stringify(streamingMovie));
       navigate(`/watch/${encodeURIComponent(streamingMovie.tmdbId)}`, { state: { movie: streamingMovie } });
     } catch {
@@ -84,7 +81,8 @@ export function Search() {
   };
 
   const movies = result?.movies ?? [];
-  const canGoNext = movies.length > 0;
+  const totalPages = result?.totalPages ?? 1;
+  const canGoNext = page < totalPages;
 
   return (
     <section className="browse-page browse-search-page">
@@ -97,7 +95,7 @@ export function Search() {
 
       {playError && <div className="browse-inline-error" role="alert">{playError}</div>}
 
-      {query && <div className="browse-results-header"><h2>Results for “{query}”</h2>{!isLoading && !error && <span>{result?.totalResults ?? 0} results</span>}</div>}
+      {query && <div className="browse-results-header"><h2>Results for “{query}”</h2>{!isLoading && !error && <span>{result?.totalResults ?? 0} indexed · {result?.availableResults ?? 0} available</span>}</div>}
 
       {!query ? <div className="browse-state">Enter a title to search the torrent index.</div> : isLoading ? (
         <div className="browse-grid" aria-label="Searching titles">{Array.from({ length: 12 }, (_, index) => <div className="browse-skeleton" key={index} />)}</div>
@@ -110,7 +108,7 @@ export function Search() {
           </div>
           <nav className="browse-pagination" aria-label="Search pages">
             <button type="button" onClick={() => changePage(page - 1)} disabled={page === 1}>Previous</button>
-            <span>Page {page}</span>
+            <span>Page {page} of {totalPages}</span>
             <button type="button" onClick={() => changePage(page + 1)} disabled={!canGoNext}>Next</button>
           </nav>
         </>

@@ -1,11 +1,8 @@
-import os
 import httpx
+import re
 from urllib.parse import quote
 from typing import Optional
-from dotenv import load_dotenv
 from src.core.entities.torrent import Torrent
-
-load_dotenv()
 
 _SEARCH_URL = "https://apibay.org/q.php"
 _NO_RESULTS_HASH = "0000000000000000000000000000000000000000"
@@ -15,35 +12,24 @@ _TRACKERS = [
     "udp://open.tracker.cl:1337/announce"
 ]
 
-_TMDB_FIND_URL = "https://api.themoviedb.org/3/find/{imdb_id}"
-_TMDB_IMAGE_BASE = "https://image.tmdb.org/t/p/w500"
-
-
 class PirateBaySource:
     name = "The Pirate Bay"
-
-    def __init__(self):
-        self.access_token = os.getenv("TMDB_ACCESS_TOKEN")
-
-        if not self.access_token:
-            raise RuntimeError("TMDB_ACCESS_TOKEN is not configured")
-    
-    
 
     async def search(self, client: httpx.AsyncClient, title: str, year: str = None, tmdb_id: str = None) -> Optional[Torrent]:
         query = f"{title} {year}" if year else title
 
         try:
-            response = await client.get(_SEARCH_URL, params={"q": query}, timeout=10.0)
+            response = await client.get(_SEARCH_URL, params={"q": query})
             results = response.json()
         except (httpx.HTTPError, ValueError):
             return None
 
-        best = self._pick_best(results, year)
-        if not best:
+        if not isinstance(results, list):
             return None
 
-        meta = await self._get_metadata_by_imdb(client, best.get("imdb"))
+        best = self._pick_best(results, title, year)
+        if not best:
+            return None
 
         return Torrent(
             title=best["name"],
@@ -53,59 +39,45 @@ class PirateBaySource:
             size=self._format_size(best.get("size")),
             seeders=self._to_int(best.get("seeders")),
             leechers=self._to_int(best.get("leechers")),
-            poster=meta["poster"],
-            summary=meta["summary"],
-            rating=meta["rating"],
-            year=meta["year"] or year,
+            year=year,
             tmdb_id=tmdb_id
         )
 
-    async def _get_metadata_by_imdb(self, client: httpx.AsyncClient, imdb_id: Optional[str]) -> dict:
-        default_meta = {"poster": None, "summary": None, "rating": None, "year": None}
+    def _pick_best(self, results: list[dict], title: str, year: str = None) -> Optional[dict]:
+        normalized_title = self._normalize_title(title)
+        title_tokens = normalized_title.split()
+        candidates = []
+        for result in results:
+            name = result.get("name")
+            if not name or not result.get("info_hash") or result["info_hash"] == _NO_RESULTS_HASH:
+                continue
+            if self._to_int(result.get("seeders")) <= 0:
+                continue
 
-        if not imdb_id or not self.access_token:
-            return default_meta
-
-        try:
-            headers = {
-                "Authorization": f"Bearer {self.access_token}",
-                "Accept": "application/json"
-            }
-            
-            response = await client.get(
-                _TMDB_FIND_URL.format(imdb_id=imdb_id),
-                params={"external_source": "imdb_id"}, headers=headers, timeout=5.0)
-            
-            if response.status_code != 200:
-                return default_meta
-                
-            data = response.json()
-        except (httpx.HTTPError, ValueError):
-            return default_meta
-
-        movie_results = data.get("movie_results") or []
-        if not movie_results:
-            return default_meta
-
-        first_match = movie_results[0]
-        poster_path = first_match.get("poster_path")
-        release_date = first_match.get("release_date")
-
-        return {
-            "poster": f"{_TMDB_IMAGE_BASE}{poster_path}" if poster_path else None,
-            "summary": first_match.get("overview"),
-            "rating": first_match.get("vote_average"),
-            "year": release_date.split("-")[0] if release_date else None
-        }
-
-    def _pick_best(self, results: list[dict], year: str = None) -> Optional[dict]:
-        candidates = [r for r in results if r.get("info_hash") and r["info_hash"] != _NO_RESULTS_HASH
-            and self._to_int(r.get("seeders")) > 0
-        ]
+            normalized_name = self._normalize_title(name)
+            # One-word searches are especially vulnerable to unrelated titles
+            # which merely contain that word (for example, a sequel or parody).
+            # Require the requested title to be at the beginning in that case.
+            if len(title_tokens) == 1 and not normalized_name.startswith(normalized_title):
+                continue
+            if len(title_tokens) > 1 and not all(token in normalized_name for token in title_tokens):
+                continue
+            candidates.append(result)
         if not candidates:
             return None
 
-        return max(candidates, key=lambda r: self._to_int(r.get("seeders", 0)) or 0)
+        return max(
+            candidates,
+            key=lambda result: (
+                self._normalize_title(result["name"]).startswith(normalized_title),
+                bool(year and year in result["name"]),
+                self._to_int(result.get("seeders", 0)) or 0,
+            ),
+        )
+
+    @staticmethod
+    def _normalize_title(value: str) -> str:
+        return re.sub(r"[^a-z0-9]+", " ", value.casefold()).strip()
 
     def _build_magnet(self, name: str, info_hash: str) -> str:
         trackers = "&".join(f"tr={quote(t)}" for t in _TRACKERS)

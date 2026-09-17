@@ -36,6 +36,16 @@ services:
       - "traefik.http.middlewares.frontend-cors.headers.accesscontrolalloworiginlist=${FRONTEND_ORIGIN:-http://localhost:3000}"
       - "traefik.http.middlewares.frontend-cors.headers.accesscontrolmaxage=600"
       - "traefik.http.middlewares.frontend-cors.headers.addvaryheader=true"
+      - "traefik.http.middlewares.api-security.headers.contenttypenosniff=true"
+      - "traefik.http.middlewares.api-security.headers.framedeny=true"
+      - "traefik.http.middlewares.api-security.headers.referrerpolicy=strict-origin-when-cross-origin"
+      - "traefik.http.middlewares.api-security.headers.permissionspolicy=geolocation=(), microphone=(), camera=()"
+      - "traefik.http.middlewares.discovery-rate.ratelimit.average=30"
+      - "traefik.http.middlewares.discovery-rate.ratelimit.period=1m"
+      - "traefik.http.middlewares.discovery-rate.ratelimit.burst=15"
+      - "traefik.http.middlewares.stream-start-rate.ratelimit.average=8"
+      - "traefik.http.middlewares.stream-start-rate.ratelimit.period=1m"
+      - "traefik.http.middlewares.stream-start-rate.ratelimit.burst=4"
 
 
 
@@ -46,8 +56,6 @@ services:
       - sh
       - -c
       - 'redis-server --requirepass "$$(cat /run/secrets/redis_password)"'
-    ports:
-      - "6379:6379"
     volumes:
       - discovery-cache-data:/data
     secrets:
@@ -83,7 +91,7 @@ services:
       - "traefik.http.routers.discovery.rule=PathPrefix(`/api/v1/movies`)"
       - "traefik.http.routers.discovery.entrypoints=web"
       - "traefik.http.routers.discovery.service=discovery"
-      - "traefik.http.routers.discovery.middlewares=frontend-cors@docker"
+      - "traefik.http.routers.discovery.middlewares=frontend-cors@docker,api-security@docker,discovery-rate@docker"
       - "traefik.http.services.discovery.loadbalancer.server.port=8000"
 
 
@@ -132,8 +140,13 @@ services:
       - "traefik.http.routers.torrent.rule=PathPrefix(`/api/v1/stream`)"
       - "traefik.http.routers.torrent.entrypoints=web"
       - "traefik.http.routers.torrent.service=torrent"
-      - "traefik.http.routers.torrent.middlewares=frontend-cors@docker"
+      - "traefik.http.routers.torrent.middlewares=frontend-cors@docker,api-security@docker"
       - "traefik.http.services.torrent.loadbalancer.server.port=8001"
+      - "traefik.http.routers.torrent-start.rule=Path(`/api/v1/stream/start`) && Method(`POST`)"
+      - "traefik.http.routers.torrent-start.entrypoints=web"
+      - "traefik.http.routers.torrent-start.service=torrent"
+      - "traefik.http.routers.torrent-start.middlewares=frontend-cors@docker,api-security@docker,stream-start-rate@docker"
+      - "traefik.http.routers.torrent-start.priority=200"
 
   social-db:
     build:

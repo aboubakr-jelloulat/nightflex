@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, HTTPException, Query
 from src.application.movie_service import MovieHandler
 from src.application.search_movies import SearchMoviesHandler
 
@@ -31,7 +31,10 @@ async def get_trending(time_window: str = Query("week", regex="^(day|week)$"), p
 
 
 @router.get("/search")
-async def search_movies(query: str = Query(..., min_length=1, max_length=100), page: int = Query(1, ge=1)):
-    result = await movie_search_service.search(query.strip(), page)
+async def search_movies(query: str = Query(..., min_length=1, max_length=100), page: int = Query(1, ge=1, le=500)):
+    normalized_query = " ".join(query.split())
+    if not normalized_query:
+        raise HTTPException(status_code=422, detail="query must contain non-whitespace characters")
+    result = await movie_search_service.search(normalized_query, page)
 
     return result

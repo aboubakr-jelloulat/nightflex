@@ -263,6 +263,9 @@ export interface TorrentSearchPage {
   query: string;
   page: number;
   totalResults: number;
+  totalPages: number;
+  /** Results that currently have an available source on this page. */
+  availableResults: number;
   movies: BrowseMovie[];
 }
 
@@ -270,6 +273,8 @@ interface TorrentSearchResponse {
   query?: string;
   page?: number;
   total_results?: number;
+  total_pages?: number;
+  available_results?: number;
   results?: SearchMovie[];
 }
 
@@ -281,6 +286,8 @@ export async function searchMovies(query: string, page = 1): Promise<TorrentSear
     query: response.query ?? query,
     page: response.page ?? page,
     totalResults: response.total_results ?? 0,
+    totalPages: Math.max(1, response.total_pages ?? 1),
+    availableResults: response.available_results ?? response.results?.length ?? 0,
     movies: (response.results ?? []).map(normalizeSearchMovie),
   };
 }

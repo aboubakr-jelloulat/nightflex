@@ -21,7 +21,7 @@ class YTSSource:
             params["year"] = year
 
         try:
-            response = await client.get(f"https://{self.DOMAIN}/api/v2/list_movies.json", params=params, timeout=10.0)
+            response = await client.get(f"https://{self.DOMAIN}/api/v2/list_movies.json", params=params)
             if response.status_code != 200:
                 return None
             data = response.json()

@@ -1,4 +1,4 @@
-import { apiJson, apiUrl } from '../../lib/client';
+import { apiFetch, apiJson, apiUrl } from '../../lib/client';
 import type { BrowseMovie } from '../browse/api';
 
 const STREAM_API = '/api/v1/stream';
@@ -8,6 +8,31 @@ const WATCH_HISTORY_API = '/api/v1/watch-history';
 export interface StreamJob {
   job_id: string;
   status: 'ready' | 'downloading' | string;
+}
+
+export interface StreamStatus {
+  job_id: string;
+  status: 'queued' | 'downloading' | 'streamable' | 'ready' | 'complete' | 'failed' | string;
+  progress: number;
+  streamable: boolean;
+  num_peers: number;
+  num_seeds: number;
+  download_rate: number;
+  error: string | null;
+}
+
+/** The torrent worker keeps live jobs in memory. The watch page can recover
+ * from a worker restart by starting the same, resumable movie again. */
+export class StreamJobNotFoundError extends Error {
+  constructor() {
+    super('Stream job not found');
+    this.name = 'StreamJobNotFoundError';
+  }
+}
+
+export interface CancelStreamResponse {
+  cancelled: boolean;
+  status: string;
 }
 
 export interface MovieComment {
@@ -73,8 +98,31 @@ export async function startStreaming(movie: BrowseMovie): Promise<StreamJob> {
   });
 }
 
-export function streamUrl(jobId: string): string {
-  return apiUrl(`${STREAM_API}/watch/${encodeURIComponent(jobId)}`);
+export function streamUrl(jobId: string, attempt = 0): string {
+  return apiUrl(`${STREAM_API}/watch/${encodeURIComponent(jobId)}?attempt=${attempt}`);
+}
+
+export async function getStreamStatus(jobId: string): Promise<StreamStatus> {
+  const response = await apiFetch(`${STREAM_API}/jobs/${encodeURIComponent(jobId)}`);
+  if (response.status === 404) {
+    throw new StreamJobNotFoundError();
+  }
+  if (!response.ok) {
+    throw new Error(`Unable to read stream status (${response.status})`);
+  }
+  return response.json() as Promise<StreamStatus>;
+}
+
+export function cancelStreaming(jobId: string): Promise<CancelStreamResponse> {
+  return apiJson<CancelStreamResponse>(`${STREAM_API}/jobs/${encodeURIComponent(jobId)}/cancel`, {
+    method: 'POST',
+    keepalive: true,
+  });
+}
+
+/** EventSource has no custom-header API; keep this same-origin/cookie-ready. */
+export function streamEventsUrl(jobId: string): string {
+  return apiUrl(`${STREAM_API}/jobs/${encodeURIComponent(jobId)}/events`);
 }
 
 export function getComments(movieId: string, offset = 0, limit = 10): Promise<CommentPage> {

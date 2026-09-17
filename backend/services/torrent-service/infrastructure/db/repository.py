@@ -21,6 +21,7 @@ async def create_downloading_record(
     magnet_link: Optional[str] = None,
     torrent_url: Optional[str] = None,
     size_bytes: Optional[int] = None,
+    file_path: Optional[str] = None,
 ) -> DownloadedMovie:
 
     movie = DownloadedMovie(
@@ -31,6 +32,7 @@ async def create_downloading_record(
         magnet_link=magnet_link,
         torrent_url=torrent_url,
         size_bytes=size_bytes,
+        file_path=file_path,
         status="downloading",
         downloaded_bytes=0,
         retry_count=0,
@@ -96,6 +98,57 @@ async def mark_failed(
     movie.status = "error"
     movie.error_message = error_message
     movie.retry_count = (movie.retry_count or 0) + 1
+    await db.commit()
+    await db.refresh(movie)
+    return movie
+
+
+async def mark_cancelled(db: AsyncSession, *, tmdb_id: int) -> Optional[DownloadedMovie]:
+    """Record that an incomplete user-initiated download was stopped."""
+    movie = await get_by_tmdb_id(db, tmdb_id)
+    if movie is None:
+        return None
+    movie.status = "cancelled"
+    movie.error_message = None
+    # Preserve the partial torrent path. Libtorrent rechecks these pieces when
+    # the same save directory is used for a later resume.
+    await db.commit()
+    await db.refresh(movie)
+    return movie
+
+
+async def prepare_download(
+    db: AsyncSession,
+    *,
+    tmdb_id: int,
+    file_path: str,
+) -> Optional[DownloadedMovie]:
+    """Mark an existing record active while retaining verified partial bytes."""
+    movie = await get_by_tmdb_id(db, tmdb_id)
+    if movie is None:
+        return None
+    movie.status = "downloading"
+    movie.error_message = None
+    movie.file_path = file_path
+    await db.commit()
+    await db.refresh(movie)
+    return movie
+
+
+async def update_download_progress(
+    db: AsyncSession,
+    *,
+    tmdb_id: int,
+    downloaded_bytes: int,
+    size_bytes: int | None,
+) -> Optional[DownloadedMovie]:
+    movie = await get_by_tmdb_id(db, tmdb_id)
+    if movie is None:
+        return None
+    movie.status = "downloading"
+    movie.downloaded_bytes = max(0, downloaded_bytes)
+    if size_bytes and size_bytes > 0:
+        movie.size_bytes = size_bytes
     await db.commit()
     await db.refresh(movie)
     return movie

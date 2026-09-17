@@ -1,3 +1,4 @@
+from pathlib import Path
 from uuid import uuid4
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
@@ -5,12 +6,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.exc import IntegrityError
 
 from infrastructure.db.database import get_db
-from infrastructure.db.repository import create_downloading_record, get_by_tmdb_id
+from infrastructure.db.repository import create_downloading_record, get_by_tmdb_id, prepare_download
 from src.core.config import DOWNLOAD_PATH
 from src.core.job_store import all_jobs, get_job, save_job
 from src.schemas.torrent import JobResponse, TorrentPayload
 from src.services.torrent_service import (
-	build_existing_job_response,
 	build_queued_job,
 	cleanup_stale_movies,
 	is_movie_too_large,
@@ -20,6 +20,32 @@ from src.services.torrent_service import (
 )
 
 router = APIRouter()
+
+
+def resume_root(file_path: str | None, file_name: str | None, fallback: Path) -> Path:
+	"""Return libtorrent's save root, never the torrent's internal folder."""
+	if not file_path:
+		return fallback
+	path = Path(file_path)
+	if file_name:
+		# Older records stored ``save_root / torrent_name``. Reopening that as
+		# save_root creates ``torrent_name/torrent_name`` on every refresh.
+		while path.name == file_name:
+			path = path.parent
+		return path
+	return path if path.is_dir() else path.parent
+
+
+def allocated_bytes(path: Path) -> int:
+	"""Best-effort recovery for old rows that predate progress persistence."""
+	if not path.exists():
+		return 0
+	files = [path] if path.is_file() else path.rglob("*")
+	return sum(
+		item.stat().st_blocks * 512
+		for item in files
+		if item.is_file() and item.name != ".nightflex.fastresume"
+	)
 
 
 @router.get("/torrent/health")
@@ -38,18 +64,28 @@ async def start_torrent(payload: TorrentPayload, background_tasks: BackgroundTas
 
 	tmdb_id_int = int(payload.tmdb_id)
 
-	# Dedupe: if this movie is already complete/streamable, don't start a new download.
+	# Completed files are handled by the stream route after it verifies the file
+	# exists. Every incomplete record resumes into its previous save directory.
 	existing = await get_by_tmdb_id(db, tmdb_id_int)
-	if existing is not None and existing.status in ("complete", "streamable"):
-		return build_existing_job_response(payload, existing)
+	if existing and existing.status != "complete":
+		# A search result can choose a different release for the same TMDB title on
+		# a later visit. Libtorrent must receive the *original* info-hash to reuse
+		# verified pieces and the fast-resume sidecar; otherwise a valid resume is
+		# indistinguishable from a brand-new download. Keep the persisted source
+		# authoritative until this incomplete download is finished or removed.
+		if existing.magnet_link:
+			payload = payload.model_copy(update={"magnet": existing.magnet_link, "torrent_url": None})
+		elif existing.torrent_url:
+			payload = payload.model_copy(update={"magnet": None, "torrent_url": existing.torrent_url})
 
 	DOWNLOAD_PATH.mkdir(parents=True, exist_ok=True)
 	if is_movie_too_large(payload.size):
 		raise HTTPException(status_code=507, detail="Not enough disk space for this movie")
 
+	resume_path = DOWNLOAD_PATH / str(tmdb_id_int)
 	if existing is None:
 		try:
-			await create_downloading_record(
+			existing = await create_downloading_record(
 				db,
 				tmdb_id=tmdb_id_int,
 				title=payload.title,
@@ -57,22 +93,26 @@ async def start_torrent(payload: TorrentPayload, background_tasks: BackgroundTas
 				source_type="magnet" if payload.magnet else "torrent_url",
 				magnet_link=payload.magnet,
 				torrent_url=payload.torrent_url,
+				file_path=str(resume_path),
 			)
 		except IntegrityError:
 			await db.rollback()
 			existing = await get_by_tmdb_id(db, tmdb_id_int)
 			if existing is None:
 				raise HTTPException(500, "Concurrency conflict while creating movie record")
-			if existing.status in ("complete", "streamable"):
-				return build_existing_job_response(payload, existing)
-			raise HTTPException(
-				status_code=409,
-				detail=f"Movie with tmdb_id {tmdb_id_int} is already being downloaded",
-			)
+
+	resume_path = resume_root(existing.file_path, existing.file_name, resume_path)
+	await prepare_download(db, tmdb_id=tmdb_id_int, file_path=str(resume_path))
 
 	job_id = str(uuid4())
 	print(f"-------------------------------------------->>>>>>{job_id}")
-	initial_job = build_queued_job(job_id, payload)
+	stored_total = existing.size_bytes if existing else None
+	stored_downloaded = (
+		existing.downloaded_bytes
+		if existing and (existing.downloaded_bytes or 0) > 0
+		else allocated_bytes(resume_path) if existing else 0
+	)
+	initial_job = build_queued_job(job_id, payload, resume_path, stored_downloaded, stored_total)
 	save_job(job_id, initial_job)
 	background_tasks.add_task(run_download, job_id, payload, tmdb_id_int)
 
@@ -102,6 +142,3 @@ async def cleanup(): # this well be running on a schetual in the start of the co
 
 	removed = await cleanup_stale_movies()
 	return {"removed_count": len(removed), "removed_tmdb_ids": removed}
-
-
-

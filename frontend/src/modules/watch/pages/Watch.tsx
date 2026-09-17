@@ -6,11 +6,16 @@ import type { BrowseMovie } from '../../browse/api';
 import { isMovieSaved, toggleSavedMovie, userIdFromAccessToken } from '../../browse/api';
 import { CommentsSection } from '../components/CommentsSection';
 import {
+  cancelStreaming,
   createWatchHistory,
   getExistingWatchHistory,
+  getStreamStatus,
   isSocialMovieId,
   startStreaming,
+  StreamJobNotFoundError,
+  streamEventsUrl,
   streamUrl,
+  type StreamStatus,
   type WatchHistoryEntry,
   updateWatchHistory,
 } from '../api';
@@ -37,6 +42,16 @@ function durationLabel(seconds: number | null): string | null {
   return hours ? `${hours}h ${minutes}m` : `${minutes}m`;
 }
 
+function isStreamReady(status: StreamStatus): boolean {
+  return status.streamable || ['ready', 'streamable', 'complete'].includes(status.status);
+}
+
+function formatRate(bytesPerSecond: number): string | null {
+  if (!Number.isFinite(bytesPerSecond) || bytesPerSecond <= 0) return null;
+  const megabytes = bytesPerSecond / (1024 * 1024);
+  return `${megabytes >= 1 ? megabytes.toFixed(1) : (bytesPerSecond / 1024).toFixed(0)} ${megabytes >= 1 ? 'MB/s' : 'KB/s'}`;
+}
+
 function SaveMovieButton({ movie }: { movie: BrowseMovie }) {
   const [saved, setSaved] = useState(() => isMovieSaved(movie));
 
@@ -59,10 +74,16 @@ export function Watch() {
   const videoRef = useRef<HTMLVideoElement>(null);
   const lastPersistedSecondRef = useRef(0);
   const startKeyRef = useRef<string | null>(null);
+  const playbackRetryRef = useRef(0);
+  const restartAttemptRef = useRef(false);
+  const streamStatusRef = useRef<StreamStatus | null>(null);
+  const cancellationTimerRef = useRef<{ jobId: string; timer: number } | null>(null);
   const [jobId, setJobId] = useState<string | null>(null);
   const [streamState, setStreamState] = useState<'starting' | 'waiting' | 'ready' | 'playing' | 'error'>('starting');
   const [streamError, setStreamError] = useState<string | null>(null);
-  const [bufferProgress, setBufferProgress] = useState(0);
+  const [streamStatus, setStreamStatus] = useState<StreamStatus | null>(null);
+  const [playbackRetry, setPlaybackRetry] = useState(0);
+  const [streamAttempt, setStreamAttempt] = useState(0);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [history, setHistory] = useState<WatchHistoryEntry | null>(null);
   const [videoDuration, setVideoDuration] = useState<number | null>(null);
@@ -118,17 +139,21 @@ export function Watch() {
       return;
     }
 
-    const streamKey = `${movie.tmdbId}:${movie.magnet ?? movie.torrentUrl}`;
+    const streamKey = `${movie.tmdbId}:${movie.magnet ?? movie.torrentUrl}:${streamAttempt}`;
     if (startKeyRef.current === streamKey) return;
     startKeyRef.current = streamKey;
     let cancelled = false;
     setJobId(null);
-    setBufferProgress(0);
+    setStreamStatus(null);
+    streamStatusRef.current = null;
+    playbackRetryRef.current = 0;
+    setPlaybackRetry(0);
     setStreamState('starting');
     setStreamError(null);
 
     void startStreaming(movie).then((job) => {
       if (cancelled) return;
+      restartAttemptRef.current = false;
       setJobId(job.job_id);
       setStreamState('waiting');
     }).catch(() => {
@@ -139,22 +164,101 @@ export function Watch() {
     });
 
     return () => { cancelled = true; };
-  }, [movie]);
+  }, [movie, streamAttempt]);
 
   useEffect(() => {
-    if (!jobId || streamState !== 'waiting') return;
+    if (!jobId) return;
+    let cancelled = false;
+    let eventSource: EventSource | null = null;
 
-    // The existing backend holds the video request until it is streamable,
-    // but does not expose a progress endpoint. This is intentionally a
-    // visual preparation indicator—not a download measurement.
-    const timer = window.setInterval(() => {
-      setBufferProgress((current) => {
-        const increment = current < 50 ? 5 : current < 75 ? 3 : 1;
-        return Math.min(92, current + increment);
-      });
-    }, 900);
-    return () => window.clearInterval(timer);
-  }, [jobId, streamState]);
+    const restartAfterWorkerRestart = () => {
+      if (cancelled || restartAttemptRef.current) return;
+      restartAttemptRef.current = true;
+      // The partial torrent and fast-resume data remain on disk. Starting the
+      // same movie lets the service attach to that data rather than asking the
+      // user to choose another title after a worker restart.
+      setJobId(null);
+      setStreamStatus(null);
+      streamStatusRef.current = null;
+      setStreamState('starting');
+      setStreamError(null);
+      setStreamAttempt((attempt) => attempt + 1);
+    };
+
+    const handleStatusError = (error: unknown) => {
+      if (error instanceof StreamJobNotFoundError) {
+        restartAfterWorkerRestart();
+      }
+    };
+
+    const applyStatus = (status: StreamStatus) => {
+      if (cancelled) return;
+      setStreamStatus(status);
+      streamStatusRef.current = status;
+      if (status.status === 'failed') {
+        setStreamState('error');
+        setStreamError(status.error || 'The stream could not be prepared. Please choose another movie.');
+      } else if (isStreamReady(status)) {
+        // "streamable" means the torrent has enough bytes. Keep the UI in
+        // preparation until the browser itself emits canplay for the video.
+        setStreamState((current) => current === 'playing' || current === 'ready' ? current : 'waiting');
+      } else {
+        setStreamState((current) => current === 'playing' ? current : 'waiting');
+      }
+    };
+
+    // Snapshot first, then receive only state changes. Polling is a small
+    // fallback for proxies that close an SSE connection, not the primary path.
+    void getStreamStatus(jobId).then(applyStatus).catch(handleStatusError);
+    eventSource = new EventSource(streamEventsUrl(jobId));
+    eventSource.addEventListener('status', (event) => {
+      try {
+        applyStatus(JSON.parse((event as MessageEvent<string>).data) as StreamStatus);
+      } catch {
+        // Ignore malformed transient events and keep the current connection.
+      }
+    });
+    eventSource.onerror = () => {
+      // EventSource hides HTTP response details. A status snapshot tells us
+      // whether this was only a dropped SSE connection or a missing job.
+      void getStreamStatus(jobId).then(applyStatus).catch(handleStatusError);
+    };
+
+    const fallbackPoll = window.setInterval(() => {
+      void getStreamStatus(jobId).then(applyStatus).catch(handleStatusError);
+    }, 10_000);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(fallbackPoll);
+      eventSource?.close();
+    };
+  }, [jobId]);
+
+  useEffect(() => {
+    if (!jobId) return;
+
+    // React StrictMode briefly runs effect cleanup during development. Only
+    // cancel a cleanup timer when the same job is immediately mounted again.
+    if (cancellationTimerRef.current?.jobId === jobId) {
+      window.clearTimeout(cancellationTimerRef.current.timer);
+      cancellationTimerRef.current = null;
+    }
+
+    const stopIncompleteStream = () => {
+      const status = streamStatusRef.current?.status;
+      if (!status || status === 'queued' || status === 'downloading') {
+        void cancelStreaming(jobId).catch(() => undefined);
+      }
+    };
+
+    window.addEventListener('pagehide', stopIncompleteStream);
+    return () => {
+      window.removeEventListener('pagehide', stopIncompleteStream);
+      const timer = window.setTimeout(stopIncompleteStream, 0);
+      cancellationTimerRef.current = { jobId, timer };
+    };
+  }, [jobId]);
 
   useEffect(() => {
     if (!history || !videoRef.current || !Number.isFinite(history.progress_seconds)) return;
@@ -213,10 +317,22 @@ export function Watch() {
       .catch(() => setStreamState('ready'));
   };
 
+  const retryStream = () => {
+    // A fresh job is also the recovery route for a transient FFmpeg/browser
+    // failure. For an unfinished movie the service resumes the persisted
+    // torrent; for a completed movie it immediately reopens the local file.
+    setJobId(null);
+    setStreamStatus(null);
+    streamStatusRef.current = null;
+    setStreamState('starting');
+    setStreamError(null);
+    setStreamAttempt((attempt) => attempt + 1);
+  };
+
   const playerTitle = streamState === 'starting'
-    ? 'Preparing your movie'
+    ? 'Initializing Torrent Stream'
     : streamState === 'waiting'
-      ? `Buffering stream — ${bufferProgress}%`
+      ? 'Initializing Torrent Stream'
       : streamState === 'ready'
         ? 'Your stream is ready to play'
         : null;
@@ -247,6 +363,9 @@ export function Watch() {
     durationLabel(videoDuration),
   ].filter(Boolean) as string[];
   const hasStreamDetails = Boolean(movie.source || movie.size || movie.seeders !== null || movie.leechers !== null);
+  const preparingProgress = Math.max(0, Math.min(100, Number(streamStatus?.progress ?? 0)));
+  const preparingRate = formatRate(Number(streamStatus?.download_rate ?? 0));
+  const hasPlayableSource = Boolean(jobId && streamStatus && isStreamReady(streamStatus));
 
   return (
     <section className="watch-page">
@@ -274,7 +393,7 @@ export function Watch() {
         <main className="watch-main">
           <div className={`watch-player-shell watch-player-shell--${streamState}`}>
             {movie.posterUrl && <div className="watch-player-shell__backdrop" style={{ backgroundImage: `url(${movie.posterUrl})` }} aria-hidden="true" />}
-            {jobId && streamState !== 'error' && (
+            {jobId && hasPlayableSource && (
               <video
                 ref={videoRef}
                 className="watch-player"
@@ -282,31 +401,39 @@ export function Watch() {
                 autoPlay
                 preload="auto"
                 poster={movie.posterUrl ?? undefined}
-                src={streamUrl(jobId)}
+                src={streamUrl(jobId, playbackRetry)}
                 onLoadedMetadata={onLoadedMetadata}
                 onCanPlay={attemptPlayback}
                 onTimeUpdate={onTimeUpdate}
                 onPlaying={() => setStreamState('playing')}
                 onEnded={() => void persistProgress(true)}
                 onError={() => {
+                  if (playbackRetryRef.current < 1) {
+                    playbackRetryRef.current += 1;
+                    setPlaybackRetry(playbackRetryRef.current);
+                    setStreamState('waiting');
+                    setStreamError(null);
+                    return;
+                  }
                   setStreamState('error');
-                  setStreamError('The stream could not be played. Please try again later.');
+                  setStreamError('Playback is not available yet. The stream is still being prepared.');
                 }}
               />
             )}
             {playerTitle && (
               <div className="watch-player-status">
-                <span className="watch-player-status__spinner" />
+                <span className="watch-player-status__stream-icon" aria-hidden="true">⇩</span>
                 <div className="watch-player-status__copy">
                   <span>Stream preparation</span>
                   <strong>{playerTitle}</strong>
-                  <p>{streamState === 'waiting' ? 'We start playback only after there is a safe buffer, so the video does not fail or stop immediately.' : 'Press play to begin watching.'}</p>
+                  <p>{streamState === 'waiting' || streamState === 'starting' ? 'Locating peers and seeds… Playback starts only after a safe buffer is available.' : 'Your stream is buffered and ready to play.'}</p>
+                  {streamState === 'waiting' && <div className="watch-player-status__metrics" aria-label="Live torrent status"><span>Seeds: {streamStatus?.num_seeds ?? 0}</span><span>Peers: {streamStatus?.num_peers ?? 0}</span>{preparingRate && <span>{preparingRate}</span>}<span>{preparingProgress.toFixed(0)}%</span></div>}
                   <div className="watch-player-status__steps"><span className="watch-player-status__step watch-player-status__step--complete">Movie found</span><span className={`watch-player-status__step ${streamState === 'ready' ? 'watch-player-status__step--complete' : ''}`}>{streamState === 'ready' ? 'Ready to play' : 'Building buffer'}</span></div>
                   {streamState === 'ready' && <button type="button" onClick={attemptPlayback}>Start playback</button>}
                 </div>
               </div>
             )}
-            {streamState === 'error' && <div className="watch-player-status watch-player-status--error"><strong>{streamError}</strong><Link to="/browse">Choose another movie</Link></div>}
+            {streamState === 'error' && <div className="watch-player-status watch-player-status--error"><strong>{streamError}</strong><button type="button" onClick={retryStream}>Try stream again</button></div>}
           </div>
 
           {movie.summary && <section className="watch-overview"><div className="watch-overview__heading"><span>Overview</span></div><p>{movie.summary}</p></section>}
@@ -320,7 +447,7 @@ export function Watch() {
             {movie.size && <div><dt>Size</dt><dd>{movie.size}</dd></div>}
             {movie.seeders !== null && <div><dt>Seeders</dt><dd>{movie.seeders}</dd></div>}
             {movie.leechers !== null && <div><dt>Peers</dt><dd>{movie.leechers}</dd></div>}
-          </dl><p className={streamState === 'playing' ? 'watch-stream-status watch-stream-status--live' : 'watch-stream-status'}>{streamState === 'playing' ? 'Live stream active' : streamState === 'waiting' ? `Preparing ${bufferProgress}%` : 'Stream preparing'}</p></section>}
+          </dl><p className={streamState === 'playing' ? 'watch-stream-status watch-stream-status--live' : 'watch-stream-status'}>{streamState === 'playing' ? 'Live stream active' : streamState === 'waiting' ? `Preparing ${preparingProgress.toFixed(0)}%` : 'Stream preparing'}</p></section>}
         </aside>
       </div>
     </section>
