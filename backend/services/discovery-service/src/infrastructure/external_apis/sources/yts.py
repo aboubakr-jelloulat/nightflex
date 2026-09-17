@@ -16,7 +16,7 @@ class YTSSource:
         return self._pick_best_torrent(movie, tmdb_id)
 
     async def _search_domain(self, client: httpx.AsyncClient, title: str, year: str = None, tmdb_id: str = None) -> Optional[dict]:
-        params = {"query_term": title}
+        params = {"query_term": title, "sort_by": "seeds", "order_by": "desc"}
         if year:
             params["year"] = year
 
@@ -49,12 +49,9 @@ class YTSSource:
     def _pick_best_torrent(self, movie: dict, tmdb_id: str = None) -> Optional[Torrent]:
         torrents = movie.get("torrents") or []
 
-        valid = [t for t in torrents if self._is_valid_torrent(t)]
-        if not valid:
+        chosen = next((torrent for torrent in torrents if self._is_valid_torrent(torrent)), None)
+        if not chosen:
             return None
-    
-        valid.sort(key=lambda t: (-(t.get("seeds", 0)), -(t.get("peers", 0)) ))
-        chosen = valid[0]
 
         return Torrent(
             title=movie["title"],
