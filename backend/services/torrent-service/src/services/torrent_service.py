@@ -1,5 +1,6 @@
 import asyncio
 import shutil
+import subprocess
 import tempfile
 import time
 from datetime import datetime, timedelta, timezone
@@ -50,6 +51,46 @@ def is_movie_too_large(movie_size: str | None) -> bool:
 	else:
 		needed_bytes = float(s)
 	return int(needed_bytes) > shutil.disk_usage(DOWNLOAD_PATH).free
+
+
+def is_progressively_playable(file_path: str) -> bool:
+	"""Verify that FFmpeg can read the available beginning of this media file.
+
+	Torrent completion percentage is not a media readiness signal: an MP4 with
+	its ``moov`` atom at the end has no usable metadata until its final pieces
+	are downloaded.  Reporting that file as streamable makes the API return a
+	200 response with an empty body, which is exactly the browser hang we saw.
+	"""
+	try:
+		result = subprocess.run(
+			[
+				"ffmpeg", "-v", "error", "-i", file_path,
+				"-map", "0:v:0", "-frames:v", "1", "-f", "null", "-",
+			],
+			stdin=subprocess.DEVNULL,
+			stdout=subprocess.DEVNULL,
+			stderr=subprocess.DEVNULL,
+			timeout=4,
+			check=False,
+		)
+		return result.returncode == 0
+	except (OSError, subprocess.TimeoutExpired):
+		return False
+
+
+def media_file_in(torrent_path: str) -> Path | None:
+	"""Select the largest actual video inside this torrent's own path."""
+	path = Path(torrent_path)
+	if path.is_file():
+		return path
+	if not path.is_dir():
+		return None
+	video_extensions = {".mkv", ".mp4", ".m4v", ".mov", ".webm", ".avi"}
+	return max(
+		(file for file in path.rglob("*") if file.is_file() and file.suffix.lower() in video_extensions),
+		key=lambda file: file.stat().st_size,
+		default=None,
+	)
 
 
 def build_existing_job_response(payload: TorrentPayload, existing) -> dict:
@@ -235,6 +276,7 @@ def _download_torrent_sync(loop, job_id: str, payload: TorrentPayload, job: dict
 
 	last_reported_progress = -1
 	streamable_set = False
+	next_stream_probe_at = 0.0
 	forced_legacy_recheck = restored_from_resume_data
 	last_update_time = start_time = time.time()
 
@@ -287,15 +329,20 @@ def _download_torrent_sync(loop, job_id: str, payload: TorrentPayload, job: dict
 			last_reported_progress = progress
 			last_update_time = now
 
-			if not streamable_set and progress >= STREAM_PROGRESS:
-				file_path, file_name = file_info(status)
-				if file_name:
-					if not update_job(streamable=True):
-						stop_cancelled_download(handle)
-						return
-					streamable_set = True
-					print(f"job {job_id}: status streamable (progress {progress}%)")
-					_mark_streamable_sync(loop, tmdb_id, file_path, file_name)
+
+		# Probe at a bounded interval, independent of percentage updates. This
+		# avoids repeatedly spawning FFmpeg while a fast torrent is downloading.
+		if not streamable_set and progress >= STREAM_PROGRESS and now >= next_stream_probe_at:
+			next_stream_probe_at = now + 10
+			torrent_path, _ = file_info(status)
+			video_path = media_file_in(torrent_path)
+			if video_path and is_progressively_playable(str(video_path)):
+				if not update_job(streamable=True, download_path=str(video_path)):
+					stop_cancelled_download(handle)
+					return
+				streamable_set = True
+				print(f"job {job_id}: status streamable (verified at {progress}%)")
+				_mark_streamable_sync(loop, tmdb_id, str(video_path), video_path.name)
 
 		if progress >= 100:
 			break
@@ -304,16 +351,21 @@ def _download_torrent_sync(loop, job_id: str, payload: TorrentPayload, job: dict
 
 		time.sleep(1)
 
-	if not update_job(status="complete", progress=100, streamable=True):
+	final_status = handle.status()
+	torrent_path, _ = file_info(final_status)
+	video_path = media_file_in(torrent_path)
+	if not video_path:
+		raise RuntimeError("Torrent completed without a playable video file")
+	size_bytes = getattr(final_status, "total_wanted", None)
+	_mark_completed_sync(loop, tmdb_id, str(video_path), video_path.name, size_bytes)
+	# Publish completion only after the concrete video path is available. The
+	# old order exposed a completed job before /watch could find its file, so
+	# the browser consumed its two retries on 404 responses.
+	if not update_job(status="complete", progress=100, streamable=True, download_path=str(video_path)):
 		return
 	remove_handle(job_id)
 	_resume_file(download_path).unlink(missing_ok=True)
 	print(f"job {job_id}: status complete")
-
-	final_status = handle.status()
-	file_path, file_name = file_info(final_status)
-	size_bytes = getattr(final_status, "total_wanted", None)
-	_mark_completed_sync(loop, tmdb_id, file_path, file_name, size_bytes)
 
 
 async def mark_touched(tmdb_id: int) -> None:

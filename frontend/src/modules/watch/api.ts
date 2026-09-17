@@ -13,11 +13,7 @@ export interface StreamJob {
 export interface StreamStatus {
   job_id: string;
   status: 'queued' | 'downloading' | 'streamable' | 'ready' | 'complete' | 'failed' | string;
-  progress: number;
   streamable: boolean;
-  num_peers: number;
-  num_seeds: number;
-  download_rate: number;
   error: string | null;
 }
 

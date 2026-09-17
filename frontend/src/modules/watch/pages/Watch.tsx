@@ -46,12 +46,6 @@ function isStreamReady(status: StreamStatus): boolean {
   return status.streamable || ['ready', 'streamable', 'complete'].includes(status.status);
 }
 
-function formatRate(bytesPerSecond: number): string | null {
-  if (!Number.isFinite(bytesPerSecond) || bytesPerSecond <= 0) return null;
-  const megabytes = bytesPerSecond / (1024 * 1024);
-  return `${megabytes >= 1 ? megabytes.toFixed(1) : (bytesPerSecond / 1024).toFixed(0)} ${megabytes >= 1 ? 'MB/s' : 'KB/s'}`;
-}
-
 function SaveMovieButton({ movie }: { movie: BrowseMovie }) {
   const [saved, setSaved] = useState(() => isMovieSaved(movie));
 
@@ -363,8 +357,6 @@ export function Watch() {
     durationLabel(videoDuration),
   ].filter(Boolean) as string[];
   const hasStreamDetails = Boolean(movie.source || movie.size || movie.seeders !== null || movie.leechers !== null);
-  const preparingProgress = Math.max(0, Math.min(100, Number(streamStatus?.progress ?? 0)));
-  const preparingRate = formatRate(Number(streamStatus?.download_rate ?? 0));
   const hasPlayableSource = Boolean(jobId && streamStatus && isStreamReady(streamStatus));
 
   return (
@@ -426,9 +418,8 @@ export function Watch() {
                 <div className="watch-player-status__copy">
                   <span>Stream preparation</span>
                   <strong>{playerTitle}</strong>
-                  <p>{streamState === 'waiting' || streamState === 'starting' ? 'Locating peers and seeds… Playback starts only after a safe buffer is available.' : 'Your stream is buffered and ready to play.'}</p>
-                  {streamState === 'waiting' && <div className="watch-player-status__metrics" aria-label="Live torrent status"><span>Seeds: {streamStatus?.num_seeds ?? 0}</span><span>Peers: {streamStatus?.num_peers ?? 0}</span>{preparingRate && <span>{preparingRate}</span>}<span>{preparingProgress.toFixed(0)}%</span></div>}
-                  <div className="watch-player-status__steps"><span className="watch-player-status__step watch-player-status__step--complete">Movie found</span><span className={`watch-player-status__step ${streamState === 'ready' ? 'watch-player-status__step--complete' : ''}`}>{streamState === 'ready' ? 'Ready to play' : 'Building buffer'}</span></div>
+                  <p>{streamState === 'waiting' || streamState === 'starting' ? 'Playback will start automatically when the video is ready.' : 'Your stream is buffered and ready to play.'}</p>
+                  <div className="watch-player-status__steps"><span className="watch-player-status__step watch-player-status__step--complete">Movie found</span><span className={`watch-player-status__step ${streamState === 'ready' ? 'watch-player-status__step--complete' : ''}`}>{streamState === 'ready' ? 'Ready to play' : 'Preparing playback'}</span></div>
                   {streamState === 'ready' && <button type="button" onClick={attemptPlayback}>Start playback</button>}
                 </div>
               </div>
@@ -447,7 +438,7 @@ export function Watch() {
             {movie.size && <div><dt>Size</dt><dd>{movie.size}</dd></div>}
             {movie.seeders !== null && <div><dt>Seeders</dt><dd>{movie.seeders}</dd></div>}
             {movie.leechers !== null && <div><dt>Peers</dt><dd>{movie.leechers}</dd></div>}
-          </dl><p className={streamState === 'playing' ? 'watch-stream-status watch-stream-status--live' : 'watch-stream-status'}>{streamState === 'playing' ? 'Live stream active' : streamState === 'waiting' ? `Preparing ${preparingProgress.toFixed(0)}%` : 'Stream preparing'}</p></section>}
+          </dl><p className={streamState === 'playing' ? 'watch-stream-status watch-stream-status--live' : 'watch-stream-status'}>{streamState === 'playing' ? 'Live stream active' : 'Preparing stream'}</p></section>}
         </aside>
       </div>
     </section>

@@ -1,6 +1,5 @@
 import asyncio
 import json
-import mimetypes
 import uuid
 from pathlib import Path
 from queue import Empty
@@ -46,7 +45,6 @@ def public_job_status(job: dict) -> dict:
         "download_rate": job.get("download_rate", 0),
         "error": job.get("error"),
     }
-
 
 def sse_event(event: str, data: dict) -> str:
     return f"event: {event}\ndata: {json.dumps(data, separators=(',', ':'))}\n\n"
@@ -151,15 +149,15 @@ async def watch_stream(job_id: UUID):
     if not video_path or not video_path.exists():
         raise HTTPException(404, "Video file not found")
 
-    print(f"************ video file: {video_path} \n************ media type: {mimetypes.guess_type(video_path.name)[0]}")
-
-    if job.get("status") != "complete":
+    # Chromium does not consistently support Matroska/HEVC. Keep completed
+    # MP4s seekable with Range requests, but convert every MKV (partial or
+    # complete) to the browser-compatible fMP4 stream.
+    if job.get("status") != "complete" or video_path.suffix.lower() != ".mp4":
         # Sparse MP4s are no safer than sparse MKVs: serving their logical
         # Range bytes can expose unwritten holes to the browser. Fragmented
-        # MP4 is the progressive path for every incomplete container.
+        # MP4 is the progressive path for incomplete or Matroska containers.
         return StreamingResponse(to_fmp4_stream(video_path), media_type="video/mp4", headers={"Cache-Control": "no-cache"})
-    media_type = "video/x-matroska" if video_path.suffix.lower() == ".mkv" else "video/mp4"
-    return FileResponse(path=video_path, media_type=media_type, headers={"Accept-Ranges": "bytes"})
+    return FileResponse(path=video_path, media_type="video/mp4", headers={"Accept-Ranges": "bytes"})
 
 
 

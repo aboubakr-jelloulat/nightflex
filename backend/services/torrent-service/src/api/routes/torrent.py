@@ -1,3 +1,4 @@
+import asyncio
 from pathlib import Path
 from uuid import uuid4
 
@@ -8,7 +9,7 @@ from sqlalchemy.exc import IntegrityError
 from infrastructure.db.database import get_db
 from infrastructure.db.repository import create_downloading_record, get_by_tmdb_id, prepare_download
 from src.core.config import DOWNLOAD_PATH
-from src.core.job_store import all_jobs, get_job, save_job
+from src.core.job_store import all_jobs, get_job, has_handle, save_job
 from src.schemas.torrent import JobResponse, TorrentPayload
 from src.services.torrent_service import (
 	build_queued_job,
@@ -63,6 +64,28 @@ async def start_torrent(payload: TorrentPayload, background_tasks: BackgroundTas
 		raise HTTPException(status_code=400, detail="tmdb_id is required")
 
 	tmdb_id_int = int(payload.tmdb_id)
+	# A browser retry, SSE reconnect, or a second tab must attach to the
+	# existing torrent job. Starting the same info-hash twice lets one worker
+	# remove the shared libtorrent handle out from under the other.
+	stopping_job_id: str | None = None
+	for active_job in all_jobs():
+		active_payload = active_job.get("payload") or {}
+		if str(active_payload.get("tmdb_id")) != str(tmdb_id_int):
+			continue
+		if active_job.get("status") in {"queued", "downloading"}:
+			return active_job
+		if active_job.get("status") == "cancelled" and has_handle(active_job["job_id"]):
+			stopping_job_id = active_job["job_id"]
+
+	if stopping_job_id:
+		# Cancellation is observed by the worker at most once per second. Do not
+		# add the same info-hash during that short window: removing the old handle
+		# would invalidate the new job.
+		deadline = asyncio.get_running_loop().time() + 2
+		while has_handle(stopping_job_id) and asyncio.get_running_loop().time() < deadline:
+			await asyncio.sleep(0.1)
+		if has_handle(stopping_job_id):
+			raise HTTPException(status_code=409, detail="Previous stream is still stopping; retry shortly")
 
 	# Completed files are handled by the stream route after it verifies the file
 	# exists. Every incomplete record resumes into its previous save directory.

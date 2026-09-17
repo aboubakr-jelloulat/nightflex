@@ -32,9 +32,6 @@ async def get_trending(time_window: str = Query("week", regex="^(day|week)$"), p
 
 @router.get("/search")
 async def search_movies(query: str = Query(..., min_length=1, max_length=100), page: int = Query(1, ge=1, le=500)):
-    normalized_query = " ".join(query.split())
-    if not normalized_query:
-        raise HTTPException(status_code=422, detail="query must contain non-whitespace characters")
-    result = await movie_search_service.search(normalized_query, page)
+    result = await movie_search_service.search(query, page)
 
     return result

@@ -50,6 +50,11 @@ def remove_handle(job_id: str) -> None:
 		_torrent_handles.pop(job_id, None)
 
 
+def has_handle(job_id: str) -> bool:
+	with _lock:
+		return job_id in _torrent_handles
+
+
 def subscribe(job_id: str) -> Queue:
 	"""Subscribe to job snapshots without exposing the torrent payload."""
 	subscriber: Queue = Queue(maxsize=16)
