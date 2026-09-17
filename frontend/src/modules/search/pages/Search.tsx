@@ -35,7 +35,8 @@ export function Search() {
 
     setIsLoading(true);
     setError(false);
-    void searchMovies(query, page)
+    // call searchMovies 
+    void searchMovies(query, page) 
       .then((searchResult) => {
         if (!cancelled) setResult(searchResult);
       })
@@ -49,8 +50,9 @@ export function Search() {
         if (!cancelled) setIsLoading(false);
       });
     return () => { cancelled = true; };
-  }, [page, query]);
+  }, [page, query]); // [page, query] dependency array ensures that the effect runs whenever the page or query changes
 
+  
   const submitSearch = () => {
     const nextQuery = input.trim().slice(0, 100);
     if (!nextQuery) return;
@@ -61,6 +63,7 @@ export function Search() {
     setSearchParams({ query, page: String(nextPage) });
   };
 
+  // handlePlay function to find streaming movie 
   const handlePlay = async (movie: BrowseMovie) => {
     setPreparingMovieId(movie.id);
     setPlayError(null);
@@ -70,6 +73,7 @@ export function Search() {
         setPlayError('A stream is not available for this title yet. Try another result.');
         return;
       }
+      // sessionStorage is used to store the streaming movie data so that it can be accessed on the watch page to send the data to the other page
       sessionStorage.setItem(`nightflex:watch-movie:${streamingMovie.tmdbId}`, JSON.stringify(streamingMovie));
       navigate(`/watch/${encodeURIComponent(streamingMovie.tmdbId)}`, { state: { movie: streamingMovie } });
     } catch {

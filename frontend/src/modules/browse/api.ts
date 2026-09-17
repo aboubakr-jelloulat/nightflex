@@ -289,22 +289,17 @@ function hasTorrentSource(movie: BrowseMovie): boolean {
   return Boolean(movie.magnet || movie.torrentUrl);
 }
 
-/**
- * Discovery lists only contain TMDB metadata. Resolve their torrent through the
- * existing gateway search flow when the viewer explicitly chooses to watch.
- */
+// Find a streaming movie based on its TMDB ID or title.
 export async function findStreamingMovie(movie: BrowseMovie): Promise<BrowseMovie | null> {
   if (movie.tmdbId && hasTorrentSource(movie)) return movie;
 
-  const { movies: matches } = await searchMovies(movie.title);
-  const sameTmdbMovie = matches.find((candidate) => candidate.tmdbId === movie.tmdbId && hasTorrentSource(candidate));
-  if (sameTmdbMovie) return sameTmdbMovie;
+  const { movies } = await searchMovies(movie.title);
 
-  const sameTitle = matches.find(
-    (candidate) => candidate.title.trim().toLocaleLowerCase() === movie.title.trim().toLocaleLowerCase() && hasTorrentSource(candidate),
-  );
-  return sameTitle ?? null;
+  return movies.find(
+    (candidate) => candidate.tmdbId === movie.tmdbId && hasTorrentSource(candidate),
+  ) ?? null;
 }
+
 
 export async function getWatchHistory(userId: string): Promise<BrowseMovie[]> {
   const response = await apiJson<WatchHistoryResponse>(
