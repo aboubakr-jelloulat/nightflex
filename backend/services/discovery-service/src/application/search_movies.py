@@ -65,3 +65,13 @@ class SearchMoviesHandler:
             if len(candidates) == MAX_SEARCH_CANDIDATES:
                 break
         return candidates
+
+#- Added Redis caching for `search(query, page)` with a 5-minute TTL. Redis read/write failures never break search.
+# - Filtered out TMDB candidates without `poster_path` before creating torrent-search tasks.
+# - Added a final guard that excludes any torrent result without a usable `poster`, preventing frontend letter-placeholder cards.
+# - Limited searches to 8 poster-bearing candidates to avoid unnecessary provider requests.
+# - Reused one configured `httpx.AsyncClient` across all torrent requests, with connection-pool limits and 8 concurrent candidates.
+# - Added a 4-second global search deadline; unfinished provider tasks are cancelled.
+# - Updated YTS requests with `sort_by=seeds` and `order_by=desc`.
+# - Removed local YTS seed/peer sorting; it selects the first valid result from YTS’s ordered response.
+# - Verified Python syntax and diff whitespace checks.
