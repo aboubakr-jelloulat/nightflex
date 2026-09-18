@@ -14,6 +14,10 @@ env/
 # Environment Variables
 .env
 .env.local
+*.env.example
+
+# Docs
+docs/
 
 # IDE / Editor
 .vscode/
@@ -21,6 +25,12 @@ env/
 
 # Project Specific
 *.log
+
+# auth-service
+backend/services/auth-service/docs/*
+backend/services/auth-service/.env
+backend/services/auth-service/.env.example
+practice-app/
 *.pid
 *.db
 *.sqlite3
@@ -41,6 +51,7 @@ movies
 .continue
 torrent.py.backup
 .env.example
+!frontend/.env.example
 .swap
 downloads
 

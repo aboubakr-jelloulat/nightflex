@@ -1,3 +1,5 @@
+import json
+from functools import wraps
 from redis.asyncio import Redis
 from src.infrastructure.cache.conf import RedisConfig as conf
 from typing import Optional
@@ -56,3 +58,27 @@ async def delete_cache(key: str) -> int:
     if not redis:
         raise RuntimeError("Redis not initialized. Call init_redis() first.")
     return await redis.delete(key)
+
+
+def cache(ttl: int, key_prefix: str):
+    """Cache async query/page results without making Redis availability critical."""
+    def decorator(func):
+        @wraps(func)
+        async def wrapper(self, query: str, page: int = 1) -> dict:
+            key = f"{key_prefix}:{query}:{page}"
+            try:
+                cached = await redis.get(key) if redis else None
+                if cached is not None:
+                    return json.loads(cached)
+            except Exception:
+                pass
+
+            result = await func(self, query, page)
+            try:
+                if redis:
+                    await redis.set(key, json.dumps(result), ex=ttl)
+            except Exception:
+                pass
+            return result
+        return wrapper
+    return decorator

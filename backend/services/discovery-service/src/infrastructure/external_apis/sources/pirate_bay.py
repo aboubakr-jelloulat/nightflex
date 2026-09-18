@@ -98,14 +98,12 @@ class PirateBaySource:
             "year": release_date.split("-")[0] if release_date else None
         }
 
-    def _pick_best(self, results: list[dict], year: str = None) -> Optional[dict]:
-        candidates = [r for r in results if r.get("info_hash") and r["info_hash"] != _NO_RESULTS_HASH
-            and self._to_int(r.get("seeders")) > 0
-        ]
-        if not candidates:
-            return None
 
-        return max(candidates, key=lambda r: self._to_int(r.get("seeders", 0)) or 0)
+    def _pick_best(self, results: list[dict], year: str = None) -> Optional[dict]:
+        for r in results:
+            if (r.get("info_hash") and r["info_hash"] != _NO_RESULTS_HASH and self._to_int(r.get("seeders")) > 0 and self._to_int(r.get("seeders")) > 0):
+                return r
+        return None
 
     def _build_magnet(self, name: str, info_hash: str) -> str:
         trackers = "&".join(f"tr={quote(t)}" for t in _TRACKERS)

@@ -1,0 +1,16 @@
+fastapi
+uvicorn[standard]
+sqlalchemy[asyncio]
+asyncpg
+alembic
+pydantic-settings
+argon2-cffi
+pyjwt
+httpx
+email-validator
+aiosmtplib
+Pillow
+python-multipart
+pytest
+pytest-asyncio
+aiosqlite

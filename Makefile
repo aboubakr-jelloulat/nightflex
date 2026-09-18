@@ -6,8 +6,8 @@ SETUP_PATH := scripts/setup-download-path.sh
 all: setup-path
 	$(COMPOSE) up -d --build
 
-setup-path:
-	$(SETUP_PATH)
+# setup-path:
+# 	$(SETUP_PATH)
 
 discovery: setup-path
 	$(COMPOSE) --profile discovery-service up -d --build

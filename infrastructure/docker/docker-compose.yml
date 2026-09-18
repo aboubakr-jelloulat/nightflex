@@ -5,21 +5,37 @@ x-service-defaults: &service-defaults
 
 services:
 
+  frontend:
+    build:
+      context: ../../frontend
+      dockerfile: Dockerfile
+    container_name: frontend
+    ports:
+      - "3000:80"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    <<: *service-defaults
+
   traefik:
     image: traefik:v3.7
     container_name: traefik
     command:
-      - "--api.insecure=true"
       - "--providers.docker=true"
       - "--providers.docker.exposedbydefault=false"
       - "--providers.docker.network=nightflex-network"
       - "--entrypoints.web.address=:80"
     ports:
       - "8008:80"
-      - "8080:8080"
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
     <<: *service-defaults
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.middlewares.frontend-cors.headers.accesscontrolallowmethods=GET,POST,PATCH,DELETE,OPTIONS"
+      - "traefik.http.middlewares.frontend-cors.headers.accesscontrolallowheaders=Authorization,Content-Type"
+      - "traefik.http.middlewares.frontend-cors.headers.accesscontrolalloworiginlist=${FRONTEND_ORIGIN:-http://localhost:3000}"
+      - "traefik.http.middlewares.frontend-cors.headers.accesscontrolmaxage=600"
+      - "traefik.http.middlewares.frontend-cors.headers.addvaryheader=true"
 
 
 
@@ -43,8 +59,6 @@ services:
       retries: 5
     <<: *service-defaults
 
-
-
   discovery-service:
     build:
       context: ../../backend/services/discovery-service
@@ -58,8 +72,6 @@ services:
       - REDIS_DB=0
     secrets:
       - redis_password
-    ports:
-      - "8000:8000"
     volumes:
       - ../../backend/services/discovery-service:/app
     depends_on:
@@ -71,6 +83,7 @@ services:
       - "traefik.http.routers.discovery.rule=PathPrefix(`/api/v1/movies`)"
       - "traefik.http.routers.discovery.entrypoints=web"
       - "traefik.http.routers.discovery.service=discovery"
+      - "traefik.http.routers.discovery.middlewares=frontend-cors@docker"
       - "traefik.http.services.discovery.loadbalancer.server.port=8000"
 
 
@@ -107,8 +120,6 @@ services:
     environment:
       - DOWNLOAD_PATH=/app/downloads
       - POSTGRES_HOST=postgres
-    ports:
-      - "8001:8001"
     volumes:
       - ../../backend/services/torrent-service:/app
       - ./../downloads:/app/downloads
@@ -121,6 +132,7 @@ services:
       - "traefik.http.routers.torrent.rule=PathPrefix(`/api/v1/stream`)"
       - "traefik.http.routers.torrent.entrypoints=web"
       - "traefik.http.routers.torrent.service=torrent"
+      - "traefik.http.routers.torrent.middlewares=frontend-cors@docker"
       - "traefik.http.services.torrent.loadbalancer.server.port=8001"
 
   social-db:
@@ -166,8 +178,6 @@ services:
       - POSTGRES_DB=social_db
     secrets:
       - social_app_password
-    ports:
-      - "127.0.0.1:8003:8003"
     volumes:
       - ../../backend/services/social-service:/app
     depends_on:
@@ -181,6 +191,7 @@ services:
       - "traefik.http.routers.social.rule=PathPrefix(`/api/v1/comments`) || PathPrefix(`/api/v1/watch-history`)"
       - "traefik.http.routers.social.entrypoints=web"
       - "traefik.http.routers.social.service=social"
+      - "traefik.http.routers.social.middlewares=frontend-cors@docker"
       - "traefik.http.routers.social.priority=100"
 
       - "traefik.http.services.social.loadbalancer.server.port=8003"
@@ -189,76 +200,76 @@ services:
 
 
 
-  vault:
-    image: hashicorp/vault:latest
-    container_name: vault
-    cap_add:
-      - IPC_LOCK
-    ulimits:
-      memlock:
-        soft: -1
-        hard: -1
-    ports:
-      - "8200:8200"
-    volumes:
-      - ../vault/config:/vault/config
-      - ../vault/data:/vault/file
-      - ../vault/policies:/vault/policies
-      - ../vault/init:/vault/init
-    command: server -config=/vault/config/vault.hcl
-    <<: *service-defaults
+  # vault:
+  #   image: hashicorp/vault:latest
+  #   container_name: vault
+  #   cap_add:
+  #     - IPC_LOCK
+  #   ulimits:
+  #     memlock:
+  #       soft: -1
+  #       hard: -1
+  #   ports:
+  #     - "8200:8200"
+  #   volumes:
+  #     - ../vault/config:/vault/config
+  #     - ../vault/data:/vault/file
+  #     - ../vault/policies:/vault/policies
+  #     - ../vault/init:/vault/init
+  #   command: server -config=/vault/config/vault.hcl
+  #   <<: *service-defaults
 
 
-  vault-init:
-    image: hashicorp/vault:latest
-    container_name: vault-init
-    depends_on:
-      - vault
-    volumes:
-      - ../vault/init:/vault/init
-      - ../vault/policies:/vault/policies
-    environment:
-      - HOME=/tmp
-    entrypoint: >
-      /bin/sh -c "
-      apk add --no-cache jq curl >/dev/null &&
-      until curl -s http://vault:8200/v1/sys/health >/dev/null; do sleep 1; done &&
-      sh /vault/init/bootstrap.sh
-      "
-    networks:
-      - nightflex-network
-    <<: *service-defaults
+  # vault-init:
+  #   image: hashicorp/vault:latest
+  #   container_name: vault-init
+  #   depends_on:
+  #     - vault
+  #   volumes:
+  #     - ../vault/init:/vault/init
+  #     - ../vault/policies:/vault/policies
+  #   environment:
+  #     - HOME=/tmp
+  #   entrypoint: >
+  #     /bin/sh -c "
+  #     apk add --no-cache jq curl >/dev/null &&
+  #     until curl -s http://vault:8200/v1/sys/health >/dev/null; do sleep 1; done &&
+  #     sh /vault/init/bootstrap.sh
+  #     "
+  #   networks:
+  #     - nightflex-network
+  #   <<: *service-defaults
 
 
-  node-exporter:
-    image: prom/node-exporter:v1.8.1
-    container_name: nightflex-node-exporter
-    volumes:
-      - /proc:/host/proc:ro
-      - /sys:/host/sys:ro
-      - /:/rootfs:ro
-    command:
-      - '--path.procfs=/host/proc'
-      - '--path.rootfs=/rootfs'
-      - '--path.sysfs=/host/sys'
-      - '--collector.filesystem.mount-points-exclude=^/(sys|proc|dev|host|etc)($$|/)'
-    <<: *service-defaults
+  # node-exporter:
+  #   image: prom/node-exporter:v1.8.1
+  #   container_name: nightflex-node-exporter
+  #   volumes:
+  #     - /proc:/host/proc:ro
+  #     - /sys:/host/sys:ro
+  #     - /:/rootfs:ro
+  #   command:
+  #     - '--path.procfs=/host/proc'
+  #     - '--path.rootfs=/rootfs'
+  #     - '--path.sysfs=/host/sys'
+  #     - '--collector.filesystem.mount-points-exclude=^/(sys|proc|dev|host|etc)($$|/)'
+  #   <<: *service-defaults
 
 
 
-  prometheus:
-    image: prom/prometheus:v2.53.1
-    container_name: nightflex-prometheus
-    restart: unless-stopped
-    command:
-      - --config.file=/etc/prometheus/prometheus.yml
-      - --storage.tsdb.path=/prometheus
-      - --storage.tsdb.retention.time=15d
-      - --web.enable-lifecycle
-    volumes:
-      - ../monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
-      - ../monitoring/prometheus/rules:/etc/prometheus/rules:ro
-      - prometheus-data:/prometheus
+  # prometheus:
+  #   image: prom/prometheus:v2.53.1
+  #   container_name: nightflex-prometheus
+  #   restart: unless-stopped
+  #   command:
+  #     - --config.file=/etc/prometheus/prometheus.yml
+  #     - --storage.tsdb.path=/prometheus
+  #     - --storage.tsdb.retention.time=15d
+  #     - --web.enable-lifecycle
+  #   volumes:
+  #     - ../monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+  #     - ../monitoring/prometheus/rules:/etc/prometheus/rules:ro
+  #     - prometheus-data:/prometheus
 
 
 
@@ -302,4 +313,3 @@ secrets:
     file: ../secrets/redis_password.txt
   postgres_password:
     file: ../secrets/postgres_password.txt
-  
