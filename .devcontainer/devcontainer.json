@@ -1,5 +1,9 @@
 {
+<<<<<<< HEAD
+    "name": "Nightflex",
+=======
     "name": "Nightflex - Auth & Microservices",
+>>>>>>> ajelloul_front
     "image": "mcr.microsoft.com/devcontainers/python:3-3.12-bookworm",
 
     "features": {

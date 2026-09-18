@@ -6,8 +6,8 @@ SETUP_PATH := scripts/setup-download-path.sh
 all: setup-path
 	$(COMPOSE) up -d --build
 
-setup-path:
-	$(SETUP_PATH)
+# setup-path:
+# 	$(SETUP_PATH)
 
 discovery: setup-path
 	$(COMPOSE) --profile discovery-service up -d --build
@@ -26,7 +26,3 @@ restart: stop all
 re: clean all
 
 .PHONY: all setup-path discovery torrent stop clean restart re
-
-.PHONY: run
-run:
-	$(COMPOSE) up -d --build
