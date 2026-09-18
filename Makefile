@@ -1,46 +1,28 @@
-
 COMPOSE	:= docker compose -f infrastructure/docker/docker-compose.yml
-FRONTEND_COMPOSE	:= docker compose -f /workspaces/nightflex/infrastructure/docker/docker-compose.yml
+SETUP_PATH := scripts/setup-download-path.sh
 
-all:
+
+
+all: setup-path
 	$(COMPOSE) up -d --build
 
-discovery:
+# setup-path:
+# 	$(SETUP_PATH)
+
+discovery: setup-path
 	$(COMPOSE) --profile discovery-service up -d --build
 
+torrent: setup-path
+	$(COMPOSE) --profile torrent-service up -d --build
 
-frontend:
-	$(FRONTEND_COMPOSE) up -d --build frontend
+stop:
+	$(COMPOSE) down
 
-frontend-stop:
-	$(FRONTEND_COMPOSE) stop frontend
-
-
-auth:
-	$(COMPOSE) up -d --build auth-db auth-service
-	@for i in 1 2 3 4 5; do \
-		curl -sf http://localhost:8002/health && exit 0; \
-		sleep 1; \
-	done; \
-
-auth-stop:
-	$(COMPOSE) stop auth-db auth-service
-
-
-up: auth frontend
-
-stop: frontend-stop auth-stop
-
-
-auth-logs:
-	$(COMPOSE) logs -f auth-service
-
-down:
+clean:
 	$(COMPOSE) down -v
 
-clean: down
+restart: stop all
 
 re: clean all
 
-.PHONY: all discovery auth auth-logs auth-down down clean re up frontend frontend-stop auth-stop stop
-
+.PHONY: all setup-path discovery torrent stop clean restart re

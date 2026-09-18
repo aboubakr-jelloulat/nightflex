@@ -4,6 +4,61 @@ x-service-defaults: &service-defaults
     - nightflex-network
 
 services:
+
+  frontend:
+    build:
+      context: ../../frontend
+      dockerfile: Dockerfile
+    container_name: frontend
+    ports:
+      - "3000:80"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    <<: *service-defaults
+
+  traefik:
+    image: traefik:v3.7
+    container_name: traefik
+    command:
+      - "--providers.docker=true"
+      - "--providers.docker.exposedbydefault=false"
+      - "--providers.docker.network=nightflex-network"
+      - "--entrypoints.web.address=:80"
+    ports:
+      - "8008:80"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    <<: *service-defaults
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.middlewares.frontend-cors.headers.accesscontrolallowmethods=GET,POST,PATCH,DELETE,OPTIONS"
+      - "traefik.http.middlewares.frontend-cors.headers.accesscontrolallowheaders=Authorization,Content-Type"
+      - "traefik.http.middlewares.frontend-cors.headers.accesscontrolalloworiginlist=${FRONTEND_ORIGIN:-http://localhost:3000}"
+      - "traefik.http.middlewares.frontend-cors.headers.accesscontrolmaxage=600"
+      - "traefik.http.middlewares.frontend-cors.headers.addvaryheader=true"
+
+
+
+  discovery-cache:
+    image: redis:7.2-alpine
+    container_name: discovery-cache
+    command:
+      - sh
+      - -c
+      - 'redis-server --requirepass "$$(cat /run/secrets/redis_password)"'
+    ports:
+      - "6379:6379"
+    volumes:
+      - discovery-cache-data:/data
+    secrets:
+      - redis_password
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "$$(cat /run/secrets/redis_password)", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    <<: *service-defaults
+
   discovery-service:
     build:
       context: ../../backend/services/discovery-service
@@ -11,120 +66,250 @@ services:
     container_name: discovery-service
     env_file:
       - ../../backend/services/discovery-service/.env
-    ports:
-      - "8000:8000"
+    environment:
+      - REDIS_HOST=discovery-cache
+      - REDIS_PORT=6379
+      - REDIS_DB=0
+    secrets:
+      - redis_password
     volumes:
       - ../../backend/services/discovery-service:/app
     depends_on:
-      - discovery-cashe
-    <<: *service-defaults
-
-  discovery-cashe:
-    image: redis:7.2-alpine
-    container_name: discovery-cashe
-    ports:
-      - "6379:6379"
-    volumes:
-      - discovery-cashe-data:/data
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-    <<: *service-defaults
-
-  auth-service:
-    build:
-      context: ../../backend/services/auth-service
-      dockerfile: Dockerfile
-    container_name: auth-service
-    env_file:
-      - ../../backend/services/auth-service/.env
-    ports:
-      - "8002:8000"
-    depends_on:
-      auth-db:
+      discovery-cache:
         condition: service_healthy
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
-      interval: 5s
-      timeout: 5s
-      retries: 5
     <<: *service-defaults
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.discovery.rule=PathPrefix(`/api/v1/movies`)"
+      - "traefik.http.routers.discovery.entrypoints=web"
+      - "traefik.http.routers.discovery.service=discovery"
+      - "traefik.http.routers.discovery.middlewares=frontend-cors@docker"
+      - "traefik.http.services.discovery.loadbalancer.server.port=8000"
 
-  auth-db:
+
+  postgres:
     image: postgres:16-alpine
-    container_name: auth-db
+    container_name: nightflex-postgres
+    restart: unless-stopped
     environment:
-      POSTGRES_USER: user
-      POSTGRES_PASSWORD: password
-      POSTGRES_DB: auth_db
+      POSTGRES_USER: ${POSTGRES_USER:-nightflex}
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+      POSTGRES_DB: ${POSTGRES_DB:-nightflex_torrent}
     volumes:
-      - auth-db-data:/var/lib/postgresql/data
+      - pgdata:/var/lib/postgresql/data
+      - ../../backend/services/torrent-service/infrastructure/bootstrap/init.sql:/docker-entrypoint-initdb.d/00-init.sql:ro
     ports:
-      - "5433:5432"
+      - "5432:5432"
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U user -d auth_db"]
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      timeout: 5s
+      interval: 5s
+      retries: 5
+    secrets:
+      - postgres_password
+    <<: *service-defaults
+
+
+  torrent-service:
+    build:
+      context: ../../backend/services/torrent-service
+      dockerfile: Dockerfile
+    container_name: torrent-service
+    env_file:
+      - ../../backend/services/torrent-service/.env
+    environment:
+      - DOWNLOAD_PATH=/app/downloads
+      - POSTGRES_HOST=postgres
+    volumes:
+      - ../../backend/services/torrent-service:/app
+      - ./../downloads:/app/downloads
+    depends_on:
+      postgres:
+        condition: service_healthy
+    <<: *service-defaults
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.torrent.rule=PathPrefix(`/api/v1/stream`)"
+      - "traefik.http.routers.torrent.entrypoints=web"
+      - "traefik.http.routers.torrent.service=torrent"
+      - "traefik.http.routers.torrent.middlewares=frontend-cors@docker"
+      - "traefik.http.services.torrent.loadbalancer.server.port=8001"
+
+  social-db:
+    build:
+      context: .
+      dockerfile: social-db.Dockerfile
+    container_name: social-db
+    ports:
+      - "127.0.0.1:5433:5432"
+    environment:
+      POSTGRES_DB: social_db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD_FILE: /run/secrets/social_db_root_password
+    secrets:
+      - social_db_root_password
+      - social_app_password
+    volumes:
+      - social-db-data:/var/lib/postgresql/data
+      - ../../backend/services/social-service/src/infrastructure/postgres/bootstrap/init.sql.template:/docker-entrypoint-initdb.d/init.sql.template:ro
+      - ./docker-entrypoint.sh:/docker-entrypoint.sh:ro
+    entrypoint: [/docker-entrypoint.sh]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U social_app -d social_db"]
       interval: 5s
       timeout: 5s
       retries: 5
+      start_period: 10s
+
+    restart: unless-stopped
     <<: *service-defaults
 
-  cloudbeaver:
-    image: dbeaver/cloudbeaver:latest
-    container_name: cloudbeaver
-    restart: always
-    environment:
-      - CB_SERVER_NAME=DBeaver Cloud
-      - CB_SERVER_URL=http://localhost:8978
-      - CB_ADMIN_NAME=admin
-      - CB_ADMIN_PASSWORD=admin
-    ports:
-      - "127.0.0.1:8978:8978"
-    volumes:
-      - cloudbeaver-data:/opt/cloudbeaver/workspace
-      - cloudbeaver-logs:/opt/cloudbeaver/logs
-    <<: *service-defaults
-
-  vault:
-    image: hashicorp/vault:latest
-    container_name: vault
-    cap_add:
-      - IPC_LOCK
-    ulimits:
-      memlock:
-        soft: -1
-        hard: -1
-    ports:
-      - "8200:8200"
-    volumes:
-      - ../vault/config:/vault/config
-      - ../vault/data:/vault/file
-      - ../vault/policies:/vault/policies
-      - ../vault/init:/vault/init
-    command: server -config=/vault/config/vault.hcl
-    <<: *service-defaults
-
-  gateway:
+  social-service:
     build:
-      context: ../../gateway/nginx
+      context: ../../backend/services/social-service
       dockerfile: Dockerfile
-    container_name: gateway
+    container_name: social-service
+    env_file:
+      - ../../backend/services/social-service/src/.env
     environment:
-      PARANOIA: "2"
-      BLOCKING_PARANOIA: "2"
+      - POSTGRES_USER=social_app
+      - POSTGRES_HOST=social-db
+      - POSTGRES_PORT=5432
+      - POSTGRES_DB=social_db
+    secrets:
+      - social_app_password
+    volumes:
+      - ../../backend/services/social-service:/app
     depends_on:
-      - discovery-service
-    ports:
-      - "8080:8080"
+      social-db:
+        condition: service_healthy
     <<: *service-defaults
+    labels:
+      - "traefik.enable=true"
+
+      # Comments + Watch History  one router
+      - "traefik.http.routers.social.rule=PathPrefix(`/api/v1/comments`) || PathPrefix(`/api/v1/watch-history`)"
+      - "traefik.http.routers.social.entrypoints=web"
+      - "traefik.http.routers.social.service=social"
+      - "traefik.http.routers.social.middlewares=frontend-cors@docker"
+      - "traefik.http.routers.social.priority=100"
+
+      - "traefik.http.services.social.loadbalancer.server.port=8003"
+
+
+
+
+
+  # vault:
+  #   image: hashicorp/vault:latest
+  #   container_name: vault
+  #   cap_add:
+  #     - IPC_LOCK
+  #   ulimits:
+  #     memlock:
+  #       soft: -1
+  #       hard: -1
+  #   ports:
+  #     - "8200:8200"
+  #   volumes:
+  #     - ../vault/config:/vault/config
+  #     - ../vault/data:/vault/file
+  #     - ../vault/policies:/vault/policies
+  #     - ../vault/init:/vault/init
+  #   command: server -config=/vault/config/vault.hcl
+  #   <<: *service-defaults
+
+
+  # vault-init:
+  #   image: hashicorp/vault:latest
+  #   container_name: vault-init
+  #   depends_on:
+  #     - vault
+  #   volumes:
+  #     - ../vault/init:/vault/init
+  #     - ../vault/policies:/vault/policies
+  #   environment:
+  #     - HOME=/tmp
+  #   entrypoint: >
+  #     /bin/sh -c "
+  #     apk add --no-cache jq curl >/dev/null &&
+  #     until curl -s http://vault:8200/v1/sys/health >/dev/null; do sleep 1; done &&
+  #     sh /vault/init/bootstrap.sh
+  #     "
+  #   networks:
+  #     - nightflex-network
+  #   <<: *service-defaults
+
+
+  # node-exporter:
+  #   image: prom/node-exporter:v1.8.1
+  #   container_name: nightflex-node-exporter
+  #   volumes:
+  #     - /proc:/host/proc:ro
+  #     - /sys:/host/sys:ro
+  #     - /:/rootfs:ro
+  #   command:
+  #     - '--path.procfs=/host/proc'
+  #     - '--path.rootfs=/rootfs'
+  #     - '--path.sysfs=/host/sys'
+  #     - '--collector.filesystem.mount-points-exclude=^/(sys|proc|dev|host|etc)($$|/)'
+  #   <<: *service-defaults
+
+
+
+  # prometheus:
+  #   image: prom/prometheus:v2.53.1
+  #   container_name: nightflex-prometheus
+  #   restart: unless-stopped
+  #   command:
+  #     - --config.file=/etc/prometheus/prometheus.yml
+  #     - --storage.tsdb.path=/prometheus
+  #     - --storage.tsdb.retention.time=15d
+  #     - --web.enable-lifecycle
+  #   volumes:
+  #     - ../monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+  #     - ../monitoring/prometheus/rules:/etc/prometheus/rules:ro
+  #     - prometheus-data:/prometheus
+
+
+
+  # cadvisor:
+  #   image: gcr.io/cadvisor/cadvisor:v0.49.1
+  #   container_name: nightflex-cadvisor
+  #   volumes:
+  #     - /:/rootfs:ro
+  #     - /var/run:/var/run:ro
+  #     - /sys:/sys:ro
+  #     - /var/lib/docker/:/var/lib/docker:ro
+  #     - /dev/disk/:/dev/disk:ro
+  #   devices:
+  #     - /dev/kmsg:/dev/kmsg
+  #     - /Users/ajelloul/Desktop/nightflex/movies:/Users/ajelloul/Desktop/nightflex/movies
+
+  #   <<: *service-defaults
+
 
 networks:
   nightflex-network:
     driver: bridge
+    # internal: true
 
 volumes:
-  auth-db-data:
-  discovery-cashe-data:
   cloudbeaver-data:
   cloudbeaver-logs:
+  discovery-cache-data:
+  pgdata:
+  prometheus-data:
+  torrent-downloads:
+  social-db-data:
+
+
+secrets:
+  social_db_root_password:
+    file: ../secrets/social_db_root_password.txt
+  social_app_password:
+    file: ../secrets/social_app_password.txt
+  redis_password:
+    file: ../secrets/redis_password.txt
+  postgres_password:
+    file: ../secrets/postgres_password.txt∑

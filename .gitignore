@@ -37,3 +37,6 @@ practice-app/
 
 # Docker
 docker-compose.override.yml
+
+secrets
+
