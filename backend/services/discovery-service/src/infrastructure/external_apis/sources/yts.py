@@ -1,33 +1,30 @@
 import httpx
+from typing import Optional
 from src.core.entities.torrent import Torrent
 
 
 class YTSSource:
     name = "YTS"
-
-    DOMAINS = ["yts.lt", "yts.ag"]
+    DOMAIN = "yts.gg"
     QUALITY_PRIORITY = ["1080p", "720p", "480p"]
+    MIN_SEEDS = 1
 
-    async def search(self, client: httpx.AsyncClient, title: str, year: str = None) -> Torrent | None:
-        """Search YTS across mirror domains, return the best matching Torrent."""
-        for domain in self.DOMAINS:
-            movie = await self._search_domain(client, domain, title, year)
-            if movie:
-                torrent = self._pick_best_torrent(movie)
-                if torrent:
-                    return torrent
-        return None
+    async def search(self, client: httpx.AsyncClient, title: str, year: str = None, tmdb_id: str = None) -> Optional[Torrent]:
+        movie = await self._search_domain(client, title, year, tmdb_id)
+        if not movie:
+            return None
+        return self._pick_best_torrent(movie, tmdb_id)
 
-    async def _search_domain(self, client: httpx.AsyncClient, domain: str, title: str, year: str = None) -> dict | None:
-        params = {"query_term": title}
+    async def _search_domain(self, client: httpx.AsyncClient, title: str, year: str = None, tmdb_id: str = None) -> Optional[dict]:
+        params = {"query_term": title, "sort_by": "seeds", "order_by": "desc"}
         if year:
             params["year"] = year
 
         try:
-            response = await client.get(f"https://{domain}/api/v2/list_movies.json", params=params)
+            response = await client.get(f"https://{self.DOMAIN}/api/v2/list_movies.json", params=params, timeout=10.0)
             if response.status_code != 200:
                 return None
-            data = response.json()  # Parse JSON response into dictionary
+            data = response.json()
         except (httpx.HTTPError, ValueError):
             return None
 
@@ -35,27 +32,26 @@ class YTSSource:
             return None
 
         movies = data.get("data", {}).get("movies") or []
-        return self._match_year(movies, year)
+        return movies[0] if movies else None
 
-    @staticmethod
-    def _match_year(movies: list[dict], year: str = None) -> dict | None:
-        if not movies:
-            return None
-        if not year:
-            return movies[0]
-        for movie in movies:
-            if str(movie.get("year")) == str(year):
-                return movie
-        return None
+    def _is_valid_torrent(self, torrent: dict) -> bool:
+        seeds = torrent.get("seeds", 0) or 0
+        peers = torrent.get("peers", 0) or 0
+        if seeds < self.MIN_SEEDS and peers < self.MIN_SEEDS:
+            return False
 
-    def _pick_best_torrent(self, movie: dict) -> Torrent | None:
-        """Picks the highest priority available quality."""
+        quality = torrent.get("quality", "")
+        if quality not in self.QUALITY_PRIORITY:
+            return False
+
+        return True
+
+    def _pick_best_torrent(self, movie: dict, tmdb_id: str = None) -> Optional[Torrent]:
         torrents = movie.get("torrents") or []
-        if not torrents:
-            return None
 
-        by_quality = {t.get("quality"): t for t in torrents}
-        chosen = next((by_quality[q] for q in self.QUALITY_PRIORITY if q in by_quality), torrents[0],)
+        chosen = next((torrent for torrent in torrents if self._is_valid_torrent(torrent)), None)
+        if not chosen:
+            return None
 
         return Torrent(
             title=movie["title"],
@@ -69,4 +65,5 @@ class YTSSource:
             rating=movie.get("rating"),
             year=movie.get("year"),
             summary=movie.get("summary"),
+            tmdb_id=tmdb_id
         )
