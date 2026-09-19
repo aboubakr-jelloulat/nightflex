@@ -8,7 +8,7 @@ class TorrentPayload(BaseModel):
 	magnet: Optional[str] = None
 	torrent_url: Optional[str] = None
 	size: Optional[str] = None
-	poster: str
+	poster: Optional[str] = None
 	tmdb_id: Optional[str] = None
 	year: Optional[int] = None
 

@@ -16,9 +16,10 @@ class WatchHistoryBase(BaseModel):
         description="User ID from Auth Service"
     )
 
-    movie_id: UUID = Field(
+    tmdb_id: int = Field(
         ..., 
-        description="Movie ID from Torrent Service"
+        gt=0,
+        description="TMDB Movie ID from Torrent Service"
     )
 
     movie_title: Optional[str] = Field(
@@ -29,6 +30,16 @@ class WatchHistoryBase(BaseModel):
     movie_poster_path: Optional[str] = Field (
         None,
         max_length=4096
+    )
+
+    magnet_uri: Optional[str] = Field(
+        None,
+        description="Magnet URI for streaming"
+    )
+
+    torrent_url: Optional[str] = Field(
+        None,
+        description="Torrent file URL"
     )
 
     progress_seconds: int = Field(
@@ -70,6 +81,16 @@ class WatchHistoryUpdate(BaseModel):
     )
     
     completed: Optional[bool] = Field(None)
+
+    magnet_uri: Optional[str] = Field(
+        None,
+        description="Update magnet URI"
+    )
+
+    torrent_url: Optional[str] = Field(
+        None,
+        description="Update torrent URL"
+    )
     
     @field_validator('progress_seconds')
     @classmethod
@@ -100,5 +121,3 @@ class WatchHistoryListResponse(BaseModel):
     skip: int = Field(..., description="Number of items skipped", ge=0)
     limit: int = Field(..., description="Items per page", ge=1, le=100)
     has_more: bool = Field(..., description="Whether there are more items")
-    
-

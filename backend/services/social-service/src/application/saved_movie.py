@@ -1,0 +1,50 @@
+from uuid import UUID
+from fastapi import HTTPException, status
+from src.infrastructure.repositories.saved_movie_repository import SavedMovieRepository
+from src.core.Schemas.saved_movie import (
+    SavedMovieCreate,
+    SavedMovieResponse,
+    SavedMovieListResponse
+)
+
+
+class SavedMovieService:
+    """SavedMovie Business logic """
+    def __init__(self, repository: SavedMovieRepository):
+        self.repository = repository
+
+
+    async def create_saved_movie(self, data: SavedMovieCreate) -> SavedMovieResponse:
+        """Create a new saved movie"""
+        existing = await self.repository.get_saved_movie_by_user_and_tmdb(data.user_id, data.tmdb_id)
+        if existing:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Movie already saved by this user"
+            )
+        db_saved_movie = await self.repository.create(data)
+        return SavedMovieResponse.model_validate(db_saved_movie)
+
+
+    async def get_user_saved_movies(self, user_id: UUID,
+            offset: int = 0, limit: int = 10) -> SavedMovieListResponse:
+        """Get saved movies for a user"""
+        saved_movies, total = await self.repository.get_saved_movies_by_user(user_id, offset, limit)
+        return SavedMovieListResponse(
+            items=[SavedMovieResponse.model_validate(s) for s in saved_movies],
+            total=total,
+            skip=offset,
+            limit=limit,
+            has_more=(offset + len(saved_movies)) < total
+        )
+
+
+    async def delete_saved_movie(self, saved_movie_id: UUID) -> str:
+        """Delete a saved movie"""
+        deleted = await self.repository.delete(saved_movie_id)
+        if not deleted:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Saved movie not found"
+            )
+        return f"Saved movie with ID {saved_movie_id} deleted successfully"

@@ -42,21 +42,10 @@ class WatchHistoryService:
         )
     
 
-    async def get_watch_history_by_id(self, watch_history_id: UUID) -> WatchHistoryResponse:
-        """Get a watch history entry by ID"""
-        db_watch_history = await self.repository.get_by_id(watch_history_id)
-        if not db_watch_history:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="Watch history not found",
-            )
-        
-        return WatchHistoryResponse.model_validate(db_watch_history)
 
-
-    async def get_user_movie_progress(self, user_id: UUID, movie_id: UUID) -> WatchHistoryResponse:
+    async def get_user_movie_progress(self, user_id: UUID, tmdb_id: int) -> WatchHistoryResponse:
         """Get progress for a specific user/movie pair"""
-        db_watch_history = await self.repository.get_by_user_and_movie(user_id, movie_id)
+        db_watch_history = await self.repository.get_by_user_and_movie(user_id, tmdb_id)
         if not db_watch_history:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
@@ -89,4 +78,3 @@ class WatchHistoryService:
             )
         
         return f"Watch history with ID {watch_history_id} deleted successfully"
-    

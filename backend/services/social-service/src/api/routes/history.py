@@ -33,19 +33,11 @@ async def get_user_watch_history(user_id: UUID, offset: int = Query(0, ge=0),lim
     return await service.get_user_watch_history(user_id, offset, limit)
 
 
-@router.get("/user/{user_id}/movie/{movie_id}", response_model=WatchHistoryResponse)
-async def get_user_movie_progress(user_id: UUID, movie_id: UUID, service: WatchHistoryService = Depends(get_watch_history_service)):
+@router.get("/user/{user_id}/movie/{tmdb_id}", response_model=WatchHistoryResponse)
+async def get_user_movie_progress(user_id: UUID, tmdb_id: int, service: WatchHistoryService = Depends(get_watch_history_service)):
     """Get a user progress for a specific movie"""
 
-    return await service.get_user_movie_progress(user_id, movie_id)
-
-
-@router.get("/{watch_history_id}", response_model=WatchHistoryResponse)
-async def get_watch_history(watch_history_id: UUID, service: WatchHistoryService = Depends(get_watch_history_service)):
-    """Get a watch history entry by ID"""
-
-    return await service.get_watch_history_by_id(watch_history_id)
-
+    return await service.get_user_movie_progress(user_id, tmdb_id)
 
 @router.patch("/{watch_history_id}", response_model=WatchHistoryResponse)
 async def update_watch_history(watch_history_id: UUID, data: WatchHistoryUpdate, service: WatchHistoryService = Depends(get_watch_history_service)):

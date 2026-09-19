@@ -26,7 +26,7 @@ async def get_latest_movie():
 
 
 @router.get("/trending")
-async def get_trending(time_window: str = Query("week", regex="^(day|week)$"), page: int = Query(1, ge=1)):
+async def get_trending(time_window: str = Query("week", pattern="^(day|week)$"), page: int = Query(1, ge=1)):
     return await movie_service.trending(time_window, page)
 
 

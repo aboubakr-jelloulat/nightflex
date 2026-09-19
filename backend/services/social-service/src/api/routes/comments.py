@@ -33,19 +33,6 @@ async def get_movie_comments(movie_id: UUID, offset: int = Query(0, ge=0), limit
     return await service.get_movie_comments(movie_id, offset, limit)
 
 
-@router.get("/{comment_id}", response_model=CommentResponse)
-async def get_comment(comment_id: UUID, service: CommentService = Depends(get_comment_service)):
-    """Get a comment by ID"""
-
-    return await service.get_comment(comment_id)
-
-@router.get("/user/{user_id}", response_model=CommentListResponse)
-async def get_user_comments(user_id: UUID, offset: int = Query(0, ge=0), limit: int = Query(20, ge=1, le=100), service: CommentService = Depends(get_comment_service)):
-    """Get all comments for a user"""
-
-    return await service.get_user_comments(user_id, offset, limit)
-
-
 @router.patch("/{comment_id}", response_model=CommentResponse)
 async def update_comment(comment_id: UUID, data: CommentUpdate, service: CommentService = Depends(get_comment_service)):
     """Update a comment"""
