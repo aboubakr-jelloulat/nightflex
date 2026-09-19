@@ -4,17 +4,20 @@ CREATE EXTENSION IF NOT EXISTS pgcrypto;
 CREATE SCHEMA IF NOT EXISTS social;
 
 CREATE TABLE social.watch_history (
-    id                 UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    user_id            UUID NOT NULL,
-    movie_id           UUID NOT NULL,
-    movie_title        VARCHAR,
-    movie_poster_path  VARCHAR,
-    progress_seconds   INTEGER NOT NULL DEFAULT 0,
+    id                      UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id                 UUID NOT NULL,
+    tmdb_id                 INTEGER NOT NULL,
+    movie_title             VARCHAR,
+    movie_poster_path       VARCHAR,
+    magnet_uri              TEXT,
+    torrent_url             TEXT,
+    progress_seconds        INTEGER NOT NULL DEFAULT 0,
     movie_duration_seconds  INTEGER NOT NULL,
-    completed          BOOLEAN NOT NULL DEFAULT false,
-    last_watched_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
-    CONSTRAINT uq_watch_history_user_movie UNIQUE (user_id, movie_id)
+    completed               BOOLEAN NOT NULL DEFAULT false,
+    last_watched_at         TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT uq_watch_history_user_movie UNIQUE (user_id, tmdb_id)
 );
+
 
 -- CONSTRAINT : Prevents duplicate combinations of user_id and movie_id
 -- So User can only have ONE record per movie
@@ -34,6 +37,24 @@ CREATE TABLE social.comments (
 
 CREATE INDEX idx_comments_movie_id ON social.comments (movie_id);
 CREATE INDEX idx_comments_user_id ON social.comments (user_id);
+
+ 
+
+CREATE TABLE social.saved_movies (
+    id                  UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id             UUID NOT NULL,
+    tmdb_id             INTEGER NOT NULL,
+    movie_title         VARCHAR,
+    movie_poster_path   VARCHAR,
+    magnet_uri          TEXT,
+    torrent_url         TEXT,
+    CONSTRAINT uq_saved_movies_user_tmdb UNIQUE (user_id, tmdb_id)
+);
+
+CREATE INDEX idx_saved_movies_user_id ON social.saved_movies (user_id);
+
+
+
 
 ------- Auto-update updated_at on comments 
 CREATE OR REPLACE FUNCTION social.set_updated_at()

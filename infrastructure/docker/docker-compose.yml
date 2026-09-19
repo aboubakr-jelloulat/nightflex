@@ -219,8 +219,7 @@ services:
     labels:
       - "traefik.enable=true"
 
-      # Comments + Watch History  one router
-      - "traefik.http.routers.social.rule=PathPrefix(`/api/v1/comments`) || PathPrefix(`/api/v1/watch-history`)"
+      - "traefik.http.routers.social.rule=PathPrefix(`/api/v1/comments`) || PathPrefix(`/api/v1/watch-history`) || PathPrefix(`/api/v1/saved-movies`)"
       - "traefik.http.routers.social.entrypoints=web"
       - "traefik.http.routers.social.service=social"
       - "traefik.http.routers.social.middlewares=frontend-cors@docker"

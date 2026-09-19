@@ -31,10 +31,10 @@ class WatchHistoryRepository:
         
         return result.scalar_one_or_none()
 
-    async def get_by_user_and_movie(self, user_id: UUID, movie_id: UUID) -> Optional[WatchHistory]:
+    async def get_by_user_and_movie(self, user_id: UUID, tmdb_id: int) -> Optional[WatchHistory]:
         """Get a single watch history entry for a user/movie pair"""
         result = await self.session.execute(select(WatchHistory)
-                .where(WatchHistory.user_id == user_id, WatchHistory.movie_id == movie_id))
+                .where(WatchHistory.user_id == user_id, WatchHistory.tmdb_id == tmdb_id))
         
         return result.scalar_one_or_none()
 
@@ -65,6 +65,10 @@ class WatchHistoryRepository:
             watch_history.progress_seconds = request.progress_seconds
         if request.completed is not None:
             watch_history.completed = request.completed
+        if request.magnet_uri is not None:
+            watch_history.magnet_uri = request.magnet_uri
+        if request.torrent_url is not None:
+            watch_history.torrent_url = request.torrent_url
 
         watch_history.last_watched_at = func.now()
 

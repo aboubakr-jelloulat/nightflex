@@ -49,17 +49,7 @@ class CommentRepository:
         
         return result.scalar_one_or_none()
     
-    async def get_comments_by_user(self, user_id: UUID, offset: int = 0, limit: int = 50) -> Tuple[List[Comment], int]:
-        """Get comments by User"""
-        count_result = await self.session.execute(select(func.count()).where(Comment.user_id == user_id))
-        total = count_result.scalar()
-        result = await self.session.execute(select(Comment).where(Comment.user_id == user_id)
-                .order_by(Comment.created_at.desc())
-                .offset(offset)
-                .limit(limit))
-        
-        return result.scalars().all(), total
-    
+
     async def update(self, comment_id: UUID, request: CommentUpdate) -> Optional[Comment]:
         """Update a comment"""
         comment_from_db = await self.get_comment_by_id(comment_id)

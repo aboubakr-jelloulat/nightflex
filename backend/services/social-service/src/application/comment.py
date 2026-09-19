@@ -34,30 +34,6 @@ class CommentService:
             has_more=(offset + len(comments)) < total
         )
     
-    async def get_comment(self, comment_id: UUID) -> CommentResponse:
-        """Get a comment by ID"""
-        db_comment = await self.repository.get_comment_by_id(comment_id)
-        if not db_comment:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="Comment not found"
-            )
-        
-        return CommentResponse.model_validate(db_comment)
-    
-    
-    
-    async def get_user_comments(self, user_id: UUID, offset: int = 0, limit: int = 50) -> CommentListResponse:
-        """Get user comments"""
-        comments, total = await self.repository.get_comments_by_user(user_id, offset, limit)
-
-        return CommentListResponse(
-            items=[CommentResponse.model_validate(c) for c in comments],
-            total=total,
-            skip=offset,
-            limit=limit,
-            has_more=(offset + len(comments)) < total
-        )
 
 
     async def update_comment(self, comment_id: UUID, data: CommentUpdate) -> CommentResponse:
