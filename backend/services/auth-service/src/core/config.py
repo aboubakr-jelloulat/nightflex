@@ -1,12 +1,28 @@
-from pydantic_settings import BaseSettings, SettingsConfigDict # a base class defining typed env var config. SettingsConfigDict used to configure how that class loads its values
+from pydantic_settings import BaseSettings, SettingsConfigDict
 
-class Settings(BaseSettings): # automatically gets the behavior of reading and validating its fields from environment variables
-    model_config = SettingsConfigDict(env_file=".env") # configue this class to load values from .env file in addition to actual environment variables
+
+def read_secret_file(path: str) -> str | None:
+    try:
+        with open(path, "r") as f:
+            return f.read().strip()
+    except FileNotFoundError:
+        return None
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env")
 
     ENVIRONMENT: str = "development"
-    DATABASE_URL: str
 
-    JWT_SECRET_KEY: str = "dev-secret-change-me"
+    postgres_user: str = "user"
+    postgres_host: str = "auth-db"
+    postgres_port: int = 5432
+    postgres_db: str = "auth_db"
+    postgres_password_local_env: str = ""
+
+    jwt_secret_key_local_env: str = ""
+    smtp_password_local_env: str = ""
+
     JWT_ALGORITHM: str = "HS256"
     JWT_ISSUER: str = "auth-service"
     JWT_AUDIENCE: str = "nightflex"
@@ -24,7 +40,6 @@ class Settings(BaseSettings): # automatically gets the behavior of reading and v
     SMTP_HOST: str = ""
     SMTP_PORT: int = 587
     SMTP_USERNAME: str = ""
-    SMTP_PASSWORD: str = ""
     SMTP_FROM: str = ""
     SMTP_USE_TLS: bool = True
 
@@ -41,5 +56,38 @@ class Settings(BaseSettings): # automatically gets the behavior of reading and v
     INTRA42_CLIENT_ID: str = ""
     INTRA42_CLIENT_SECRET: str = ""
     INTRA42_REDIRECT_URI: str = ""
+
+    @property
+    def postgres_password(self) -> str:
+        secret = read_secret_file("/run/secrets/auth_db_password")
+        if secret:
+            return secret
+        if self.postgres_password_local_env:
+            return self.postgres_password_local_env
+        raise ValueError("No DB password (secret or POSTGRES_PASSWORD_LOCAL_ENV)")
+
+    @property
+    def DATABASE_URL(self) -> str:
+        return (
+            f"postgresql+asyncpg://{self.postgres_user}:{self.postgres_password}"
+            f"@{self.postgres_host}:{self.postgres_port}/{self.postgres_db}"
+        )
+
+    @property
+    def JWT_SECRET_KEY(self) -> str:
+        secret = read_secret_file("/run/secrets/auth_jwt_secret")
+        if secret:
+            return secret
+        if self.jwt_secret_key_local_env:
+            return self.jwt_secret_key_local_env
+        raise ValueError("No JWT secret (secret or JWT_SECRET_KEY_LOCAL_ENV)")
+
+    @property
+    def SMTP_PASSWORD(self) -> str:
+        secret = read_secret_file("/run/secrets/auth_smtp_password")
+        if secret:
+            return secret
+        return self.smtp_password_local_env
+
 
 settings = Settings()

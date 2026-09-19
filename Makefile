@@ -15,6 +15,9 @@ discovery: setup-path
 torrent: setup-path
 	$(COMPOSE) --profile torrent-service up -d --build
 
+auth:
+	$(COMPOSE) up -d --build traefik auth-db auth-service frontend
+
 stop:
 	$(COMPOSE) down
 
@@ -25,4 +28,4 @@ restart: stop all
 
 re: clean all
 
-.PHONY: all setup-path discovery torrent stop clean restart re
+.PHONY: all setup-path discovery torrent auth stop clean restart re

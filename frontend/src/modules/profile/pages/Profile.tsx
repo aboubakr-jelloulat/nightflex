@@ -4,6 +4,7 @@ import { Input } from '../../../components/auth/Input';
 import { Alert } from '../../../components/auth/Alert';
 import { Avatar } from '../../../components/auth/Avatar';
 import { validateUsername } from '../../../lib/validation';
+import { apiUrl } from '../../../lib/client';
 
 function FieldRow({ label, value }: { label: string; value: string | null }) {
   return (
@@ -50,7 +51,7 @@ export function Profile() {
         setLastName(data.last_name);
         setBio(data.bio ?? '');
         setEmail(data.email);
-        setAvatarUrl(data.avatar_url);
+        setAvatarUrl(data.avatar_url ? apiUrl(data.avatar_url) : null);
         setHasAvatar(data.has_avatar);
       } catch (err) {
         if (!cancelled) {
@@ -146,7 +147,7 @@ export function Profile() {
     try {
       const updated = await api.uploadAvatar(file);
       setProfile(updated);
-      setAvatarUrl(updated.avatar_url);
+      setAvatarUrl(updated.avatar_url ? apiUrl(updated.avatar_url) : null);
       setHasAvatar(updated.has_avatar);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to upload avatar');
