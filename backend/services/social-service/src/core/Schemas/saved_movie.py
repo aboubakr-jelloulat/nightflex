@@ -4,7 +4,6 @@ from typing import Optional
 
 
 class SavedMovieCreate(BaseModel):
-    user_id: UUID = Field(..., description="User ID from Auth Service")
     tmdb_id: int = Field(..., gt=0, description="TMDB Movie ID")
     movie_title: Optional[str] = Field(None, max_length=255)
     movie_poster_path: Optional[str] = Field(None, max_length=255)
