@@ -1,6 +1,8 @@
 from fastapi import APIRouter, Query
+from fastapi.params import Depends
 from src.application.movie_service import MovieHandler
 from src.application.search_movies import SearchMoviesHandler
+from src.core.auth import get_current_user, CurrentUser
 
 
 movie_service = MovieHandler()
@@ -31,7 +33,7 @@ async def get_trending(time_window: str = Query("week", pattern="^(day|week)$"),
 
 
 @router.get("/search")
-async def search_movies(query: str = Query(..., min_length=1, max_length=100), page: int = Query(1, ge=1)):
+async def search_movies(query: str = Query(..., min_length=1, max_length=100), page: int = Query(1, ge=1), user: CurrentUser = Depends(get_current_user)):
     result = await movie_search_service.search(query.strip(), page)
 
     return result
