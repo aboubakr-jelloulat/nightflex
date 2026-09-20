@@ -12,10 +12,10 @@ class SavedMovieRepository:
         self.session = session
 
 
-    async def create(self, request: SavedMovieCreate) -> SavedMovie:
+    async def create(self, request: SavedMovieCreate, user_id: UUID) -> SavedMovie:
         """Create a new SavedMovie"""
         saved_movie = SavedMovie(
-            user_id=request.user_id,
+            user_id=user_id,
             tmdb_id=request.tmdb_id,
             movie_title=request.movie_title,
             movie_poster_path=request.movie_poster_path,
