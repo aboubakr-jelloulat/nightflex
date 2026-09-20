@@ -82,7 +82,7 @@ services:
       - "traefik.http.middlewares.frontend-cors.headers.accesscontrolexposeheaders=X-User-Id,X-Username"
 
       # ForwardAuth middleware
-      - "traefik.http.middlewares.auth-forward.forwardauth.address=http://auth-service:8000/api/v1/auth/validate"
+      - "traefik.http.middlewares.auth-forward.forwardauth.address=http://auth-service:8000/internal/validate"
       - "traefik.http.middlewares.auth-forward.forwardauth.authResponseHeaders=X-User-Id,X-Username"
 
 
