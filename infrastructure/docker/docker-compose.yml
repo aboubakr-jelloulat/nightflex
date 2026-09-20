@@ -63,11 +63,9 @@ services:
     <<: *service-defaults
     labels:
       - "traefik.enable=true"
-      - "traefik.http.middlewares.frontend-cors.headers.accesscontrolallowmethods=GET,POST,PATCH,DELETE,OPTIONS"
+      - "traefik.http.middlewares.frontend-cors.headers.accesscontrolallowmethods=GET,POST,PATCH,DELETE, OPTIONS"
       - "traefik.http.middlewares.frontend-cors.headers.accesscontrolallowheaders=Authorization,Content-Type"
       - "traefik.http.middlewares.frontend-cors.headers.accesscontrolalloworiginlist=${FRONTEND_ORIGIN:-http://localhost:3000}"
-      - "traefik.http.middlewares.frontend-cors.headers.accesscontrolmaxage=600"
-      - "traefik.http.middlewares.frontend-cors.headers.addvaryheader=true"
 
 
 
@@ -223,8 +221,6 @@ services:
       - "traefik.http.routers.social.entrypoints=web"
       - "traefik.http.routers.social.service=social"
       - "traefik.http.routers.social.middlewares=frontend-cors@docker"
-      - "traefik.http.routers.social.priority=100"
-
       - "traefik.http.services.social.loadbalancer.server.port=8003"
 
 
