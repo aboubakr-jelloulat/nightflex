@@ -165,7 +165,7 @@ async def reset_password_endpoint(
     return MessageResponse(detail="Password updated. Please sign in.")
 
 
-@router.post(
+@router.get(
     "/validate",
     responses={
         401: {
