@@ -101,6 +101,7 @@ class PublicProfileResponse(BaseModel):
     last_name: str
     bio: str | None
     has_avatar: bool
+    avatar_url: str | None = None
 
 
 class ErrorResponse(BaseModel):

@@ -25,8 +25,22 @@ export interface ProfileUpdateRequest {
   password?: string;
 }
 
+export interface PublicProfile {
+  id: string;
+  username: string;
+  first_name: string;
+  last_name: string;
+  bio: string | null;
+  has_avatar: boolean;
+  avatar_url: string | null;
+}
+
 export function getProfile(): Promise<Profile> {
   return apiJson<Profile>(API_BASE, { method: 'GET' });
+}
+
+export function getPublicProfile(username: string): Promise<PublicProfile> {
+  return apiJson<PublicProfile>(`/api/v1/users/${username}`, { method: 'GET' });
 }
 
 export function updateProfile(data: ProfileUpdateRequest): Promise<Profile> {
