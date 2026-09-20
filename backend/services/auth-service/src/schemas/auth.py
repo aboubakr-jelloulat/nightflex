@@ -103,11 +103,5 @@ class PublicProfileResponse(BaseModel):
     has_avatar: bool
 
 
-class ValidateTokenResponse(BaseModel):
-    user_id: UUID
-    username: str
-    is_verified: bool
-
-
 class ErrorResponse(BaseModel):
     detail: str

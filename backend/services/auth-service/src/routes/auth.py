@@ -1,7 +1,7 @@
 from uuid import UUID
 
 import jwt
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Response, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -27,7 +27,6 @@ from src.schemas.auth import (
     RegisterRequest,
     ResetPasswordRequest,
     TokenResponse,
-    ValidateTokenResponse,
 )
 
 router = APIRouter(prefix="/api/v1/auth", tags=["auth"])
@@ -168,7 +167,6 @@ async def reset_password_endpoint(
 
 @router.post(
     "/validate",
-    response_model=ValidateTokenResponse,
     responses={
         401: {
             "model": ErrorResponse,
@@ -183,7 +181,7 @@ async def reset_password_endpoint(
 async def validate_token_endpoint(
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
     session: AsyncSession = Depends(get_db),
-) -> ValidateTokenResponse:
+) -> Response:
     if credentials is None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -210,8 +208,11 @@ async def validate_token_endpoint(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="user not found",
         )
-    return ValidateTokenResponse(
-        user_id=user.id,
-        username=user.username,
-        is_verified=user.is_verified,
+    return Response(
+        status_code=status.HTTP_200_OK,
+        headers={
+            "X-User-Id": str(user.id),
+            "X-Username": user.username,
+            "X-Is-Verified": str(user.is_verified).lower(),
+        },
     )
