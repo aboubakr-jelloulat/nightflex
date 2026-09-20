@@ -27,8 +27,8 @@ services:
       - auth_db_password
       - auth_jwt_secret
       - auth_smtp_password
-    ports:
-      - "8002:8000"
+    # ports:
+    #   - "8002:8000"
     depends_on:
       auth-db:
         condition: service_healthy
@@ -79,6 +79,11 @@ services:
       - "traefik.http.middlewares.frontend-cors.headers.accesscontrolallowmethods=GET,POST,PATCH,DELETE, OPTIONS"
       - "traefik.http.middlewares.frontend-cors.headers.accesscontrolallowheaders=Authorization,Content-Type"
       - "traefik.http.middlewares.frontend-cors.headers.accesscontrolalloworiginlist=${FRONTEND_ORIGIN:-http://localhost:3000}"
+      - "traefik.http.middlewares.frontend-cors.headers.accesscontrolexposeheaders=X-User-Id,X-Username"
+
+      # ForwardAuth middleware
+      - "traefik.http.middlewares.auth-forward.forwardauth.address=http://auth-service:8000/internal/validate"
+      - "traefik.http.middlewares.auth-forward.forwardauth.authResponseHeaders=X-User-Id,X-Username"
 
 
 
@@ -123,10 +128,18 @@ services:
     <<: *service-defaults
     labels:
       - "traefik.enable=true"
+
       - "traefik.http.routers.discovery.rule=PathPrefix(`/api/v1/movies`)"
       - "traefik.http.routers.discovery.entrypoints=web"
       - "traefik.http.routers.discovery.service=discovery"
       - "traefik.http.routers.discovery.middlewares=frontend-cors@docker"
+
+      - "traefik.http.routers.discovery-search.rule=PathPrefix(`/api/v1/movies/search`)"
+      - "traefik.http.routers.discovery-search.entrypoints=web"
+      - "traefik.http.routers.discovery-search.service=discovery"
+      - "traefik.http.routers.discovery-search.priority=100"
+      - "traefik.http.routers.discovery-search.middlewares=frontend-cors@docker,auth-forward@docker"
+
       - "traefik.http.services.discovery.loadbalancer.server.port=8000"
 
 
@@ -175,7 +188,7 @@ services:
       - "traefik.http.routers.torrent.rule=PathPrefix(`/api/v1/stream`)"
       - "traefik.http.routers.torrent.entrypoints=web"
       - "traefik.http.routers.torrent.service=torrent"
-      - "traefik.http.routers.torrent.middlewares=frontend-cors@docker"
+      - "traefik.http.routers.torrent.middlewares=frontend-cors@docker,auth-forward@docker"
       - "traefik.http.services.torrent.loadbalancer.server.port=8001"
 
   social-db:
@@ -233,7 +246,7 @@ services:
       - "traefik.http.routers.social.rule=PathPrefix(`/api/v1/comments`) || PathPrefix(`/api/v1/watch-history`) || PathPrefix(`/api/v1/saved-movies`)"
       - "traefik.http.routers.social.entrypoints=web"
       - "traefik.http.routers.social.service=social"
-      - "traefik.http.routers.social.middlewares=frontend-cors@docker"
+      - "traefik.http.routers.social.middlewares=frontend-cors@docker,auth-forward@docker"
       - "traefik.http.services.social.loadbalancer.server.port=8003"
 
 
