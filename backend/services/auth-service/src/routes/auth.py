@@ -213,6 +213,5 @@ async def validate_token_endpoint(
         headers={
             "X-User-Id": str(user.id),
             "X-Username": user.username,
-            "X-Is-Verified": str(user.is_verified).lower(),
         },
     )
