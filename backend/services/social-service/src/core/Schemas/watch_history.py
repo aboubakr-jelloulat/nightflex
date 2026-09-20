@@ -11,48 +11,21 @@ from typing import Optional
     This field does not have a default value, and the user must provide it.
 """
 class WatchHistoryBase(BaseModel):
-    user_id: UUID = Field(
-        ..., 
-        description="User ID from Auth Service"
-    )
+    tmdb_id: int = Field(..., gt=0, description="TMDB Movie ID from Torrent Service")
 
-    tmdb_id: int = Field(
-        ..., 
-        gt=0,
-        description="TMDB Movie ID from Torrent Service"
-    )
+    movie_title: Optional[str] = Field(None, max_length=255)
 
-    movie_title: Optional[str] = Field(
-        None,
-        max_length=255
-    )
+    movie_poster_path: Optional[str] = Field (None, max_length=4096)
 
-    movie_poster_path: Optional[str] = Field (
-        None,
-        max_length=4096
-    )
+    magnet_uri: Optional[str] = Field(None, description="Magnet URI for streaming")
 
-    magnet_uri: Optional[str] = Field(
-        None,
-        description="Magnet URI for streaming"
-    )
+    torrent_url: Optional[str] = Field(None, description="Torrent file URL")
 
-    torrent_url: Optional[str] = Field(
-        None,
-        description="Torrent file URL"
-    )
-
-    progress_seconds: int = Field(
-        0,
-        ge=0
-    )
+    progress_seconds: int = Field(0, ge=0)
 
     movie_duration_seconds: int = Field(..., gt=0, description="Total movie length in seconds") 
 
-    completed: bool = Field(
-        False,
-        description= "the movie is fully watched"
-    )
+    completed: bool = Field(False, description= "the movie is fully watched")
 
     @field_validator('progress_seconds')
     @classmethod
@@ -75,22 +48,13 @@ class WatchHistoryCreate(WatchHistoryBase):
 
 
 class WatchHistoryUpdate(BaseModel):
-    progress_seconds: Optional[int] = Field(
-        None,
-        ge=0
-    )
+    progress_seconds: Optional[int] = Field(None, ge=0)
     
     completed: Optional[bool] = Field(None)
 
-    magnet_uri: Optional[str] = Field(
-        None,
-        description="Update magnet URI"
-    )
+    magnet_uri: Optional[str] = Field(None, description="Update magnet URI")
 
-    torrent_url: Optional[str] = Field(
-        None,
-        description="Update torrent URL"
-    )
+    torrent_url: Optional[str] = Field(None, description="Update torrent URL")
     
     @field_validator('progress_seconds')
     @classmethod
@@ -102,6 +66,7 @@ class WatchHistoryUpdate(BaseModel):
 
 class WatchHistoryResponse(WatchHistoryBase):
     id: UUID = Field(description="Primary key of the watch history")
+    user_id: UUID = Field(..., description="User ID from Auth Service")
     last_watched_at: datetime =Field(...)
     @computed_field 
     @property
