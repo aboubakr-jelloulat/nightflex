@@ -2,6 +2,7 @@ from uuid import UUID
 
 import jwt
 from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -26,11 +27,12 @@ from src.schemas.auth import (
     RegisterRequest,
     ResetPasswordRequest,
     TokenResponse,
-    ValidateTokenRequest,
     ValidateTokenResponse,
 )
 
 router = APIRouter(prefix="/api/v1/auth", tags=["auth"])
+
+bearer_scheme = HTTPBearer(auto_error=False)
 
 
 @router.post(
@@ -179,11 +181,16 @@ async def reset_password_endpoint(
     },
 )
 async def validate_token_endpoint(
-    payload: ValidateTokenRequest,
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
     session: AsyncSession = Depends(get_db),
 ) -> ValidateTokenResponse:
+    if credentials is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="missing authorization header",
+        )
     try:
-        claims = decode_access_token(payload.token)
+        claims = decode_access_token(credentials.credentials)
     except jwt.PyJWTError:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
