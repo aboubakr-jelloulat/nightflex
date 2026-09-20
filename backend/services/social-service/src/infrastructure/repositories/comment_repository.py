@@ -10,11 +10,11 @@ class CommentRepository:
         self.session = session
 
 
-    async def create(self, request: CommentCreate) -> Comment:
+    async def create(self, request: CommentCreate, user_id: UUID, username: str) -> Comment:
         """Create a new Comment"""
         comment = Comment(
-            user_id = request.user_id,
-            username = request.username,
+            user_id = user_id,
+            username = username,
             movie_id = request.movie_id,
             content = request.content
         ) # comment = Comment(**request.model_dump())
@@ -36,6 +36,21 @@ class CommentRepository:
         total = count_result.scalar()
         result = await self.session.execute(select(Comment)
                 .where(Comment.movie_id == movie_id)
+                .order_by(Comment.created_at.desc())
+                .offset(offset)
+                .limit(limit))
+        comment = result.scalars().all()
+
+        return comment, total
+
+
+    async def get_comments_by_user(self, user_id: UUID,
+            offset: int = 0, limit: int = 10) -> Tuple[List[Comment], int]:
+        """Get comments for a user with pagination"""
+        count_result = await self.session.execute(select(func.count()).where(Comment.user_id == user_id))
+        total = count_result.scalar()
+        result = await self.session.execute(select(Comment)
+                .where(Comment.user_id == user_id)
                 .order_by(Comment.created_at.desc())
                 .offset(offset)
                 .limit(limit))
@@ -74,4 +89,3 @@ class CommentRepository:
         await self.session.commit()
 
         return True
-

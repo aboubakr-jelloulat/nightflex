@@ -5,26 +5,8 @@ from typing import Optional
 
 
 class CommentBase(BaseModel):
-    user_id: UUID = Field(
-        ..., 
-        description="User ID from Auth Service"
-    )
-    username: str = Field(
-        ..., 
-        min_length=1, 
-        max_length=50,
-        description="Username from Auth Service)"
-    )
-    movie_id: UUID = Field(
-        ..., 
-        description="Movie ID from Torrent Service"
-    )
-    content: str = Field(
-        ..., 
-        min_length=1, 
-        max_length=1000,
-        description="Comment text"
-    )
+    movie_id: UUID = Field(..., description="Movie ID from Torrent Service")
+    content: str = Field(..., min_length=1, max_length=1000, description="Comment text")
 
     @field_validator('content')
     @classmethod
@@ -32,14 +14,6 @@ class CommentBase(BaseModel):
         cleaned = v.strip() # Trim whitespace
         if not cleaned:
             raise ValueError('Content cannot be empty or only whitespace')
-        return cleaned
-
-    @field_validator('username')
-    @classmethod
-    def validate_username(cls, v: str) -> str:
-        cleaned = v.strip()
-        if len(cleaned) < 1:
-            raise ValueError('Username cannot be empty')
         return cleaned
 
 
@@ -70,6 +44,8 @@ class CommentUpdate(BaseModel):
 
 class CommentResponse(CommentBase):
     id: UUID = Field(..., description="Unique identifier for the comment")
+    user_id: UUID = Field(..., description="User ID from Auth Service")
+    username: str = Field(..., min_length=1, max_length=50, description="Username from Auth Service)")
     created_at: datetime = Field(..., description="Creation timestamp")
     updated_at: datetime = Field(..., description="Last update timestamp")
 
@@ -77,6 +53,14 @@ class CommentResponse(CommentBase):
         "from_attributes": True,  
        
     }
+
+    @field_validator('username')
+    @classmethod
+    def validate_username(cls, v: str) -> str:
+        cleaned = v.strip()
+        if len(cleaned) < 1:
+            raise ValueError('Username cannot be empty')
+        return cleaned
 
 
 class CommentListResponse(BaseModel):
@@ -86,4 +70,3 @@ class CommentListResponse(BaseModel):
     skip: int = Field(..., description="Number of items skipped", ge=0)
     limit: int = Field(..., description="Items per page", ge=1, le=100)
     has_more: bool = Field(..., description="Whether there are more items")
-    
