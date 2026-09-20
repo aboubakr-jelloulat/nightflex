@@ -23,20 +23,33 @@ services:
     container_name: auth-service
     env_file:
       - ${AUTH_SERVICE_PATH:-../../backend/services/auth-service}/.env
+    secrets:
+      - auth_db_password
+      - auth_jwt_secret
+      - auth_smtp_password
     ports:
       - "8002:8000"
     depends_on:
       auth-db:
         condition: service_healthy
     <<: *service-defaults
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.auth.rule=PathPrefix(`/api/v1/auth`) || PathPrefix(`/api/v1/profile`)"
+      - "traefik.http.routers.auth.entrypoints=web"
+      - "traefik.http.routers.auth.service=auth"
+      - "traefik.http.routers.auth.middlewares=frontend-cors@docker"
+      - "traefik.http.services.auth.loadbalancer.server.port=8000"
 
   auth-db:
     image: postgres:16-alpine
     container_name: auth-db
     environment:
       POSTGRES_USER: user
-      POSTGRES_PASSWORD: password
+      POSTGRES_PASSWORD_FILE: /run/secrets/auth_db_password
       POSTGRES_DB: auth_db
+    secrets:
+      - auth_db_password
     ports:
       - "5434:5432"
     volumes:
@@ -341,3 +354,9 @@ secrets:
     file: ../secrets/redis_password.txt
   postgres_password:
     file: ../secrets/postgres_password.txt
+  auth_jwt_secret:
+    file: ../secrets/auth_jwt_secret.txt
+  auth_db_password:
+    file: ../secrets/auth_db_password.txt
+  auth_smtp_password:
+    file: ../secrets/auth_smtp_password.txt

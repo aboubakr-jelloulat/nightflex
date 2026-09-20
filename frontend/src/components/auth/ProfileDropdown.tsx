@@ -3,6 +3,7 @@ import { useNavigate, Link } from 'react-router-dom';
 import { useAuth } from '../../hooks/auth/useAuth';
 import { Avatar } from './Avatar';
 import * as profileApi from '../../modules/profile/api';
+import { apiUrl } from '../../lib/client';
 
 export function ProfileDropdown() {
   const { logout } = useAuth();
@@ -53,6 +54,7 @@ export function ProfileDropdown() {
   const initials = (profile?.first_name || '?').trim().charAt(0).toUpperCase();
   const name = profile ? `${profile.first_name} ${profile.last_name}`.trim() : 'Account';
   const email = profile?.email ?? '';
+  const avatarUrl = profile?.has_avatar && profile.avatar_url ? apiUrl(profile.avatar_url) : null;
 
   const handleLogout = async () => {
     close();
@@ -69,14 +71,14 @@ export function ProfileDropdown() {
         aria-expanded={open}
         className="cursor-pointer rounded-full transition-opacity hover:opacity-80"
       >
-        <Avatar src={profile?.has_avatar ? profile.avatar_url : null} initials={initials} size={40} />
+        <Avatar src={avatarUrl} initials={initials} size={40} />
       </button>
 
       {open && (
         <div className="absolute right-0 top-full mt-3 w-[288px] rounded-2xl border border-[#2A2A2E] bg-[#1A1A1D]/95 backdrop-blur p-[20px] space-y-1">
           <div className="flex items-center gap-3 pb-4 border-b border-[#232326] mb-2">
             <Avatar
-              src={profile?.has_avatar ? profile.avatar_url : null}
+              src={avatarUrl}
               initials={initials}
               size={44}
             />

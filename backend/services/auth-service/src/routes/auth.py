@@ -1,3 +1,6 @@
+from uuid import UUID
+
+import jwt
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -11,6 +14,7 @@ from src.app.auth import (
 )
 from src.app.password_reset import create_password_reset_token, reset_password
 from src.core.database import get_db
+from src.core.security import decode_access_token
 from src.models.user import User
 from src.schemas.auth import (
     ErrorResponse,
@@ -22,6 +26,8 @@ from src.schemas.auth import (
     RegisterRequest,
     ResetPasswordRequest,
     TokenResponse,
+    ValidateTokenRequest,
+    ValidateTokenResponse,
 )
 
 router = APIRouter(prefix="/api/v1/auth", tags=["auth"])
@@ -156,3 +162,49 @@ async def reset_password_endpoint(
             detail="invalid or expired reset token",
         )
     return MessageResponse(detail="Password updated. Please sign in.")
+
+
+@router.post(
+    "/validate",
+    response_model=ValidateTokenResponse,
+    responses={
+        401: {
+            "model": ErrorResponse,
+            "description": "invalid or expired access token",
+        },
+        404: {
+            "model": ErrorResponse,
+            "description": "user not found",
+        },
+    },
+)
+async def validate_token_endpoint(
+    payload: ValidateTokenRequest,
+    session: AsyncSession = Depends(get_db),
+) -> ValidateTokenResponse:
+    try:
+        claims = decode_access_token(payload.token)
+    except jwt.PyJWTError:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="invalid or expired access token",
+        )
+    try:
+        user_id = UUID(claims["sub"])
+    except (KeyError, ValueError):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="invalid token subject",
+        )
+    result = await session.execute(select(User).where(User.id == user_id))
+    user = result.scalar_one_or_none()
+    if user is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="user not found",
+        )
+    return ValidateTokenResponse(
+        user_id=user.id,
+        username=user.username,
+        is_verified=user.is_verified,
+    )
