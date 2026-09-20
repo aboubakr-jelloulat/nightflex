@@ -11,9 +11,12 @@ class WatchHistoryRepository:
     def __init__(self, session: AsyncSession):
         self.session = session
 
-    async def create(self, request: WatchHistoryCreate) -> WatchHistory:
+    async def create(self, request: WatchHistoryCreate, user_id: UUID) -> WatchHistory:
         """Create a new watch history entry"""
-        watch_history = WatchHistory(**request.model_dump())
+        watch_history = WatchHistory(
+            user_id=user_id,
+            **request.model_dump()
+        )
         self.session.add(watch_history)
         try:
             await self.session.commit()
