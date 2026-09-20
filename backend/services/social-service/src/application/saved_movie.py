@@ -6,6 +6,7 @@ from src.core.Schemas.saved_movie import (
     SavedMovieResponse,
     SavedMovieListResponse
 )
+from src.core.auth import CurrentUser
 
 
 class SavedMovieService:
@@ -14,15 +15,15 @@ class SavedMovieService:
         self.repository = repository
 
 
-    async def create_saved_movie(self, data: SavedMovieCreate) -> SavedMovieResponse:
+    async def create_saved_movie(self, data: SavedMovieCreate, user: CurrentUser) -> SavedMovieResponse:
         """Create a new saved movie"""
-        existing = await self.repository.get_saved_movie_by_user_and_tmdb(data.user_id, data.tmdb_id)
+        existing = await self.repository.get_saved_movie_by_user_and_tmdb(user.user_id, data.tmdb_id)
         if existing:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail="Movie already saved by this user"
             )
-        db_saved_movie = await self.repository.create(data)
+        db_saved_movie = await self.repository.create(data, user.user_id)
         return SavedMovieResponse.model_validate(db_saved_movie)
 
 
@@ -39,8 +40,19 @@ class SavedMovieService:
         )
 
 
-    async def delete_saved_movie(self, saved_movie_id: UUID) -> str:
+    async def delete_saved_movie(self, saved_movie_id: UUID, user_id: UUID) -> str:
         """Delete a saved movie"""
+        existing = await self.repository.get_saved_movie_by_id(saved_movie_id)
+        if not existing:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Saved movie not found"
+            )
+        if existing.user_id != user_id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Not your saved movie"
+            )
         deleted = await self.repository.delete(saved_movie_id)
         if not deleted:
             raise HTTPException(
