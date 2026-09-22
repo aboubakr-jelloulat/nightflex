@@ -22,10 +22,10 @@ class CommentService:
         return CommentResponse.model_validate(db_comment)
 
 
-    async def get_movie_comments(self, movie_id: UUID,
+    async def get_movie_comments(self, tmdb_id: int,
             offset: int = 0, limit: int = 10) -> CommentListResponse:
         """Get comments for a movie"""
-        comments, total = await self.repository.get_comments_by_movie(movie_id, offset, limit)
+        comments, total = await self.repository.get_comments_by_movie(tmdb_id, offset, limit)
         
         return CommentListResponse(
             items=[CommentResponse.model_validate(c) for c in comments],
