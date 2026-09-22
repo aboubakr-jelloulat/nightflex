@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from infrastructure.db.database import get_db
 from infrastructure.db.repository import get_by_tmdb_id
 from src.api.routes.torrent import DOWNLOAD_PATH, TorrentPayload, get_job, save_job, start_torrent
+from src.core.auth import CurrentUser, get_current_user
 from src.services.remux_on_fly import mkv_to_fmp4_stream
 
 router = APIRouter(prefix="/stream", tags=["stream"])
@@ -39,7 +40,12 @@ def find_english_subtitle(job: dict) -> Path | None:
 
 
 @router.post("/start")
-async def start_stream(payload: TorrentPayload, background_tasks: BackgroundTasks, db: AsyncSession = Depends(get_db)):
+async def start_stream(
+    payload: TorrentPayload,
+    background_tasks: BackgroundTasks,
+    db: AsyncSession = Depends(get_db),
+    _: CurrentUser = Depends(get_current_user),
+):
     existing = await get_by_tmdb_id(db, int(payload.tmdb_id))
 
     if existing and existing.status in ("complete", "streamable"):
@@ -52,7 +58,7 @@ async def start_stream(payload: TorrentPayload, background_tasks: BackgroundTask
 
 
 @router.get("/subtitles/{job_id}/english")
-async def english_subtitle(job_id: str):
+async def english_subtitle(job_id: str, _: CurrentUser = Depends(get_current_user)):
     job = get_job(job_id)
     if not job:
         raise HTTPException(404, "Job not found")
@@ -72,7 +78,7 @@ async def english_subtitle(job_id: str):
 
 
 @router.get("/watch/{job_id}")
-async def watch_stream(job_id: str):
+async def watch_stream(job_id: str, _: CurrentUser = Depends(get_current_user)):
     job = get_job(job_id)
     if not job:
         raise HTTPException(404, "Job not found")
