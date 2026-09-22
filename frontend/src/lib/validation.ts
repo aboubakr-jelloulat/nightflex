@@ -2,6 +2,28 @@ export type ValidationResult = { valid: boolean; message: string };
 
 const ok: ValidationResult = { valid: true, message: '' };
 
+// API and discovery results are untrusted input. Normalising control and bidi
+// characters prevents invisible prompt/log injection and misleading UI labels
+// while retaining ordinary international movie titles and user text.
+const unsafeTextCharacters = /[\u0000-\u001F\u007F-\u009F\u202A-\u202E\u2066-\u2069]/g;
+
+export function sanitizeSearchInput(value: string): string {
+  return value.normalize('NFKC').replace(unsafeTextCharacters, '').slice(0, 100);
+}
+
+export function normalizeSearchQuery(value: string): string {
+  return sanitizeSearchInput(value).replace(/\s+/g, ' ').trim();
+}
+
+export function sanitizeDisplayText(value: string | null | undefined, maxLength: number): string {
+  return (value ?? '')
+    .normalize('NFKC')
+    .replace(unsafeTextCharacters, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, maxLength);
+}
+
 export function validateEmail(value: string): ValidationResult {
   if (!value) return { valid: false, message: 'Email is required' };
   const re = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
