@@ -63,19 +63,19 @@ export function ProfileDropdown() {
   };
 
   return (
-    <div ref={containerRef} className="relative">
+    <div ref={containerRef} className="relative z-[60]">
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
         aria-label="Account menu"
         aria-expanded={open}
-        className="cursor-pointer rounded-full transition-opacity hover:opacity-80"
+        className="cursor-pointer rounded-full ring-1 ring-white/10 transition hover:ring-white/30 focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-[#E51D2D]"
       >
         <Avatar src={avatarUrl} initials={initials} size={40} />
       </button>
 
       {open && (
-        <div className="absolute right-0 top-full mt-3 w-[288px] rounded-2xl border border-[#2A2A2E] bg-[#1A1A1D]/95 backdrop-blur p-[20px] space-y-1">
+        <div className="absolute right-0 top-full z-[70] mt-3 w-[288px] rounded-xl border border-white/10 bg-[#17181E] p-[16px] shadow-[0_22px_50px_rgba(0,0,0,.45)] space-y-1">
           <div className="flex items-center gap-3 pb-4 border-b border-[#232326] mb-2">
             <Avatar
               src={avatarUrl}
@@ -105,7 +105,7 @@ export function ProfileDropdown() {
           <button
             type="button"
             onClick={handleLogout}
-            className="flex items-center gap-3 w-full px-2 py-3 rounded-lg text-[15px] text-[#9A9AA0] hover:text-[#E5342A] transition-colors cursor-pointer"
+            className="flex items-center gap-3 w-full px-2 py-3 rounded-lg text-[15px] font-semibold text-[#F08A92] hover:bg-[#E51D2D]/10 hover:text-[#FFB1B7] focus-visible:outline-2 focus-visible:outline-[#E51D2D] transition-colors cursor-pointer"
           >
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
               <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
