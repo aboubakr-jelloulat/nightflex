@@ -13,7 +13,7 @@ interface Viewer {
 }
 
 interface CommentsSectionProps {
-  movieId: string | null;
+  tmdbId: number | null;
   viewer: Viewer | null;
 }
 
@@ -26,10 +26,10 @@ function initials(username: string): string {
   return username.trim().slice(0, 1).toUpperCase() || '?';
 }
 
-export function CommentsSection({ movieId, viewer }: CommentsSectionProps) {
+export function CommentsSection({ tmdbId, viewer }: CommentsSectionProps) {
   const [comments, setComments] = useState<MovieComment[]>([]);
   const [hasMore, setHasMore] = useState(false);
-  const [isLoading, setIsLoading] = useState(Boolean(movieId));
+  const [isLoading, setIsLoading] = useState(Boolean(tmdbId));
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [content, setContent] = useState('');
@@ -43,13 +43,13 @@ export function CommentsSection({ movieId, viewer }: CommentsSectionProps) {
     setHasMore(false);
     setError(null);
 
-    if (!movieId) {
+    if (!tmdbId) {
       setIsLoading(false);
       return () => { cancelled = true; };
     }
 
     setIsLoading(true);
-    void getComments(movieId)
+    void getComments(tmdbId)
       .then((page) => {
         if (!cancelled) {
           setComments(page.items);
@@ -64,13 +64,13 @@ export function CommentsSection({ movieId, viewer }: CommentsSectionProps) {
       });
 
     return () => { cancelled = true; };
-  }, [movieId]);
+  }, [tmdbId]);
 
-  if (!movieId) {
+  if (!tmdbId) {
     return (
       <section className="watch-comments" aria-labelledby="comments-heading">
         <h2 id="comments-heading">Comments</h2>
-        <p className="watch-comments__notice">Comments become available when this title has a Social Service movie ID.</p>
+        <p className="watch-comments__notice">Comments are unavailable because this title does not have a valid TMDB ID.</p>
       </section>
     );
   }
@@ -78,7 +78,7 @@ export function CommentsSection({ movieId, viewer }: CommentsSectionProps) {
   const loadMore = async () => {
     setIsLoadingMore(true);
     try {
-      const page = await getComments(movieId, comments.length);
+      const page = await getComments(tmdbId, comments.length);
       setComments((current) => [...current, ...page.items]);
       setHasMore(page.has_more);
     } catch {
@@ -94,7 +94,7 @@ export function CommentsSection({ movieId, viewer }: CommentsSectionProps) {
     setIsSubmitting(true);
     setError(null);
     try {
-      const comment = await createComment({ userId: viewer.id, username: viewer.username, movieId, content: content.trim() });
+      const comment = await createComment({ tmdbId, content: content.trim() });
       setComments((current) => [comment, ...current]);
       setContent('');
     } catch {
@@ -129,7 +129,6 @@ export function CommentsSection({ movieId, viewer }: CommentsSectionProps) {
     <section className="watch-comments" aria-labelledby="comments-heading">
       <div className="watch-section-heading">
         <div>
-          <span className="watch-section-heading__eyebrow">Community</span>
           <h2 id="comments-heading">Comments</h2>
         </div>
         {!isLoading && <span>{comments.length} {comments.length === 1 ? 'comment' : 'comments'}</span>}

@@ -1,9 +1,11 @@
-import { apiJson, apiUrl } from '../../lib/client';
+import { ApiError, apiJson, apiUrl, waitForStreamAuthorization } from '../../lib/client';
 import type { BrowseMovie } from '../browse/api';
 
 const STREAM_API = '/api/v1/stream';
 const COMMENTS_API = '/api/v1/comments';
 const WATCH_HISTORY_API = '/api/v1/watch-history';
+const COMMENTS_COLLECTION_API = `${COMMENTS_API}/`;
+const WATCH_HISTORY_COLLECTION_API = `${WATCH_HISTORY_API}/`;
 
 export interface StreamJob {
   job_id: string;
@@ -14,7 +16,7 @@ export interface MovieComment {
   id: string;
   user_id: string;
   username: string;
-  movie_id: string;
+  tmdb_id: number;
   content: string;
   created_at: string;
   updated_at: string;
@@ -31,7 +33,7 @@ export interface CommentPage {
 export interface WatchHistoryEntry {
   id: string;
   user_id: string;
-  movie_id: string;
+  tmdb_id: number;
   movie_title: string | null;
   movie_poster_path: string | null;
   progress_seconds: number;
@@ -41,20 +43,8 @@ export interface WatchHistoryEntry {
   progress_percentage: number;
 }
 
-interface WatchHistoryPage {
-  items: WatchHistoryEntry[];
-  total: number;
-  skip: number;
-  limit: number;
-  has_more: boolean;
-}
-
-export function isSocialMovieId(value: string | null | undefined): value is string {
-  return typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
-}
-
 export async function startStreaming(movie: BrowseMovie): Promise<StreamJob> {
-  if (!movie.tmdbId || !movie.posterUrl || (!movie.magnet && !movie.torrentUrl)) {
+  if (!movie.tmdbId || (!movie.magnet && !movie.torrentUrl)) {
     throw new Error('STREAM_UNAVAILABLE');
   }
 
@@ -77,17 +67,25 @@ export function streamUrl(jobId: string): string {
   return apiUrl(`${STREAM_API}/watch/${encodeURIComponent(jobId)}`);
 }
 
-export function getComments(movieId: string, offset = 0, limit = 10): Promise<CommentPage> {
-  return apiJson<CommentPage>(`${COMMENTS_API}/movie/${encodeURIComponent(movieId)}?offset=${offset}&limit=${limit}`);
+export function subtitleUrl(jobId: string): string {
+  return apiUrl(`${STREAM_API}/subtitles/${encodeURIComponent(jobId)}/english`);
 }
 
-export function createComment(data: { userId: string; username: string; movieId: string; content: string }): Promise<MovieComment> {
-  return apiJson<MovieComment>(COMMENTS_API, {
+export function waitForStreamingAuthorization(): Promise<void> {
+  return waitForStreamAuthorization();
+}
+
+export function getComments(tmdbId: number, offset = 0, limit = 10): Promise<CommentPage> {
+  return apiJson<CommentPage>(`${COMMENTS_API}/movie/${tmdbId}?offset=${offset}&limit=${limit}`);
+}
+
+export function createComment(data: { tmdbId: number; content: string }): Promise<MovieComment> {
+  // Use FastAPI's canonical collection URL so an authenticated POST is never
+  // redirected with a 307 before it reaches the comment handler.
+  return apiJson<MovieComment>(COMMENTS_COLLECTION_API, {
     method: 'POST',
     body: JSON.stringify({
-      user_id: data.userId,
-      username: data.username,
-      movie_id: data.movieId,
+      tmdb_id: data.tmdbId,
       content: data.content,
     }),
   });
@@ -104,29 +102,34 @@ export function deleteComment(commentId: string): Promise<void> {
   return apiJson<void>(`${COMMENTS_API}/${encodeURIComponent(commentId)}`, { method: 'DELETE' });
 }
 
-export async function getExistingWatchHistory(userId: string, movieId: string): Promise<WatchHistoryEntry | null> {
-  const response = await apiJson<WatchHistoryPage>(
-    `${WATCH_HISTORY_API}/user/${encodeURIComponent(userId)}?offset=0&limit=100`,
-  );
-  return response.items.find((item) => item.movie_id === movieId) ?? null;
+export async function getExistingWatchHistory(tmdbId: number): Promise<WatchHistoryEntry | null> {
+  try {
+    return await apiJson<WatchHistoryEntry>(`${WATCH_HISTORY_API}/me/movie/${tmdbId}`);
+  } catch (error) {
+    // A missing record is normal before the first progress checkpoint.
+    if (error instanceof ApiError && error.status === 404) return null;
+    throw error;
+  }
 }
 
 export function createWatchHistory(data: {
-  userId: string;
-  movieId: string;
+  tmdbId: number;
   movieTitle: string;
   posterPath: string | null;
+  magnet: string | null;
+  torrentUrl: string | null;
   progressSeconds: number;
   durationSeconds: number;
   completed: boolean;
 }): Promise<WatchHistoryEntry> {
-  return apiJson<WatchHistoryEntry>(WATCH_HISTORY_API, {
+  return apiJson<WatchHistoryEntry>(WATCH_HISTORY_COLLECTION_API, {
     method: 'POST',
     body: JSON.stringify({
-      user_id: data.userId,
-      movie_id: data.movieId,
+      tmdb_id: data.tmdbId,
       movie_title: data.movieTitle,
       movie_poster_path: data.posterPath,
+      magnet_uri: data.magnet,
+      torrent_url: data.torrentUrl,
       progress_seconds: data.progressSeconds,
       movie_duration_seconds: data.durationSeconds,
       completed: data.completed,
