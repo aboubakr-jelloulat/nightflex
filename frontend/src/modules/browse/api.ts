@@ -97,16 +97,16 @@ function safeCount(value: number | null | undefined): number | null {
 }
 
 /**
- * Discovery providers supply poster hosts themselves. Keep the frontend
- * flexible enough to render them, but never accept executable schemes or URL
- * credentials; legacy HTTP artwork is upgraded before the browser requests it.
+ * Search results may contain TMDB or YTS artwork. Keep this an explicit
+ * allowlist: untrusted API text must never choose an arbitrary image origin.
  */
 function safeMediaUrl(value: string | null | undefined): string | null {
   if (!value) return null;
   if (/^\/(?!\/)/.test(value)) return value;
   try {
     const url = new URL(value.startsWith('//') ? `https:${value}` : value);
-    return url.protocol === 'https:' && url.hostname === 'image.tmdb.org' && !url.username && !url.password ? url.href : null;
+    const isApprovedHost = url.hostname === 'image.tmdb.org' || url.hostname === 'yts.gg' || url.hostname === 'img.yts.gg';
+    return url.protocol === 'https:' && isApprovedHost && !url.username && !url.password ? url.href : null;
   } catch {
     return null;
   }
