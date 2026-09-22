@@ -76,7 +76,7 @@ services:
     <<: *service-defaults
     labels:
       - "traefik.enable=true"
-      - "traefik.http.middlewares.frontend-cors.headers.accesscontrolallowmethods=GET,POST,PATCH,DELETE, OPTIONS"
+      - "traefik.http.middlewares.frontend-cors.headers.accesscontrolallowmethods=GET,POST,PUT,PATCH,DELETE, OPTIONS"
       - "traefik.http.middlewares.frontend-cors.headers.accesscontrolallowheaders=Authorization,Content-Type"
       - "traefik.http.middlewares.frontend-cors.headers.accesscontrolalloworiginlist=${FRONTEND_ORIGIN:-http://localhost:3000}"
       - "traefik.http.middlewares.frontend-cors.headers.accesscontrolexposeheaders=X-User-Id,X-Username"
