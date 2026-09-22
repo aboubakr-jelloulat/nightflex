@@ -1,4 +1,4 @@
-import { apiJson, apiSend } from '../../lib/client';
+import { apiFetch, apiJson, apiSend, RefreshError } from '../../lib/client';
 
 const API_BASE = '/api/v1/profile';
 
@@ -58,4 +58,23 @@ export function uploadAvatar(file: File): Promise<Profile> {
 
 export function deleteAvatar(): Promise<void> {
   return apiSend<void>(`${API_BASE}/avatar`, { method: 'DELETE' });
+}
+
+export class PublicProfileError extends Error {
+  status: number;
+  constructor(status: number) {
+    super(status === 404 ? 'Profile unavailable.' : status === 401 ? 'Sign in to view this profile.' : 'Couldn’t load profile.');
+    this.status = status;
+  }
+}
+
+export async function getPublicProfileById(userId: string): Promise<PublicProfile> {
+  try {
+    const response = await apiFetch(`/api/v1/users/by-id/${encodeURIComponent(userId)}`);
+    if (!response.ok) throw new PublicProfileError(response.status);
+    return response.json();
+  } catch (error) {
+    if (error instanceof RefreshError) throw new PublicProfileError(error.status);
+    throw error;
+  }
 }

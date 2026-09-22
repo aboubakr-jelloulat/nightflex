@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState, useCallback } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useEffect, useLayoutEffect, useRef, useState, useCallback, useId } from 'react';
+import { createPortal } from 'react-dom';
+import { useNavigate, useLocation, Link } from 'react-router-dom';
 import { useAuth } from '../../hooks/auth/useAuth';
 import { Avatar } from './Avatar';
 import * as profileApi from '../../modules/profile/api';
@@ -8,9 +9,14 @@ import { apiUrl } from '../../lib/client';
 export function ProfileDropdown() {
   const { logout } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
+  const menuId = useId();
   const [open, setOpen] = useState(false);
   const [profile, setProfile] = useState<profileApi.Profile | null>(null);
-  const containerRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const profileLinkRef = useRef<HTMLAnchorElement>(null);
+  const [position, setPosition] = useState({ left: 0, top: 0, maxHeight: 'calc(100dvh - 24px)' });
 
   useEffect(() => {
     let cancelled = false;
@@ -32,24 +38,62 @@ export function ProfileDropdown() {
   useEffect(() => {
     if (!open) return;
     function onKey(e: KeyboardEvent) {
-      if (e.key === 'Escape') setOpen(false);
+      if (e.key === 'Escape') {
+        setOpen(false);
+        triggerRef.current?.focus({ preventScroll: true });
+      }
     }
-    function onClick(e: MouseEvent) {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+    function onClick(e: PointerEvent) {
+      if (!triggerRef.current?.contains(e.target as Node) && !menuRef.current?.contains(e.target as Node)) {
         setOpen(false);
       }
     }
     document.addEventListener('keydown', onKey);
-    document.addEventListener('mousedown', onClick);
+    document.addEventListener('pointerdown', onClick);
     return () => {
       document.removeEventListener('keydown', onKey);
-      document.removeEventListener('mousedown', onClick);
+      document.removeEventListener('pointerdown', onClick);
     };
   }, [open]);
 
   useEffect(() => {
     close();
-  }, [navigate, close]);
+  }, [location, close]);
+
+  useLayoutEffect(() => {
+    if (!open) return;
+    function reposition() {
+      if (!triggerRef.current || !menuRef.current) return;
+      const anchor = triggerRef.current.getBoundingClientRect();
+      if (anchor.bottom <= 0 || anchor.top >= window.innerHeight) {
+        close();
+        return;
+      }
+      const width = menuRef.current.getBoundingClientRect().width;
+      const height = menuRef.current.scrollHeight + 2;
+      const below = Math.max(0, window.innerHeight - anchor.bottom - 24);
+      const above = Math.max(0, anchor.top - 24);
+      const useBelow = below >= height || below >= above;
+      const available = useBelow ? below : above;
+      setPosition({
+        left: Math.max(12, Math.min(anchor.right - width, window.innerWidth - width - 12)),
+        top: useBelow ? anchor.bottom + 12 : Math.max(12, anchor.top - 12 - Math.min(height, available)),
+        maxHeight: `${available}px`,
+      });
+    }
+    reposition();
+    profileLinkRef.current?.focus({ preventScroll: true });
+    const observer = new ResizeObserver(reposition);
+    if (triggerRef.current) observer.observe(triggerRef.current);
+    if (menuRef.current) observer.observe(menuRef.current);
+    window.addEventListener('resize', reposition);
+    window.addEventListener('scroll', reposition, true);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', reposition);
+      window.removeEventListener('scroll', reposition, true);
+    };
+  }, [open, close]);
 
   const initials = (profile?.first_name || '?').trim().charAt(0).toUpperCase();
   const name = profile ? `${profile.first_name} ${profile.last_name}`.trim() : 'Account';
@@ -63,19 +107,38 @@ export function ProfileDropdown() {
   };
 
   return (
-    <div ref={containerRef} className="relative">
+    <div className="relative">
       <button
+        ref={triggerRef}
         type="button"
-        onClick={() => setOpen((v) => !v)}
+        onClick={() => setOpen((value) => !value)}
         aria-label="Account menu"
         aria-expanded={open}
+        aria-controls={open ? menuId : undefined}
         className="cursor-pointer rounded-full transition-opacity hover:opacity-80"
       >
         <Avatar src={avatarUrl} initials={initials} size={40} />
       </button>
 
-      {open && (
-        <div className="absolute right-0 top-full mt-3 w-[288px] rounded-2xl border border-[#2A2A2E] bg-[#1A1A1D]/95 backdrop-blur p-[20px] space-y-1">
+      {open && createPortal(
+        <div
+          ref={menuRef}
+          id={menuId}
+          role="region"
+          aria-label="Account options"
+          style={position}
+          className="fixed z-[1100] w-[288px] max-w-[calc(100vw-24px)] overflow-y-auto rounded-2xl border border-[#2A2A2E] bg-[#1A1A1D]/95 backdrop-blur p-[20px] space-y-1 shadow-xl"
+          onBlur={(event) => {
+            if (event.relatedTarget && !menuRef.current?.contains(event.relatedTarget as Node) && !triggerRef.current?.contains(event.relatedTarget as Node)) close();
+          }}
+          onKeyDown={(event) => {
+            if (event.key === 'Tab' && event.shiftKey && event.target === profileLinkRef.current) {
+              event.preventDefault();
+              close();
+              triggerRef.current?.focus();
+            }
+          }}
+        >
           <div className="flex items-center gap-3 pb-4 border-b border-[#232326] mb-2">
             <Avatar
               src={avatarUrl}
@@ -91,6 +154,7 @@ export function ProfileDropdown() {
           </div>
 
           <Link
+            ref={profileLinkRef}
             to="/profile"
             onClick={close}
             className="flex items-center gap-3 w-full px-2 py-3 rounded-lg text-[15px] text-[#9A9AA0] hover:text-[#F5F5F5] transition-colors"
@@ -114,7 +178,8 @@ export function ProfileDropdown() {
             </svg>
             Log Out
           </button>
-        </div>
+        </div>,
+        document.body,
       )}
     </div>
   );
