@@ -1,82 +1,92 @@
 import { useEffect, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../../hooks/auth/useAuth';
-import * as profileApi from '../../../modules/profile/api';
+import { NoTorrentDialog } from '../../../components/NoTorrentDialog';
+import { findStreamingMovie, getPopularMovies, getTopRatedMovies, getTrendingMovies, getWatchHistory, type BrowseMovie } from '../../browse/api';
+import { MovieCard } from '../../browse/components/MovieCard';
+import '../../browse/browse.css';
 
-interface JwtPayload {
-  sub?: string;
-  exp?: number;
+type SectionState = { movies: BrowseMovie[]; loading: boolean; error: boolean };
+const pending: SectionState = { movies: [], loading: true, error: false };
+
+function MovieRow({ title, movies, loading, error, onPlay, preparingMovieId, empty }: { title: string; movies: BrowseMovie[]; loading: boolean; error: boolean; empty: string; onPlay: (movie: BrowseMovie) => void; preparingMovieId: string | null }) {
+  const headingId = `${title.replace(/\s/g, '-').toLowerCase()}-heading`;
+  return <section className="home-row" aria-labelledby={headingId}>
+    <div className="home-row__heading"><h2 id={headingId}>{title}</h2><Link to="/browse">See all <span aria-hidden="true">›</span></Link></div>
+    {loading ? <div className="home-row__loading">Loading {title.toLowerCase()}...</div>
+      : error ? <div className="home-row__state home-row__state--error">We couldn’t load this section. Please try again.</div>
+      : movies.length === 0 ? <div className="home-row__state">{empty}</div>
+      : <div className="home-row__grid">{movies.slice(0, 6).map((movie) => <MovieCard key={movie.id} movie={movie} onPlay={onPlay} isPreparing={preparingMovieId === movie.id} showProgress={title === 'Continue Watching'} />)}</div>}
+  </section>;
 }
 
-export function decodeJwtPayload(token: string): JwtPayload | null {
-  try {
-    const base64 = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
-    return JSON.parse(atob(base64)) as JwtPayload;
-  } catch {
-    return null;
-  }
-}
-
-export function Dashboard() {
-  const { accessToken, refreshToken, logout } = useAuth();
-  const [username, setUsername] = useState<string | null>(null);
-  const claims = accessToken ? decodeJwtPayload(accessToken) : null;
-  const expiresAt = claims?.exp ? new Date(claims.exp * 1000) : null;
-
-  useEffect(() => {
-    let cancelled = false;
-    profileApi
-      .getProfile()
-      .then((profile) => {
-        if (!cancelled) setUsername(profile.username);
-      })
-      .catch(() => {
-        if (!cancelled) setUsername(null);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
+function TrendingHero({ movie, loading, onPlay, preparingMovieId }: { movie: BrowseMovie | undefined; loading: boolean; onPlay: (movie: BrowseMovie) => void; preparingMovieId: string | null }) {
+  if (loading) return <section className="home-hero" aria-label="Loading featured movie" />;
+  if (!movie) return null;
+  const details = [movie.year, movie.genre, movie.rating !== null ? `★ ${movie.rating.toFixed(1)}` : null].filter(Boolean);
   return (
-    <section className="space-y-6">
-      <header>
-        <h1 className="text-3xl font-bold text-[#F5F5F5]">
-          {username ? `Welcome ${username}` : 'Welcome to Nightflex'}
-        </h1>
-        <p className="mt-2 text-[#9A9AA0]">
-          You are signed in. Your session is kept alive with a refresh token.
-        </p>
-      </header>
-
-      <div className="rounded-2xl border border-[#2A2A2E] bg-[#1A1A1D] p-6 space-y-4">
-        <h2 className="text-lg font-semibold text-[#F5F5F5]">Session</h2>
-        <dl className="space-y-2 text-sm">
-          <div className="flex justify-between gap-4">
-            <dt className="text-[#9A9AA0]">User ID</dt>
-            <dd className="text-[#F5F5F5] font-mono break-all max-w-[70%] text-right">
-              {claims?.sub ?? 'unknown'}
-            </dd>
-          </div>
-          <div className="flex justify-between gap-4">
-            <dt className="text-[#9A9AA0]">Access expires</dt>
-            <dd className="text-[#F5F5F5]">
-              {expiresAt ? expiresAt.toLocaleTimeString() : 'unknown'}
-            </dd>
-          </div>
-          <div className="flex justify-between gap-4">
-            <dt className="text-[#9A9AA0]">Refresh token</dt>
-            <dd className="text-[#F5F5F5] font-mono break-all max-w-[70%] text-right">
-              {refreshToken ? refreshToken.slice(0, 10) + '…' : 'none'}
-            </dd>
-          </div>
-        </dl>
-        <button
-          onClick={() => void logout()}
-          className="inline-flex h-[44px] items-center justify-center rounded-full border border-[#2A2A2E] bg-[#0A0A0B] px-6 text-[15px] font-semibold text-[#F5F5F5] hover:bg-[#2A2A2E]"
-        >
-          Sign out
+    <section className="home-hero" style={movie.backdropUrl || movie.posterUrl ? { backgroundImage: `url(${movie.backdropUrl ?? movie.posterUrl})` } : undefined} aria-labelledby="featured-title">
+      <div className="home-hero__content">
+        <span className="home-hero__eyebrow">Trending now</span>
+        <h1 id="featured-title">{movie.title}</h1>
+        {details.length > 0 && <div className="home-hero__details">{details.map((detail) => <span key={detail}>{detail}</span>)}</div>}
+        {movie.summary && <p className="home-hero__summary">{movie.summary}</p>}
+        <button className="home-hero__action" type="button" onClick={() => onPlay(movie)} disabled={preparingMovieId === movie.id}>
+          <span aria-hidden="true">▶</span>{preparingMovieId === movie.id ? 'Checking availability…' : 'Watch Now'}
         </button>
       </div>
     </section>
   );
+}
+
+export function Dashboard() {
+  const navigate = useNavigate();
+  const { isAuthenticated } = useAuth();
+  const [continueWatching, setContinueWatching] = useState<SectionState>(pending);
+  const [trending, setTrending] = useState<SectionState>(pending);
+  const [popular, setPopular] = useState<SectionState>(pending);
+  const [topRated, setTopRated] = useState<SectionState>(pending);
+  const [preparingMovieId, setPreparingMovieId] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{ title: string; description: string } | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    const load = async (fetcher: () => Promise<BrowseMovie[]>, setState: (state: SectionState) => void, transform?: (items: BrowseMovie[]) => BrowseMovie[]) => {
+      try { const movies = await fetcher(); if (!cancelled) setState({ movies: transform ? transform(movies) : movies, loading: false, error: false }); }
+      catch { if (!cancelled) setState({ movies: [], loading: false, error: true }); }
+    };
+    if (isAuthenticated) {
+      void load(getWatchHistory, setContinueWatching, (items) => items.filter((movie) => !movie.completed && (movie.progressSeconds ?? 0) > 0));
+    } else {
+      setContinueWatching({ movies: [], loading: false, error: false });
+    }
+    void load(getTrendingMovies, setTrending);
+    void load(getPopularMovies, setPopular);
+    void load(getTopRatedMovies, setTopRated);
+    return () => { cancelled = true; };
+  }, [isAuthenticated]);
+
+  const play = async (movie: BrowseMovie) => {
+    setPreparingMovieId(movie.id);
+    try {
+      const streamingMovie = await findStreamingMovie(movie);
+      if (!streamingMovie?.tmdbId) {
+        setNotice({ title: 'No torrent available yet', description: `“${movie.title}” is in the library, but a playable torrent is not available right now.` });
+        return;
+      }
+      const watchTmdbId = streamingMovie.tmdbId;
+      sessionStorage.setItem(`nightflex:watch-movie:${watchTmdbId}`, JSON.stringify(streamingMovie));
+      navigate(`/watch/${encodeURIComponent(watchTmdbId)}`, { state: { movie: streamingMovie } });
+    } catch { setNotice({ title: 'Availability check failed', description: 'We could not check this title right now. Please browse another movie or try again shortly.' }); }
+    finally { setPreparingMovieId(null); }
+  };
+
+  return <section className="home-page">
+    <TrendingHero movie={trending.movies[0]} loading={trending.loading} onPlay={play} preparingMovieId={preparingMovieId} />
+    {isAuthenticated && <MovieRow title="Continue Watching" {...continueWatching} onPlay={play} preparingMovieId={preparingMovieId} empty="No movies to continue watching." />}
+    <MovieRow title="Trending Now" {...trending} onPlay={play} preparingMovieId={preparingMovieId} empty="No trending movies are available right now." />
+    <MovieRow title="Most Popular" {...popular} onPlay={play} preparingMovieId={preparingMovieId} empty="No popular movies are available right now." />
+    <MovieRow title="Top Rated" {...topRated} onPlay={play} preparingMovieId={preparingMovieId} empty="No top-rated movies are available right now." />
+    <NoTorrentDialog open={Boolean(notice)} title={notice?.title ?? ''} description={notice?.description ?? ''} onClose={() => setNotice(null)} onBrowse={() => { setNotice(null); navigate('/browse'); }} />
+  </section>;
 }
