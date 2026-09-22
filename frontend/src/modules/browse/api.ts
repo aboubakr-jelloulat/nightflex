@@ -1,16 +1,17 @@
 import { apiJson } from '../../lib/client';
+import { normalizeSearchQuery, sanitizeDisplayText } from '../../lib/validation';
 
 const MOVIES_API = '/api/v1/movies';
 const WATCH_HISTORY_API = '/api/v1/watch-history';
-const SAVED_MOVIES_STORAGE_KEY = 'nightflex:saved-movies:v1';
-const MAX_SAVED_MOVIES = 100;
+const SAVED_MOVIES_API = '/api/v1/saved-movies';
 
-export type BrowseFilter = 'trending' | 'popular' | 'topRated' | 'watched' | 'continue' | 'saved';
+export type BrowseFilter = 'trending' | 'popular' | 'topRated' | 'continue' | 'saved';
 
 export interface BrowseMovie {
   id: string;
   title: string;
   posterUrl: string | null;
+  backdropUrl: string | null;
   year: string | null;
   genre: string | null;
   rating: number | null;
@@ -29,55 +30,7 @@ export interface BrowseMovie {
   size: string | null;
   seeders: number | null;
   leechers: number | null;
-}
-
-function savedMovieKey(movie: BrowseMovie): string {
-  return movie.tmdbId ?? movie.id;
-}
-
-/**
- * Saved titles are currently a browser preference; authentication tokens are
- * never stored alongside them. Keep a small bounded collection so this cannot
- * turn into an unbounded localStorage cache.
- */
-export function getSavedMovies(): BrowseMovie[] {
-  try {
-    const value = localStorage.getItem(SAVED_MOVIES_STORAGE_KEY);
-    if (!value) return [];
-    const saved = JSON.parse(value) as unknown;
-    return Array.isArray(saved)
-      ? saved.filter((movie): movie is BrowseMovie => (
-        typeof movie === 'object'
-        && movie !== null
-        && typeof (movie as BrowseMovie).id === 'string'
-        && typeof (movie as BrowseMovie).title === 'string'
-      )).slice(0, MAX_SAVED_MOVIES)
-      : [];
-  } catch {
-    return [];
-  }
-}
-
-export function isMovieSaved(movie: BrowseMovie): boolean {
-  const key = savedMovieKey(movie);
-  return getSavedMovies().some((saved) => savedMovieKey(saved) === key);
-}
-
-/** Returns true when the movie is saved after this call, false when removed. */
-export function toggleSavedMovie(movie: BrowseMovie): boolean {
-  const key = savedMovieKey(movie);
-  const saved = getSavedMovies();
-  const existingIndex = saved.findIndex((savedMovie) => savedMovieKey(savedMovie) === key);
-  const next = existingIndex >= 0
-    ? saved.filter((_, index) => index !== existingIndex)
-    : [movie, ...saved].slice(0, MAX_SAVED_MOVIES);
-  try {
-    localStorage.setItem(SAVED_MOVIES_STORAGE_KEY, JSON.stringify(next));
-  } catch {
-    // Saving is a convenience feature; quota/privacy mode must not interrupt playback.
-    return existingIndex >= 0;
-  }
-  return existingIndex < 0;
+  savedMovieId?: string;
 }
 
 interface DiscoveryMovie {
@@ -85,6 +38,7 @@ interface DiscoveryMovie {
   title?: string;
   poster_url?: string | null;
   poster_path?: string | null;
+  backdrop_path?: string | null;
   release_date?: string | null;
   vote_average?: number | null;
   overview?: string | null;
@@ -109,9 +63,11 @@ interface SearchMovie {
 
 interface WatchHistoryMovie {
   id: string;
-  movie_id: string;
+  tmdb_id: number;
   movie_title: string | null;
   movie_poster_path: string | null;
+  magnet_uri: string | null;
+  torrent_url: string | null;
   progress_seconds: number;
   movie_duration_seconds: number;
   completed: boolean;
@@ -140,6 +96,27 @@ function safeCount(value: number | null | undefined): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }
 
+/**
+ * Discovery providers supply poster hosts themselves. Keep the frontend
+ * flexible enough to render them, but never accept executable schemes or URL
+ * credentials; legacy HTTP artwork is upgraded before the browser requests it.
+ */
+function safeMediaUrl(value: string | null | undefined): string | null {
+  if (!value) return null;
+  if (/^\/(?!\/)/.test(value)) return value;
+  try {
+    const url = new URL(value.startsWith('//') ? `https:${value}` : value);
+    return url.protocol === 'https:' && url.hostname === 'image.tmdb.org' && !url.username && !url.password ? url.href : null;
+  } catch {
+    return null;
+  }
+}
+
+function tmdbBackdropUrl(path: string | null | undefined): string | null {
+  if (!path || !/^\/[A-Za-z0-9_-]+\.(?:avif|jpe?g|png|webp)$/i.test(path)) return null;
+  return `https://image.tmdb.org/t/p/original${path}`;
+}
+
 function isRecentRelease(value: string | null | undefined): boolean {
   if (!value) return false;
   const releaseDate = new Date(value);
@@ -151,13 +128,14 @@ function isRecentRelease(value: string | null | undefined): boolean {
 
 function normalizeDiscoveryMovie(movie: DiscoveryMovie): BrowseMovie {
   return {
-    id: String(movie.id ?? movie.title ?? crypto.randomUUID()),
-    title: movie.title?.trim() || 'Untitled movie',
+    id: sanitizeDisplayText(String(movie.id ?? movie.title ?? crypto.randomUUID()), 160),
+    title: sanitizeDisplayText(movie.title, 300) || 'Untitled movie',
     // Discovery already gives poster_url. poster_path is deliberately not expanded
     // here because the gateway response is the source of truth for display URLs.
-    posterUrl: movie.poster_url ?? movie.poster_path ?? null,
+    posterUrl: safeMediaUrl(movie.poster_url ?? movie.poster_path),
+    backdropUrl: tmdbBackdropUrl(movie.backdrop_path),
     year: yearFromDate(movie.release_date),
-    genre: movie.genres?.map((genre) => genre.name).filter(Boolean).join(', ') || null,
+    genre: movie.genres?.map((genre) => sanitizeDisplayText(genre.name, 48)).filter(Boolean).join(', ').slice(0, 200) || null,
     rating: safeRating(movie.vote_average),
     isNew: isRecentRelease(movie.release_date),
     is4k: false,
@@ -167,7 +145,7 @@ function normalizeDiscoveryMovie(movie: DiscoveryMovie): BrowseMovie {
     completed: false,
     lastWatchedAt: null,
     tmdbId: movie.id === undefined ? null : String(movie.id),
-    summary: movie.overview?.trim() || null,
+    summary: sanitizeDisplayText(movie.overview, 2_000) || null,
     source: null,
     torrentUrl: null,
     magnet: null,
@@ -179,10 +157,11 @@ function normalizeDiscoveryMovie(movie: DiscoveryMovie): BrowseMovie {
 
 function normalizeSearchMovie(movie: SearchMovie): BrowseMovie {
   return {
-    id: String(movie.tmdb_id ?? movie.identifier ?? movie.title ?? crypto.randomUUID()),
-    title: movie.title?.trim() || 'Untitled movie',
-    posterUrl: movie.poster ?? null,
-    year: movie.year ? String(movie.year) : null,
+    id: sanitizeDisplayText(String(movie.tmdb_id ?? movie.identifier ?? movie.title ?? crypto.randomUUID()), 160),
+    title: sanitizeDisplayText(movie.title, 300) || 'Untitled movie',
+    posterUrl: safeMediaUrl(movie.poster),
+    backdropUrl: null,
+    year: movie.year ? sanitizeDisplayText(String(movie.year), 12) || null : null,
     genre: null,
     rating: safeRating(movie.rating),
     isNew: false,
@@ -193,8 +172,8 @@ function normalizeSearchMovie(movie: SearchMovie): BrowseMovie {
     completed: false,
     lastWatchedAt: null,
     tmdbId: movie.tmdb_id === undefined ? null : String(movie.tmdb_id),
-    summary: movie.summary?.trim() || null,
-    source: movie.source?.trim() || null,
+    summary: sanitizeDisplayText(movie.summary, 2_000) || null,
+    source: sanitizeDisplayText(movie.source, 100) || null,
     torrentUrl: movie.torrent_url ?? null,
     magnet: movie.magnet ?? null,
     size: movie.size ?? null,
@@ -205,11 +184,12 @@ function normalizeSearchMovie(movie: SearchMovie): BrowseMovie {
 
 function normalizeWatchHistoryMovie(movie: WatchHistoryMovie): BrowseMovie {
   return {
-    id: movie.movie_id || movie.id,
-    title: movie.movie_title?.trim() || 'Untitled movie',
+    id: String(movie.tmdb_id),
+    title: sanitizeDisplayText(movie.movie_title, 300) || 'Untitled movie',
     // Watch History stores the display path. It may be an absolute URL or a
     // gateway-served path; do not make assumptions about an image host here.
-    posterUrl: movie.movie_poster_path ?? null,
+    posterUrl: safeMediaUrl(movie.movie_poster_path),
+    backdropUrl: null,
     year: null,
     genre: null,
     rating: null,
@@ -220,14 +200,93 @@ function normalizeWatchHistoryMovie(movie: WatchHistoryMovie): BrowseMovie {
     progressSeconds: movie.progress_seconds,
     completed: movie.completed,
     lastWatchedAt: movie.last_watched_at,
-    tmdbId: null,
+    tmdbId: String(movie.tmdb_id),
     summary: null,
     source: null,
-    torrentUrl: null,
-    magnet: null,
+    torrentUrl: movie.torrent_url,
+    magnet: movie.magnet_uri,
     size: null,
     seeders: null,
     leechers: null,
+  };
+}
+
+interface SavedMovie {
+  id: string;
+  tmdb_id: number;
+  movie_title: string | null;
+  movie_poster_path: string | null;
+  magnet_uri: string | null;
+  torrent_url: string | null;
+}
+
+interface SavedMovieResponse {
+  items: SavedMovie[];
+  total: number;
+  skip: number;
+  limit: number;
+  has_more: boolean;
+}
+
+let catalogueArtworkPromise: Promise<Map<string, BrowseMovie>> | null = null;
+
+async function getCatalogueArtwork(): Promise<Map<string, BrowseMovie>> {
+  if (!catalogueArtworkPromise) {
+    catalogueArtworkPromise = Promise.allSettled([
+      getTrendingMovies(),
+      getPopularMovies(),
+      getTopRatedMovies(),
+    ]).then((results) => {
+      const artwork = new Map<string, BrowseMovie>();
+      for (const result of results) {
+        if (result.status !== 'fulfilled') continue;
+        for (const movie of result.value) {
+          if (movie.tmdbId && movie.posterUrl && !artwork.has(movie.tmdbId)) {
+            artwork.set(movie.tmdbId, movie);
+          }
+        }
+      }
+      return artwork;
+    });
+  }
+  return catalogueArtworkPromise;
+}
+
+/** Backfills artwork omitted by older saved/history rows using public catalogue data. */
+async function hydrateMissingArtwork(movies: BrowseMovie[]): Promise<BrowseMovie[]> {
+  if (!movies.some((movie) => !movie.posterUrl && movie.tmdbId)) return movies;
+  try {
+    const artwork = await getCatalogueArtwork();
+    if (!artwork.size) return movies;
+    return movies.map((movie) => {
+      if (movie.posterUrl || !movie.tmdbId) return movie;
+      const metadata = artwork.get(movie.tmdbId);
+      if (!metadata) return movie;
+      return {
+        ...movie,
+        posterUrl: metadata.posterUrl,
+        backdropUrl: metadata.backdropUrl,
+        year: movie.year ?? metadata.year,
+        genre: movie.genre ?? metadata.genre,
+        rating: movie.rating ?? metadata.rating,
+        summary: movie.summary ?? metadata.summary,
+      };
+    });
+  } catch {
+    return movies;
+  }
+}
+
+function normalizeSavedMovie(movie: SavedMovie): BrowseMovie {
+  return {
+    id: String(movie.tmdb_id), title: sanitizeDisplayText(movie.movie_title, 300) || 'Untitled movie',
+    posterUrl: safeMediaUrl(movie.movie_poster_path), backdropUrl: null, year: null, genre: null, rating: null,
+    isNew: false, is4k: false, watched: false, progressPercentage: null,
+    progressSeconds: null, completed: false, lastWatchedAt: null,
+    tmdbId: String(movie.tmdb_id), summary: null, source: null,
+    torrentUrl: movie.torrent_url, magnet: movie.magnet_uri, size: null,
+    seeders: null, leechers: null,
+    savedMovieId: movie.id,
   };
 }
 
@@ -259,6 +318,12 @@ export async function getTopRatedMovies(): Promise<BrowseMovie[]> {
   return response.map(normalizeDiscoveryMovie);
 }
 
+/** The discovery service currently exposes one newest TMDB record, not a paginated releases feed. */
+export async function getLatestMovies(): Promise<BrowseMovie[]> {
+  const response = await apiJson<DiscoveryMovie | null>(`${MOVIES_API}/latest`);
+  return response ? [normalizeDiscoveryMovie(response)] : [];
+}
+
 export interface TorrentSearchPage {
   query: string;
   page: number;
@@ -274,12 +339,17 @@ interface TorrentSearchResponse {
 }
 
 export async function searchMovies(query: string, page = 1): Promise<TorrentSearchPage> {
+  const normalizedQuery = normalizeSearchQuery(query);
+  const normalizedPage = Number.isSafeInteger(page) && page > 0 && page <= 500 ? page : 1;
+  if (!normalizedQuery) {
+    return { query: '', page: normalizedPage, totalResults: 0, movies: [] };
+  }
   const response = await apiJson<TorrentSearchResponse>(
-    `${MOVIES_API}/search?query=${encodeURIComponent(query)}&page=${page}`,
+    `${MOVIES_API}/search?query=${encodeURIComponent(normalizedQuery)}&page=${normalizedPage}`,
   );
   return {
-    query: response.query ?? query,
-    page: response.page ?? page,
+    query: normalizeSearchQuery(response.query ?? normalizedQuery),
+    page: response.page ?? normalizedPage,
     totalResults: response.total_results ?? 0,
     movies: (response.results ?? []).map(normalizeSearchMovie),
   };
@@ -291,28 +361,72 @@ function hasTorrentSource(movie: BrowseMovie): boolean {
 
 // Find a streaming movie based on its TMDB ID or title.
 export async function findStreamingMovie(movie: BrowseMovie): Promise<BrowseMovie | null> {
-  if (movie.tmdbId && hasTorrentSource(movie)) return movie;
-
-  const { movies } = await searchMovies(movie.title);
-
-  return movies.find(
-    (candidate) => candidate.tmdbId === movie.tmdbId && hasTorrentSource(candidate),
-  ) ?? null;
+  const existingSource = hasTorrentSource(movie);
+  // A history/saved record only stores playback fields. Reuse the existing
+  // search response (without altering discovery) to restore its synopsis and
+  // poster when a matching torrent index record is still available.
+  try {
+    const { movies } = await searchMovies(movie.title);
+    const candidate = movies.find(
+      (item) => item.tmdbId === movie.tmdbId && hasTorrentSource(item),
+    );
+    if (candidate) {
+      return {
+        ...candidate,
+        id: movie.id,
+        magnet: movie.magnet ?? candidate.magnet,
+        torrentUrl: movie.torrentUrl ?? candidate.torrentUrl,
+        progressPercentage: movie.progressPercentage,
+        progressSeconds: movie.progressSeconds,
+        completed: movie.completed,
+        lastWatchedAt: movie.lastWatchedAt,
+        savedMovieId: movie.savedMovieId,
+      };
+    }
+  } catch {
+    // A saved source remains playable even when the optional metadata lookup
+    // is temporarily unavailable.
+    if (existingSource) return movie;
+    throw new Error('TORRENT_SEARCH_FAILED');
+  }
+  return existingSource ? movie : null;
 }
 
 
-export async function getWatchHistory(userId: string): Promise<BrowseMovie[]> {
+export async function getWatchHistory(): Promise<BrowseMovie[]> {
   const response = await apiJson<WatchHistoryResponse>(
-    `${WATCH_HISTORY_API}/user/${encodeURIComponent(userId)}?offset=0&limit=20`,
+    `${WATCH_HISTORY_API}/me?offset=0&limit=20`,
   );
-  return response.items.map(normalizeWatchHistoryMovie);
+  return hydrateMissingArtwork(response.items.map(normalizeWatchHistoryMovie));
+}
+
+export async function getSavedMovies(): Promise<BrowseMovie[]> {
+  const response = await apiJson<SavedMovieResponse>(`${SAVED_MOVIES_API}/me?offset=0&limit=100`);
+  return hydrateMissingArtwork(response.items.map(normalizeSavedMovie));
+}
+
+export async function saveMovie(movie: BrowseMovie): Promise<void> {
+  const tmdbId = Number(movie.tmdbId ?? movie.id);
+  if (!Number.isSafeInteger(tmdbId) || tmdbId <= 0) throw new Error('SAVE_UNAVAILABLE');
+  await apiJson(`${SAVED_MOVIES_API}/`, {
+    method: 'POST',
+    body: JSON.stringify({ tmdb_id: tmdbId, movie_title: movie.title, movie_poster_path: movie.posterUrl,
+      magnet_uri: movie.magnet, torrent_url: movie.torrentUrl }),
+  });
+}
+
+export async function removeSavedMovie(savedMovieId: string): Promise<void> {
+  await apiJson(`${SAVED_MOVIES_API}/${encodeURIComponent(savedMovieId)}`, { method: 'DELETE' });
 }
 
 export async function getMoviesForFilter(
   filter: BrowseFilter,
   userId: string | null,
 ): Promise<BrowseMovie[]> {
-  if (filter === 'saved') return getSavedMovies();
+  if (filter === 'saved') {
+    if (!userId) throw new Error('AUTHENTICATION_REQUIRED');
+    return getSavedMovies();
+  }
   if (filter === 'trending') return getTrendingMovies();
   if (filter === 'popular') return getPopularMovies();
   if (filter === 'topRated') return getTopRatedMovies();
@@ -321,7 +435,7 @@ export async function getMoviesForFilter(
     throw new Error('AUTHENTICATION_REQUIRED');
   }
 
-  const history = await getWatchHistory(userId);
+  const history = await getWatchHistory();
   return filter === 'continue'
     ? history.filter((movie) => !movie.completed && (movie.progressSeconds ?? 0) > 0)
     : history;

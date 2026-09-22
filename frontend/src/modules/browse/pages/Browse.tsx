@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../../hooks/auth/useAuth';
+import { NoTorrentDialog } from '../../../components/NoTorrentDialog';
 import {
   getMoviesForFilter,
   findStreamingMovie,
@@ -11,13 +12,13 @@ import {
 import { FilterTabs } from '../components/FilterTabs';
 import { MovieCard } from '../components/MovieCard';
 import { SearchBar } from '../components/SearchBar';
+import { normalizeSearchQuery } from '../../../lib/validation';
 import '../browse.css';
 
 const filterLabels: Record<BrowseFilter, string> = {
   trending: 'Trending Now',
   popular: 'Most Popular',
   topRated: 'Top Rated',
-  watched: 'Watched',
   continue: 'Continue Watching',
   saved: 'Saved',
 };
@@ -38,7 +39,7 @@ export function Browse() {
   const [movies, setMovies] = useState<BrowseMovie[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<'auth' | 'request' | null>(null);
-  const [playError, setPlayError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{ title: string; description: string } | null>(null);
   const [preparingMovieId, setPreparingMovieId] = useState<string | null>(null);
 
   const userId = userIdFromAccessToken(accessToken);
@@ -69,26 +70,26 @@ export function Browse() {
   };
 
   const handleSearch = () => {
-    const searchQuery = query.trim().slice(0, 100);
+    const searchQuery = normalizeSearchQuery(query);
     if (!searchQuery) return;
     navigate(`/search?query=${encodeURIComponent(searchQuery)}&page=1`);
   };
 
   const handlePlay = async (movie: BrowseMovie) => {
     setPreparingMovieId(movie.id);
-    setPlayError(null);
     try {
       const streamingMovie = await findStreamingMovie(movie);
-      if (!streamingMovie?.tmdbId || !streamingMovie.posterUrl) {
-        setPlayError('A stream is not available for this title yet. Try another movie or search result.');
+      if (!streamingMovie?.tmdbId) {
+        setNotice({ title: 'No torrent available yet', description: `“${movie.title}” does not have a playable torrent at the moment.` });
         return;
       }
 
-      const storageKey = `nightflex:watch-movie:${streamingMovie.tmdbId}`;
+      const watchTmdbId = streamingMovie.tmdbId;
+      const storageKey = `nightflex:watch-movie:${watchTmdbId}`;
       sessionStorage.setItem(storageKey, JSON.stringify(streamingMovie));
-      navigate(`/watch/${encodeURIComponent(streamingMovie.tmdbId)}`, { state: { movie: streamingMovie } });
+      navigate(`/watch/${encodeURIComponent(watchTmdbId)}`, { state: { movie: streamingMovie } });
     } catch {
-      setPlayError('We couldn’t check streaming availability. Please try again.');
+      setNotice({ title: 'Availability check failed', description: 'We could not check this title right now. Please try another movie shortly.' });
     } finally {
       setPreparingMovieId(null);
     }
@@ -106,8 +107,6 @@ export function Browse() {
 
       <SearchBar value={query} onChange={setQuery} onSubmit={handleSearch} />
       <FilterTabs activeFilter={activeFilter} onChange={handleFilterChange} />
-
-      {playError && <div className="browse-inline-error" role="alert">{playError}</div>}
 
       <div className="browse-results-header">
         <h2>{sectionTitle}</h2>
@@ -128,10 +127,12 @@ export function Browse() {
               movie={movie}
               onPlay={handlePlay}
               isPreparing={preparingMovieId === movie.id}
+              showProgress={activeFilter === 'continue'}
             />
           ))}
         </div>
       )}
+      <NoTorrentDialog open={Boolean(notice)} title={notice?.title ?? ''} description={notice?.description ?? ''} onClose={() => setNotice(null)} onBrowse={() => setNotice(null)} />
     </section>
   );
 }
