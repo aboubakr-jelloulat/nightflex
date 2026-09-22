@@ -25,12 +25,4 @@ RUN addgroup --system --gid 1001 nightflex && \
 
 EXPOSE 8001
 
-CMD sh -c '\
-    mkdir -p "${DOWNLOAD_PATH:-/tmp/nightflex/movies}" && \
-    chown -R nightflex:nightflex "${DOWNLOAD_PATH:-/tmp/nightflex/movies}" && \
-    exec gosu nightflex uvicorn \
-        src.main:app \
-        --host 0.0.0.0 \
-        --port 8001 \
-        --reload \
-    '
+CMD ["sh", "-c", "mkdir -p \"${DOWNLOAD_PATH:-/tmp/nightflex/movies}\" && chown -R nightflex:nightflex \"${DOWNLOAD_PATH:-/tmp/nightflex/movies}\" && exec gosu nightflex uvicorn src.main:app --host 0.0.0.0 --port 8001"]
