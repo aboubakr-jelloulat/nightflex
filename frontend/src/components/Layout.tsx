@@ -10,20 +10,38 @@ export function Layout() {
   const { pathname } = useLocation();
   const splitPages = ['/login', '/register'];
   const isSplit = splitPages.includes(pathname);
+  const primaryNavigation = navItems.filter((item) => item.label === 'Home' || item.label === 'Browse');
+  const accountNavigation = navItems.filter((item) => item.label !== 'Home' && item.label !== 'Browse');
+  const isActive = (path: string) => path === '/' ? pathname === '/' || pathname === '/dashboard' : pathname.startsWith(path);
 
   return (
     <div className="min-h-screen flex flex-col bg-[#0A0A0B]">
-      <nav className="w-full h-[52px] bg-[#0A0A0B] border-b border-[#202024]">
-        <div className="max-w-[1440px] mx-auto px-5 sm:px-10 h-full flex items-center justify-between">
-          <Link to="/" className="nightflex-logo text-[21px] text-[#F12637]">
-            Nightflex
-          </Link>
-          <div className="flex items-center gap-5">
-            {navItems.map((item) => (
+      <nav className="relative z-50 w-full min-h-[60px] border-b border-white/7 bg-[#0B0C10]/95 shadow-[0_8px_28px_rgba(0,0,0,.18)] backdrop-blur-xl">
+        <div className="max-w-[1440px] mx-auto px-4 sm:px-10 h-full flex items-center justify-between gap-2 sm:gap-4">
+          <div className="flex min-w-0 items-center gap-2 sm:gap-7">
+            <Link to="/" className="nightflex-logo shrink-0 text-[14px] min-[421px]:text-[16px] sm:text-[21px] text-[#F12637]">
+              Nightflex
+            </Link>
+            <div className="flex min-w-0 items-center gap-0.5 sm:gap-2">
+              {primaryNavigation.map((item) => (
+                <Link
+                  key={item.path}
+                  to={item.path}
+                  aria-current={isActive(item.path) ? 'page' : undefined}
+                  className={isActive(item.path) ? 'rounded-md bg-white/8 px-1 max-[420px]:text-[11px] min-[421px]:px-2 sm:px-3 py-2 text-[12px] sm:text-[14px] font-semibold text-[#F5F4F1] shadow-[inset_0_-1px_0_#E51D2D] transition-colors' : 'rounded-md px-1 max-[420px]:text-[11px] min-[421px]:px-2 sm:px-3 py-2 text-[12px] sm:text-[14px] text-[#979AAA] hover:bg-white/5 hover:text-[#F5F4F1] transition-colors'}
+                >
+                  {item.label}
+                </Link>
+              ))}
+            </div>
+          </div>
+          <div className="flex shrink-0 items-center gap-1 sm:gap-3">
+            {accountNavigation.map((item) => (
               <Link
                 key={item.path}
                 to={item.path}
-                className="text-[15px] text-[#9A9AA0] hover:text-[#F5F5F5] transition-colors"
+                aria-current={isActive(item.path) ? 'page' : undefined}
+                className={item.label === 'Register' ? 'rounded-lg bg-[#E51D2D] px-2 sm:px-3 py-2 text-[12px] sm:text-[13px] font-bold text-white shadow-[0_6px_16px_rgba(229,29,45,.2)] hover:bg-[#F23545] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F5F4F1] transition-colors' : 'rounded-md px-1 max-[420px]:text-[12px] sm:px-2 py-2 text-[13px] sm:text-[14px] text-[#B7B9C3] hover:bg-white/5 hover:text-[#F5F4F1] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#E51D2D] transition-colors'}
               >
                 {item.label}
               </Link>

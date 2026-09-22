@@ -5,13 +5,13 @@ interface Tokens {
   refreshToken: string | null;
 }
 
-const configuredApiUrl = import.meta.env.VITE_API_URL?.trim();
-
 /**
- * All browser API traffic is routed through Traefik. Keep this as an origin
- * (without /api/v1) so service modules cannot bypass the shared entrypoint.
+ * All browser API traffic stays on this origin and goes through the public
+ * gateway. A build-time URL override would let a compromised configuration
+ * receive bearer tokens, so frontend code deliberately has no cross-origin
+ * API escape hatch.
  */
-export const API_BASE_URL = (configuredApiUrl || 'http://localhost:8008').replace(/\/+$/, '');
+export const API_BASE_URL = window.location.origin;
 const AUTH_API = '/api/v1/auth';
 
 /**
@@ -20,23 +20,111 @@ const AUTH_API = '/api/v1/auth';
  * relative URL would otherwise incorrectly point at the Vite/nginx origin.
  */
 export function apiUrl(path: string): string {
-  if (!path.startsWith('/api/v1/')) {
+  if (!/^\/api\/v1(?:\/|$)/.test(path)) {
     throw new Error('API requests must use a versioned Traefik route');
   }
-  return `${API_BASE_URL}${path}`;
+  const url = new URL(path, API_BASE_URL);
+  if (url.origin !== API_BASE_URL) {
+    throw new Error('API requests must remain same-origin');
+  }
+  return url.href;
 }
 
 let getTokens: () => Tokens = () => ({ accessToken: null, refreshToken: null });
 let notifyTokensRefreshed: (tokens: TokenResponse) => void = () => undefined;
+let notifyAuthenticationInvalid: () => void = () => undefined;
 
 let refreshPromise: Promise<TokenResponse> | null = null;
+
+let currentStreamAccessToken: string | null = null;
+let streamWorkerListenerInstalled = false;
+
+function publishStreamAccessToken(): void {
+  if (!('serviceWorker' in navigator)) return;
+  void navigator.serviceWorker.ready.then((registration) => {
+    (navigator.serviceWorker.controller ?? registration.active)?.postMessage({
+      type: 'NIGHTFLEX_STREAM_TOKEN_UPDATE',
+      accessToken: currentStreamAccessToken,
+    });
+  }).catch(() => undefined);
+}
+
+/**
+ * Delivers the token to the controlling worker and waits for its acknowledgement.
+ * Watch uses this just before it creates a native media request, which closes
+ * the activation race that can occur immediately after sign-in or a reload.
+ */
+export async function authorizeStreamWorker(): Promise<void> {
+  if (!('serviceWorker' in navigator)) throw new Error('STREAM_AUTH_UNSUPPORTED');
+  if (!currentStreamAccessToken) throw new Error('STREAM_AUTH_UNAVAILABLE');
+  const registration = await Promise.race<ServiceWorkerRegistration | null>([
+    navigator.serviceWorker.ready,
+    new Promise((resolve) => window.setTimeout(() => resolve(null), 2500)),
+  ]);
+  const worker = navigator.serviceWorker.controller ?? registration?.active;
+  if (!worker) throw new Error('STREAM_AUTH_UNAVAILABLE');
+
+  await new Promise<void>((resolve, reject) => {
+    const channel = new MessageChannel();
+    const timer = window.setTimeout(() => reject(new Error('STREAM_AUTH_UNAVAILABLE')), 1500);
+    channel.port1.onmessage = (event) => {
+      window.clearTimeout(timer);
+      if (event.data?.type === 'NIGHTFLEX_STREAM_TOKEN_ACK') resolve();
+      else reject(new Error('STREAM_AUTH_UNAVAILABLE'));
+    };
+    worker.postMessage({
+      type: 'NIGHTFLEX_STREAM_TOKEN_UPDATE',
+      accessToken: currentStreamAccessToken,
+    }, [channel.port2]);
+  });
+}
+
+/**
+ * A video element cannot set Authorization itself. The same-origin service
+ * worker asks the active page for this in-memory token only when it handles a
+ * stream request; it never persists or returns the token to another origin.
+ */
+export function setStreamAccessToken(accessToken: string | null): void {
+  currentStreamAccessToken = accessToken;
+  if (!('serviceWorker' in navigator)) return;
+  publishStreamAccessToken();
+  if (streamWorkerListenerInstalled) return;
+  streamWorkerListenerInstalled = true;
+  navigator.serviceWorker.addEventListener('message', (event) => {
+    if (event.source !== navigator.serviceWorker.controller) return;
+    const data = event.data as { type?: string; requestId?: string } | null;
+    if (data?.type === 'NIGHTFLEX_STREAM_TOKEN_REQUEST' && data.requestId) {
+      event.source?.postMessage({
+        type: 'NIGHTFLEX_STREAM_TOKEN_RESPONSE',
+        requestId: data.requestId,
+        accessToken: currentStreamAccessToken,
+      });
+    }
+  });
+  void navigator.serviceWorker.register('/stream-auth-worker.js').catch(() => {
+    // API fetches still work; the Watch page provides a clear stream error.
+  });
+}
+
+export async function waitForStreamAuthorization(): Promise<void> {
+  if (!('serviceWorker' in navigator)) throw new Error('STREAM_AUTH_UNSUPPORTED');
+  const registration = await Promise.race<ServiceWorkerRegistration | null>([
+    navigator.serviceWorker.ready,
+    new Promise((resolve) => window.setTimeout(() => resolve(null), 2500)),
+  ]);
+  if (!registration || !navigator.serviceWorker.controller) {
+    throw new Error('STREAM_AUTH_UNAVAILABLE');
+  }
+}
 
 export function setAuthClientHandlers(handlers: {
   getTokens: () => Tokens;
   onTokensRefreshed: (tokens: TokenResponse) => void;
+  onAuthenticationInvalid?: () => void;
 }) {
   getTokens = handlers.getTokens;
   notifyTokensRefreshed = handlers.onTokensRefreshed;
+  notifyAuthenticationInvalid = handlers.onAuthenticationInvalid ?? (() => undefined);
 }
 
 async function callRefreshOnce(refreshToken: string): Promise<TokenResponse> {
@@ -53,9 +141,10 @@ async function callRefreshOnce(refreshToken: string): Promise<TokenResponse> {
 
 function callRefresh(refreshToken: string): Promise<TokenResponse> {
   if (!refreshPromise) {
-    refreshPromise = callRefreshOnce(refreshToken).catch((err) => {
+    refreshPromise = callRefreshOnce(refreshToken).finally(() => {
+      // Coalesce only concurrent refreshes. A later expiry must never reuse
+      // an earlier access token response.
       refreshPromise = null;
-      throw err;
     });
   }
   return refreshPromise;
@@ -78,6 +167,16 @@ export class RefreshError extends Error {
   }
 }
 
+export class ApiError extends Error {
+  status: number;
+
+  constructor(status: number, detail: string) {
+    super(detail);
+    this.name = 'ApiError';
+    this.status = status;
+  }
+}
+
 export async function apiFetch(path: string, init: RequestInit = {}): Promise<Response> {
   const { accessToken, refreshToken } = getTokens();
   const url = apiUrl(path);
@@ -87,12 +186,21 @@ export async function apiFetch(path: string, init: RequestInit = {}): Promise<Re
     return response;
   }
 
-  const refreshed = await callRefresh(refreshToken);
+  let refreshed: TokenResponse;
+  try {
+    refreshed = await callRefresh(refreshToken);
+  } catch (error) {
+    notifyAuthenticationInvalid();
+    throw error;
+  }
   notifyTokensRefreshed(refreshed);
   response = await fetch(
     url,
     withAuthorization(init, refreshed.access_token),
   );
+  if (response.status === 401) {
+    notifyAuthenticationInvalid();
+  }
   return response;
 }
 
@@ -120,7 +228,7 @@ export async function apiJson<T>(path: string, init: RequestInit = {}): Promise<
     } catch {
       detail = `Request failed (${response.status})`;
     }
-    throw new Error(detail);
+    throw new ApiError(response.status, detail);
   }
 
   return response.json();
@@ -143,7 +251,7 @@ export async function apiSend<T>(path: string, init: RequestInit = {}): Promise<
     } catch {
       detail = `Request failed (${response.status})`;
     }
-    throw new Error(detail);
+    throw new ApiError(response.status, detail);
   }
 
   return response.json();
