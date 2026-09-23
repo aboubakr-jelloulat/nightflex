@@ -1,18 +1,20 @@
 import asyncio
-import mimetypes
+import logging
 import re
 import uuid
 from collections.abc import AsyncIterator
 from pathlib import Path
+from typing import Any
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Request, Response as FastAPIResponse
-from fastapi.responses import FileResponse, Response, StreamingResponse
+from fastapi.responses import Response, StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from infrastructure.db.database import get_db
 from infrastructure.db.repository import get_by_tmdb_id
 from src.api.routes.torrent import DOWNLOAD_PATH, TorrentPayload, get_job, save_job, start_torrent
 from src.core.auth import CurrentUser, get_current_user
+from src.core.job_store import get_handle
 from src.services.remux_on_fly import mkv_to_fmp4_stream
 
 router = APIRouter(prefix="/stream", tags=["stream"])
@@ -21,6 +23,11 @@ WAIT_TIMEOUT = 300
 POLL_INTERVAL = 3
 FILE_CHUNK_SIZE = 1024 * 1024
 SUPPORTED_VIDEO_SUFFIXES = {".mp4", ".mkv"}
+MOOV_START_BYTES = 10 * 1024 * 1024
+MOOV_END_BYTES = 15 * 1024 * 1024
+READ_AHEAD_PIECES = 5
+PIECE_WAIT_INTERVAL = 0.5
+logger = logging.getLogger(__name__)
 
 
 def find_video_file(job: dict) -> Path | None:
@@ -107,50 +114,238 @@ def parse_byte_range(range_header: str, file_size: int) -> tuple[int, int]:
     return max(file_size - suffix_length, 0), file_size - 1
 
 
-async def iter_file_range(path: Path, start: int, length: int) -> AsyncIterator[bytes]:
-    """Read only the requested interval and keep blocking disk reads off the loop."""
-    with path.open("rb") as file:
-        file.seek(start)
-        remaining = length
-        while remaining > 0:
-            chunk = await asyncio.to_thread(file.read, min(FILE_CHUNK_SIZE, remaining))
-            if not chunk:
-                break
-            remaining -= len(chunk)
-            yield chunk
+def get_piece_for_byte_offset(byte_offset: int, piece_length: int) -> int:
+    """Map a torrent-relative byte offset to its libtorrent piece index."""
+    if byte_offset < 0 or piece_length <= 0:
+        raise ValueError("byte offset and piece length must be valid")
+    return byte_offset // piece_length
 
 
-def media_type_for(path: Path) -> str:
-    return mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+def check_moov_position(file_path: Path) -> str:
+    """Locate an MP4 moov atom in the portions useful for progressive playback."""
+    try:
+        file_size = file_path.stat().st_size
+        if file_size <= 0:
+            return "not_found"
+        with file_path.open("rb") as file:
+            if b"moov" in file.read(min(MOOV_START_BYTES, file_size)):
+                return "start"
+            if file_size > MOOV_START_BYTES:
+                file.seek(max(file_size - MOOV_END_BYTES, 0))
+                if b"moov" in file.read(MOOV_END_BYTES):
+                    return "end"
+    except OSError:
+        return "not_found"
+    return "not_found"
 
 
-async def serve_mp4(path: Path, request: Request, range_header: str | None):
-    file_size = path.stat().st_size
-    media_type = media_type_for(path)
-    base_headers = {"Accept-Ranges": "bytes", "Cache-Control": "no-store"}
+def _torrent_file_metadata(handle: Any, video_path: Path, job: dict) -> tuple[int, int, int, int] | None:
+    """Return final file size, torrent file offset, piece length and piece count."""
+    try:
+        info = handle.torrent_file()
+        files = info.files()
+        piece_length = int(info.piece_length())
+        piece_count = int(info.num_pieces())
+        if piece_length <= 0 or piece_count <= 0:
+            return None
 
-    if not range_header:
-        if request.method == "HEAD":
-            return FastAPIResponse(
-                status_code=200,
-                media_type=media_type,
-                headers={**base_headers, "Content-Length": str(file_size)},
+        root = Path(job.get("download_path") or DOWNLOAD_PATH)
+        try:
+            relative_path = video_path.relative_to(root).as_posix()
+        except ValueError:
+            relative_path = video_path.name
+
+        fallback_index: int | None = None
+        for index in range(files.num_files()):
+            torrent_path = Path(files.file_path(index)).as_posix()
+            if torrent_path == relative_path:
+                return (
+                    int(files.file_size(index)),
+                    int(files.file_offset(index)),
+                    piece_length,
+                    piece_count,
+                )
+            if torrent_path == video_path.name or torrent_path.endswith(f"/{video_path.name}"):
+                fallback_index = index
+
+        if fallback_index is not None:
+            return (
+                int(files.file_size(fallback_index)),
+                int(files.file_offset(fallback_index)),
+                piece_length,
+                piece_count,
             )
-        return FileResponse(path, media_type=media_type, headers=base_headers)
+    except (AttributeError, OSError, RuntimeError, TypeError, ValueError):
+        logger.exception("Could not read torrent metadata for %s", video_path)
+    return None
 
-    start, end = parse_byte_range(range_header, file_size)
-    content_length = end - start + 1
+
+def _prioritize_pieces(handle: Any, pieces: range) -> list[int]:
+    """Urgently request pieces, retaining the last successful requests for logging."""
+    requested: list[int] = []
+    for piece in pieces:
+        try:
+            handle.set_piece_deadline(piece, 0)
+            handle.piece_priority(piece, 7)
+            requested.append(piece)
+        except (AttributeError, RuntimeError, TypeError, ValueError):
+            logger.warning("Could not prioritize torrent piece %s", piece, exc_info=True)
+    return requested
+
+
+def _prioritize_file_tails(handle: Any, file_offset: int, file_size: int, piece_length: int, piece_count: int) -> None:
+    """Keep the MP4 header and tail hot so metadata is available as early as possible."""
+    if file_size <= 0:
+        return
+
+    ranges = (
+        (file_offset, file_offset + min(MOOV_START_BYTES, file_size) - 1),
+        (file_offset + max(file_size - MOOV_END_BYTES, 0), file_offset + file_size - 1),
+    )
+    for start, end in ranges:
+        first = max(get_piece_for_byte_offset(start, piece_length), 0)
+        last = min(get_piece_for_byte_offset(end, piece_length), piece_count - 1)
+        if first <= last:
+            _prioritize_pieces(handle, range(first, last + 1))
+
+
+def _piece_available(handle: Any, piece: int) -> bool:
+    try:
+        return bool(handle.have_piece(piece))
+    except (AttributeError, RuntimeError, TypeError, ValueError):
+        return False
+
+
+async def _wait_for_piece(
+    handle: Any,
+    piece: int,
+    last_piece: int,
+    request_start: int,
+    request_end: int,
+) -> None:
+    """Wait for one missing piece without ending the HTTP response prematurely."""
+    requested = _prioritize_pieces(handle, range(piece, min(piece + READ_AHEAD_PIECES + 1, last_piece + 1)))
+    missing = [candidate for candidate in requested if not _piece_available(handle, candidate)]
+    if missing:
+        logger.info(
+            "User requested bytes %s-%s, missing pieces %s; setting deadline and waiting...",
+            request_start,
+            request_end,
+            missing,
+        )
+
+    waited = 0.0
+    while not _piece_available(handle, piece):
+        await asyncio.sleep(PIECE_WAIT_INTERVAL)
+        waited += PIECE_WAIT_INTERVAL
+        if waited >= 60:
+            logger.warning(
+                "Still waiting for torrent piece %s for requested bytes %s-%s; keeping response open",
+                piece,
+                request_start,
+                request_end,
+            )
+            _prioritize_pieces(handle, range(piece, min(piece + READ_AHEAD_PIECES + 1, last_piece + 1)))
+            waited = 0.0
+
+
+async def _wait_for_physical_bytes(path: Path, required_end: int) -> None:
+    """Do not treat a temporarily short, growing file as end-of-stream."""
+    while True:
+        try:
+            if path.stat().st_size >= required_end:
+                return
+        except OSError:
+            pass
+        await asyncio.sleep(0.2)
+
+
+async def iter_growing_file_range(
+    path: Path,
+    start: int,
+    end: int,
+    handle: Any | None,
+    file_offset: int,
+    piece_length: int | None,
+    last_piece: int | None,
+) -> AsyncIterator[bytes]:
+    """Yield a range from a growing torrent file, waiting at every missing piece."""
+    position = start
+    with path.open("rb") as file:
+        while position <= end:
+            piece_end = end
+            if handle is not None and piece_length and last_piece is not None:
+                piece = get_piece_for_byte_offset(file_offset + position, piece_length)
+                await _wait_for_piece(handle, piece, last_piece, start, end)
+                piece_end = min(end, ((piece + 1) * piece_length) - file_offset - 1)
+
+            required_end = piece_end + 1
+            await _wait_for_physical_bytes(path, required_end)
+            file.seek(position)
+            bytes_in_piece = piece_end - position + 1
+            while bytes_in_piece > 0:
+                chunk = await asyncio.to_thread(file.read, min(FILE_CHUNK_SIZE, bytes_in_piece))
+                if not chunk:
+                    await asyncio.sleep(0.2)
+                    file.seek(position)
+                    continue
+                position += len(chunk)
+                bytes_in_piece -= len(chunk)
+                yield chunk
+
+
+async def serve_growing_mp4(
+    job_id: str,
+    job: dict,
+    path: Path,
+    request: Request,
+    range_header: str | None,
+):
+    """Serve a growing MP4 using real HTTP ranges and libtorrent piece scheduling."""
+    handle = get_handle(job_id)
+    metadata = _torrent_file_metadata(handle, path, job) if handle is not None else None
+    if metadata:
+        total_size, file_offset, piece_length, piece_count = metadata
+        _prioritize_file_tails(handle, file_offset, total_size, piece_length, piece_count)
+    else:
+        try:
+            total_size = path.stat().st_size
+        except OSError:
+            raise HTTPException(404, "Video file not found") from None
+        file_offset = 0
+        piece_length = None
+        piece_count = None
+
+    if total_size <= 0:
+        raise HTTPException(503, "Video file is still being prepared")
+
+    if range_header:
+        start, end = parse_byte_range(range_header, total_size)
+    else:
+        start, end = 0, total_size - 1
+
     headers = {
-        **base_headers,
-        "Content-Length": str(content_length),
-        "Content-Range": f"bytes {start}-{end}/{file_size}",
+        "Accept-Ranges": "bytes",
+        "Cache-Control": "no-store",
+        "Content-Length": str(end - start + 1),
+        "Content-Range": f"bytes {start}-{end}/{total_size}",
     }
     if request.method == "HEAD":
-        return FastAPIResponse(status_code=206, media_type=media_type, headers=headers)
+        return FastAPIResponse(status_code=206, media_type="video/mp4", headers=headers)
+
+    if handle is not None and piece_length and piece_count:
+        first_piece = get_piece_for_byte_offset(file_offset + start, piece_length)
+        last_piece = min(get_piece_for_byte_offset(file_offset + end, piece_length), piece_count - 1)
+        await _wait_for_piece(handle, first_piece, last_piece, start, end)
+        moov_position = check_moov_position(path)
+        logger.info("Serving %s as a growing MP4 (moov atom: %s)", path.name, moov_position)
+    else:
+        last_piece = None
+
     return StreamingResponse(
-        iter_file_range(path, start, content_length),
+        iter_growing_file_range(path, start, end, handle, file_offset, piece_length, last_piece),
         status_code=206,
-        media_type=media_type,
+        media_type="video/mp4",
         headers=headers,
     )
 
@@ -193,7 +388,7 @@ async def english_subtitle(job_id: str, _: CurrentUser = Depends(get_current_use
     return Response(content, media_type="text/vtt; charset=utf-8")
 
 
-@router.api_route("/watch/{job_id}", methods=["GET", "HEAD"])
+@router.api_route("/watch/{job_id}", methods=["GET", "HEAD"], include_in_schema=False)
 async def watch_stream(
     job_id: str,
     request: Request,
@@ -219,4 +414,9 @@ async def watch_stream(
             headers={"Accept-Ranges": "none", "Cache-Control": "no-store"},
         )
 
-    return await serve_mp4(video_path, request, range_header)
+    return await serve_growing_mp4(job_id, job, video_path, request, range_header)
+
+
+# Keep the existing /watch URL for the native-player authentication worker,
+# and expose the concise stream endpoint for API consumers.
+router.add_api_route("/{job_id}", watch_stream, methods=["GET", "HEAD"], name="stream_media")
