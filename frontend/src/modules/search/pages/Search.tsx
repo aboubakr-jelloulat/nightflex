@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
+import { NoTorrentDialog } from '../../../components/NoTorrentDialog';
 import { findStreamingMovie, searchMovies, type BrowseMovie, type TorrentSearchPage } from '../../browse/api';
 import { MovieCard } from '../../browse/components/MovieCard';
 import { SearchBar } from '../../browse/components/SearchBar';
+import { normalizeSearchQuery } from '../../../lib/validation';
 import '../../browse/browse.css';
 
 function pageFromParam(value: string | null): number {
@@ -13,14 +15,14 @@ function pageFromParam(value: string | null): number {
 export function Search() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const query = searchParams.get('query')?.trim().slice(0, 100) ?? '';
+  const query = normalizeSearchQuery(searchParams.get('query') ?? '');
   const page = pageFromParam(searchParams.get('page'));
   const [input, setInput] = useState(query);
   const [result, setResult] = useState<TorrentSearchPage | null>(null);
   const [isLoading, setIsLoading] = useState(Boolean(query));
   const [error, setError] = useState(false);
   const [preparingMovieId, setPreparingMovieId] = useState<string | null>(null);
-  const [playError, setPlayError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{ title: string; description: string } | null>(null);
 
   useEffect(() => setInput(query), [query]);
 
@@ -35,8 +37,7 @@ export function Search() {
 
     setIsLoading(true);
     setError(false);
-    // call searchMovies 
-    void searchMovies(query, page) 
+    void searchMovies(query, page)
       .then((searchResult) => {
         if (!cancelled) setResult(searchResult);
       })
@@ -50,11 +51,10 @@ export function Search() {
         if (!cancelled) setIsLoading(false);
       });
     return () => { cancelled = true; };
-  }, [page, query]); // [page, query] dependency array ensures that the effect runs whenever the page or query changes
+  }, [page, query]);
 
-  
   const submitSearch = () => {
-    const nextQuery = input.trim().slice(0, 100);
+    const nextQuery = normalizeSearchQuery(input);
     if (!nextQuery) return;
     setSearchParams({ query: nextQuery, page: '1' });
   };
@@ -66,25 +66,47 @@ export function Search() {
   // handlePlay function to find streaming movie 
   const handlePlay = async (movie: BrowseMovie) => {
     setPreparingMovieId(movie.id);
-    setPlayError(null);
     try {
       const streamingMovie = await findStreamingMovie(movie);
-      if (!streamingMovie?.tmdbId || !streamingMovie.posterUrl) {
-        setPlayError('A stream is not available for this title yet. Try another result.');
+      if (!streamingMovie?.tmdbId) {
+        setNotice({ title: 'No torrent available yet', description: `“${movie.title}” is not streamable from the current torrent results.` });
         return;
       }
-      // sessionStorage is used to store the streaming movie data so that it can be accessed on the watch page to send the data to the other page
-      sessionStorage.setItem(`nightflex:watch-movie:${streamingMovie.tmdbId}`, JSON.stringify(streamingMovie));
-      navigate(`/watch/${encodeURIComponent(streamingMovie.tmdbId)}`, { state: { movie: streamingMovie } });
+      const watchTmdbId = streamingMovie.tmdbId;
+      sessionStorage.setItem(`nightflex:watch-movie:${watchTmdbId}`, JSON.stringify(streamingMovie));
+      navigate(`/watch/${encodeURIComponent(watchTmdbId)}`, { state: { movie: streamingMovie } });
     } catch {
-      setPlayError('We couldn’t check streaming availability. Please try again.');
+      setNotice({ title: 'Availability check failed', description: 'We could not check this title right now. Please browse another movie shortly.' });
     } finally {
       setPreparingMovieId(null);
     }
   };
 
   const movies = result?.movies ?? [];
-  const canGoNext = movies.length > 0;
+  const totalPages = Math.min(500, Math.max(page, Math.ceil((result?.totalResults ?? 0) / 20)));
+  const canGoNext = page < totalPages;
+  const pageStart = Math.max(1, page - 2);
+  const pageEnd = Math.min(totalPages, page + 2);
+  const visiblePages = Array.from({ length: Math.max(0, pageEnd - pageStart + 1) }, (_, index) => pageStart + index);
+
+  const pagination = totalPages > 1 && (
+    <nav className="browse-pagination" aria-label="Search pages">
+      <button type="button" onClick={() => changePage(page - 1)} disabled={page === 1}>Previous</button>
+      {pageStart > 1 && <><button type="button" onClick={() => changePage(1)} aria-label="Page 1">1</button><span aria-hidden="true">…</span></>}
+      {visiblePages.map((pageNumber) => (
+        <button
+          key={pageNumber}
+          type="button"
+          onClick={() => changePage(pageNumber)}
+          className={pageNumber === page ? 'browse-pagination__page browse-pagination__page--active' : 'browse-pagination__page'}
+          aria-current={pageNumber === page ? 'page' : undefined}
+          aria-label={`Page ${pageNumber}`}
+        >{pageNumber}</button>
+      ))}
+      {pageEnd < totalPages && <><span aria-hidden="true">…</span><button type="button" onClick={() => changePage(totalPages)} aria-label={`Page ${totalPages}`}>{totalPages}</button></>}
+      <button type="button" onClick={() => changePage(page + 1)} disabled={!canGoNext}>Next</button>
+    </nav>
+  );
 
   return (
     <section className="browse-page browse-search-page">
@@ -95,26 +117,21 @@ export function Search() {
 
       <SearchBar value={input} onChange={setInput} onSubmit={submitSearch} />
 
-      {playError && <div className="browse-inline-error" role="alert">{playError}</div>}
-
       {query && <div className="browse-results-header"><h2>Results for “{query}”</h2>{!isLoading && !error && <span>{result?.totalResults ?? 0} results</span>}</div>}
 
       {!query ? <div className="browse-state">Enter a title to search the torrent index.</div> : isLoading ? (
         <div className="browse-grid" aria-label="Searching titles">{Array.from({ length: 12 }, (_, index) => <div className="browse-skeleton" key={index} />)}</div>
       ) : error ? <div className="browse-state browse-state--error">We couldn’t search the torrent index. Please try again.</div> : movies.length === 0 ? (
-        <div className="browse-state">No results for “{query}”. Try another title.</div>
+        <><div className="browse-state">No torrent results for “{query}” on this page. Try another page or title.</div>{pagination}</>
       ) : (
         <>
           <div className="browse-grid">
             {movies.map((movie) => <MovieCard key={movie.id} movie={movie} onPlay={handlePlay} isPreparing={preparingMovieId === movie.id} />)}
           </div>
-          <nav className="browse-pagination" aria-label="Search pages">
-            <button type="button" onClick={() => changePage(page - 1)} disabled={page === 1}>Previous</button>
-            <span>Page {page}</span>
-            <button type="button" onClick={() => changePage(page + 1)} disabled={!canGoNext}>Next</button>
-          </nav>
+          {pagination}
         </>
       )}
+      <NoTorrentDialog open={Boolean(notice)} title={notice?.title ?? ''} description={notice?.description ?? ''} onClose={() => setNotice(null)} onBrowse={() => { setNotice(null); navigate('/browse'); }} />
     </section>
   );
 }

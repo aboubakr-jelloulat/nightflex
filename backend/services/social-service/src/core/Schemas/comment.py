@@ -5,7 +5,7 @@ from typing import Optional
 
 
 class CommentBase(BaseModel):
-    movie_id: UUID = Field(..., description="Movie ID from Torrent Service")
+    tmdb_id: int = Field(..., gt=0, description="TMDB movie ID")
     content: str = Field(..., min_length=1, max_length=1000, description="Comment text")
 
     @field_validator('content')

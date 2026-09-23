@@ -1,24 +1,28 @@
 import { useEffect, useMemo, useRef, useState, type SyntheticEvent } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import { useAuth } from '../../../hooks/auth/useAuth';
+import { authorizeStreamWorker, setStreamAccessToken } from '../../../lib/client';
 import { getProfile, type Profile } from '../../profile/api';
 import type { BrowseMovie } from '../../browse/api';
-import { isMovieSaved, toggleSavedMovie, userIdFromAccessToken } from '../../browse/api';
+import { getSavedMovies, removeSavedMovie, saveMovie } from '../../browse/api';
 import { CommentsSection } from '../components/CommentsSection';
 import {
   createWatchHistory,
   getExistingWatchHistory,
-  isSocialMovieId,
   startStreaming,
   streamUrl,
+  subtitleUrl,
   type WatchHistoryEntry,
   updateWatchHistory,
+  waitForStreamingAuthorization,
 } from '../api';
 import '../watch.css';
 
 interface LocationState {
   movie?: BrowseMovie;
 }
+
+type StreamState = 'starting' | 'waiting' | 'ready' | 'playing' | 'error';
 
 function readSavedMovie(movieId: string | undefined): BrowseMovie | null {
   if (!movieId) return null;
@@ -38,17 +42,41 @@ function durationLabel(seconds: number | null): string | null {
 }
 
 function SaveMovieButton({ movie }: { movie: BrowseMovie }) {
-  const [saved, setSaved] = useState(() => isMovieSaved(movie));
+  const { isAuthenticated } = useAuth();
+  const [savedId, setSavedId] = useState<string | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-  const handleSave = () => {
-    setSaved(toggleSavedMovie(movie));
+  useEffect(() => {
+    let cancelled = false;
+    if (!isAuthenticated) return;
+    void getSavedMovies().then((saved) => {
+      const item = saved.find((candidate) => candidate.tmdbId === movie.tmdbId);
+      if (!cancelled) setSavedId(item?.savedMovieId ?? null);
+    }).catch(() => { if (!cancelled) setError('Saved titles are unavailable right now.'); });
+    return () => { cancelled = true; };
+  }, [isAuthenticated, movie.tmdbId]);
+
+  const handleSave = async () => {
+    if (!isAuthenticated) { setError('Sign in to save titles.'); return; }
+    setIsSaving(true); setError(null);
+    try {
+      if (savedId) { await removeSavedMovie(savedId); setSavedId(null); }
+      else { await saveMovie(movie); const saved = await getSavedMovies(); setSavedId(saved.find((item) => item.tmdbId === movie.tmdbId)?.savedMovieId ?? null); }
+    } catch { setError('Your saved titles could not be updated. Please try again.'); }
+    finally { setIsSaving(false); }
   };
 
   return (
-    <button className="watch-save-action" type="button" onClick={handleSave} aria-pressed={saved}>
-      <span aria-hidden="true">{saved ? '✓' : '▱'}</span>
-      {saved ? 'Saved' : 'Save'}
-    </button>
+    <div>
+      <button className="watch-save-action" type="button" onClick={() => void handleSave()} disabled={isSaving} aria-pressed={Boolean(savedId)}>
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+          <path d="M6.5 4.75A1.75 1.75 0 0 1 8.25 3h7.5a1.75 1.75 0 0 1 1.75 1.75v15.07a.75.75 0 0 1-1.19.61L12 17.2l-4.31 3.23a.75.75 0 0 1-1.19-.6V4.75Z" />
+        </svg>
+        {isSaving ? 'Saving...' : savedId ? 'Saved' : 'Save'}
+      </button>
+      {error && <p className="watch-save-error" role="alert">{error}</p>}
+    </div>
   );
 }
 
@@ -59,20 +87,23 @@ export function Watch() {
   const videoRef = useRef<HTMLVideoElement>(null);
   const lastPersistedSecondRef = useRef(0);
   const startKeyRef = useRef<string | null>(null);
+  const isPersistingProgressRef = useRef(false);
+  const resumeAppliedForHistoryRef = useRef<string | null>(null);
   const [jobId, setJobId] = useState<string | null>(null);
-  const [streamState, setStreamState] = useState<'starting' | 'waiting' | 'ready' | 'playing' | 'error'>('starting');
+  const [streamState, setStreamState] = useState<StreamState>('starting');
   const [streamError, setStreamError] = useState<string | null>(null);
   const [bufferProgress, setBufferProgress] = useState(0);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [history, setHistory] = useState<WatchHistoryEntry | null>(null);
   const [videoDuration, setVideoDuration] = useState<number | null>(null);
+  const [streamRequestAttempt, setStreamRequestAttempt] = useState(0);
 
   const movie = useMemo(() => {
     const fromState = (location.state as LocationState | null)?.movie;
     return fromState ?? readSavedMovie(movieId);
   }, [location.state, movieId]);
-  const userId = userIdFromAccessToken(accessToken);
-  const socialMovieId = isSocialMovieId(movie?.id) ? movie.id : null;
+  const tmdbId = Number(movie?.tmdbId ?? movie?.id);
+  const validTmdbId = Number.isSafeInteger(tmdbId) && tmdbId > 0 ? tmdbId : null;
 
   useEffect(() => {
     let cancelled = false;
@@ -90,17 +121,23 @@ export function Watch() {
 
   useEffect(() => {
     let cancelled = false;
-    if (!userId || !socialMovieId) {
+    if (!isAuthenticated || !validTmdbId) {
       setHistory(null);
       return () => { cancelled = true; };
     }
-    void getExistingWatchHistory(userId, socialMovieId).then((entry) => {
+    void getExistingWatchHistory(validTmdbId).then((entry) => {
       if (!cancelled) setHistory(entry);
     }).catch(() => {
       if (!cancelled) setHistory(null);
     });
     return () => { cancelled = true; };
-  }, [socialMovieId, userId]);
+  }, [isAuthenticated, validTmdbId]);
+
+  useEffect(() => {
+    resumeAppliedForHistoryRef.current = null;
+    lastPersistedSecondRef.current = 0;
+    return undefined;
+  }, [validTmdbId]);
 
   useEffect(() => {
     if (!movie) {
@@ -110,11 +147,11 @@ export function Watch() {
       setStreamError('Movie details are unavailable. Return to Browse and select a title to watch.');
       return;
     }
-    if (!movie.tmdbId || !movie.posterUrl || (!movie.magnet && !movie.torrentUrl)) {
+    if (!movie.tmdbId || (!movie.magnet && !movie.torrentUrl)) {
       startKeyRef.current = null;
       setJobId(null);
       setStreamState('error');
-      setStreamError('This title does not have an available stream yet.');
+      setStreamError(`No torrent is available for “${movie.title}” yet.`);
       return;
     }
 
@@ -127,46 +164,41 @@ export function Watch() {
     setStreamState('starting');
     setStreamError(null);
 
-    void startStreaming(movie).then((job) => {
+    void startStreaming(movie).then(async (job) => {
+      setStreamAccessToken(accessToken);
+      await waitForStreamingAuthorization();
+      await authorizeStreamWorker();
       if (cancelled) return;
       setJobId(job.job_id);
       setStreamState('waiting');
-    }).catch(() => {
+    }).catch((error: unknown) => {
       if (!cancelled) {
         setStreamState('error');
-        setStreamError('We couldn’t prepare this movie. Please try another available title.');
+        setStreamError(error instanceof Error && error.message.startsWith('STREAM_AUTH_')
+          ? 'Secure stream authorization is not ready. Refresh the page and try again.'
+          : 'We couldn’t prepare this movie. Please try another available title.');
       }
     });
 
     return () => { cancelled = true; };
-  }, [movie]);
+  }, [accessToken, movie, streamRequestAttempt]);
+
+  const resumeFromHistory = (video: HTMLVideoElement) => {
+    if (!history || history.completed || resumeAppliedForHistoryRef.current === history.id || !Number.isFinite(video.duration) || video.duration <= 0) return;
+    const resumeAt = Math.min(Math.max(0, history.progress_seconds), Math.max(0, video.duration - 1));
+    if (resumeAt > 0) video.currentTime = resumeAt;
+    resumeAppliedForHistoryRef.current = history.id;
+  };
 
   useEffect(() => {
-    if (!jobId || streamState !== 'waiting') return;
-
-    // The existing backend holds the video request until it is streamable,
-    // but does not expose a progress endpoint. This is intentionally a
-    // visual preparation indicator—not a download measurement.
-    const timer = window.setInterval(() => {
-      setBufferProgress((current) => {
-        const increment = current < 50 ? 5 : current < 75 ? 3 : 1;
-        return Math.min(92, current + increment);
-      });
-    }, 900);
-    return () => window.clearInterval(timer);
-  }, [jobId, streamState]);
-
-  useEffect(() => {
-    if (!history || !videoRef.current || !Number.isFinite(history.progress_seconds)) return;
-    const video = videoRef.current;
-    if (history.progress_seconds > 0 && history.progress_seconds < video.duration) {
-      video.currentTime = history.progress_seconds;
-    }
+    if (videoRef.current) resumeFromHistory(videoRef.current);
   }, [history, videoDuration]);
 
   const persistProgress = async (completed: boolean) => {
     const video = videoRef.current;
-    if (!video || !userId || !socialMovieId || !movie || !Number.isFinite(video.duration) || video.duration <= 0) return;
+    if (!video || !isAuthenticated || !validTmdbId || !movie || !Number.isFinite(video.duration) || video.duration <= 0) return;
+    if (isPersistingProgressRef.current) return;
+    isPersistingProgressRef.current = true;
     const progressSeconds = Math.max(0, Math.floor(video.currentTime));
     const durationSeconds = Math.max(1, Math.floor(video.duration));
     try {
@@ -175,10 +207,11 @@ export function Watch() {
         setHistory(updated);
       } else {
         const created = await createWatchHistory({
-          userId,
-          movieId: socialMovieId,
+          tmdbId: validTmdbId,
           movieTitle: movie.title,
           posterPath: movie.posterUrl,
+          magnet: movie.magnet,
+          torrentUrl: movie.torrentUrl,
           progressSeconds,
           durationSeconds,
           completed,
@@ -187,19 +220,19 @@ export function Watch() {
       }
     } catch {
       // Progress persistence is non-blocking: playback should never be interrupted.
+    } finally {
+      isPersistingProgressRef.current = false;
     }
   };
 
   const onLoadedMetadata = (event: SyntheticEvent<HTMLVideoElement>) => {
     setVideoDuration(event.currentTarget.duration);
-    if (history && history.progress_seconds > 0 && history.progress_seconds < event.currentTarget.duration) {
-      event.currentTarget.currentTime = history.progress_seconds;
-    }
+    resumeFromHistory(event.currentTarget);
   };
 
   const onTimeUpdate = () => {
     const currentTime = videoRef.current?.currentTime ?? 0;
-    if (currentTime - lastPersistedSecondRef.current >= 15) {
+    if (currentTime - lastPersistedSecondRef.current >= 5) {
       lastPersistedSecondRef.current = currentTime;
       void persistProgress(false);
     }
@@ -213,13 +246,22 @@ export function Watch() {
       .catch(() => setStreamState('ready'));
   };
 
-  const playerTitle = streamState === 'starting'
-    ? 'Preparing your movie'
-    : streamState === 'waiting'
-      ? `Buffering stream — ${bufferProgress}%`
-      : streamState === 'ready'
-        ? 'Your stream is ready to play'
-        : null;
+  const retryStream = () => {
+    startKeyRef.current = null;
+    setJobId(null);
+    setBufferProgress(0);
+    setStreamError(null);
+    setStreamState('starting');
+    setStreamRequestAttempt((attempt) => attempt + 1);
+  };
+
+  const handleVideoError = () => {
+    setStreamState('error');
+    setStreamError('The stream could not be played. Please try another movie.');
+  };
+
+  const isBuffering = streamState === 'starting' || streamState === 'waiting';
+  const shouldMountVideo = Boolean(jobId) && streamState !== 'error';
 
   if (!movie) {
     return (
@@ -234,11 +276,9 @@ export function Watch() {
   const metadata = [
     movie.year && { label: 'Year', value: movie.year },
     movie.rating !== null && { label: 'Rating', value: `${movie.rating.toFixed(1)} / 10` },
-    movie.source && { label: 'Source', value: movie.source },
-    movie.size && { label: 'Size', value: movie.size },
-    movie.seeders !== null && { label: 'Seeders', value: String(movie.seeders) },
-    movie.leechers !== null && { label: 'Leechers', value: String(movie.leechers) },
     durationLabel(videoDuration) && { label: 'Duration', value: durationLabel(videoDuration) },
+    movie.genre && { label: 'Genre', value: movie.genre },
+    { label: 'Language', value: 'English' },
   ].filter(Boolean) as Array<{ label: string; value: string }>;
 
   const heroDetails = [
@@ -246,8 +286,6 @@ export function Watch() {
     movie.rating !== null ? `★ ${movie.rating.toFixed(1)}` : null,
     durationLabel(videoDuration),
   ].filter(Boolean) as string[];
-  const hasStreamDetails = Boolean(movie.source || movie.size || movie.seeders !== null || movie.leechers !== null);
-
   return (
     <section className="watch-page">
       <header className="watch-hero">
@@ -262,11 +300,13 @@ export function Watch() {
               {heroDetails.length > 0 && <div className="watch-hero__details">{heroDetails.map((detail) => <span key={detail}>{detail}</span>)}</div>}
             </div>
           </div>
-          <button className="watch-primary-action" type="button" onClick={attemptPlayback} disabled={!jobId || streamState === 'starting' || streamState === 'waiting'}>
-            <span aria-hidden="true">▶</span>
-            {streamState === 'playing' ? 'Playing now' : streamState === 'ready' ? 'Start watching' : 'Preparing stream'}
-          </button>
-          <SaveMovieButton key={movie.tmdbId ?? movie.id} movie={movie} />
+          <div className="watch-hero-actions">
+            <button className="watch-primary-action" type="button" onClick={attemptPlayback} disabled={!jobId || streamState === 'starting' || streamState === 'waiting'}>
+              <span aria-hidden="true">▶</span>
+              {streamState === 'playing' ? 'Playing now' : streamState === 'ready' ? 'Start watching' : 'Getting ready'}
+            </button>
+            <SaveMovieButton key={movie.tmdbId ?? movie.id} movie={movie} />
+          </div>
         </div>
       </header>
 
@@ -274,8 +314,9 @@ export function Watch() {
         <main className="watch-main">
           <div className={`watch-player-shell watch-player-shell--${streamState}`}>
             {movie.posterUrl && <div className="watch-player-shell__backdrop" style={{ backgroundImage: `url(${movie.posterUrl})` }} aria-hidden="true" />}
-            {jobId && streamState !== 'error' && (
+            {jobId && shouldMountVideo && (
               <video
+                key={jobId}
                 ref={videoRef}
                 className="watch-player"
                 controls
@@ -286,41 +327,37 @@ export function Watch() {
                 onLoadedMetadata={onLoadedMetadata}
                 onCanPlay={attemptPlayback}
                 onTimeUpdate={onTimeUpdate}
+                onPause={() => void persistProgress(false)}
                 onPlaying={() => setStreamState('playing')}
                 onEnded={() => void persistProgress(true)}
-                onError={() => {
-                  setStreamState('error');
-                  setStreamError('The stream could not be played. Please try again later.');
-                }}
-              />
+                onError={handleVideoError}
+              >
+                <track kind="subtitles" src={subtitleUrl(jobId)} srcLang="en" label="English" default />
+              </video>
             )}
-            {playerTitle && (
-              <div className="watch-player-status">
-                <span className="watch-player-status__spinner" />
-                <div className="watch-player-status__copy">
-                  <span>Stream preparation</span>
-                  <strong>{playerTitle}</strong>
-                  <p>{streamState === 'waiting' ? 'We start playback only after there is a safe buffer, so the video does not fail or stop immediately.' : 'Press play to begin watching.'}</p>
-                  <div className="watch-player-status__steps"><span className="watch-player-status__step watch-player-status__step--complete">Movie found</span><span className={`watch-player-status__step ${streamState === 'ready' ? 'watch-player-status__step--complete' : ''}`}>{streamState === 'ready' ? 'Ready to play' : 'Building buffer'}</span></div>
-                  {streamState === 'ready' && <button type="button" onClick={attemptPlayback}>Start playback</button>}
-                </div>
+            {isBuffering && (
+              <div className="watch-buffer-status">
+                <div><span>Buffering stream</span><strong>{bufferProgress.toFixed(bufferProgress < 10 ? 1 : 0)}%</strong></div>
+                <div className="watch-buffer-status__track" role="progressbar" aria-label="Buffering stream" aria-valuemin={0} aria-valuemax={100} aria-valuenow={bufferProgress}><span style={{ width: `${bufferProgress}%` }} /></div>
               </div>
             )}
-            {streamState === 'error' && <div className="watch-player-status watch-player-status--error"><strong>{streamError}</strong><Link to="/browse">Choose another movie</Link></div>}
+            {streamState === 'error' && <div className="watch-player-error"><span aria-hidden="true">!</span><div><strong>Playback is unavailable</strong><p>{streamError ?? 'This stream could not be started right now.'}</p><div className="watch-player-error__actions"><button type="button" onClick={retryStream}>Try again</button><Link to="/browse">Back to Browse</Link></div></div></div>}
           </div>
 
           {movie.summary && <section className="watch-overview"><div className="watch-overview__heading"><span>Overview</span></div><p>{movie.summary}</p></section>}
-          <CommentsSection movieId={socialMovieId} viewer={profile ? { id: profile.id, username: profile.username } : null} />
+          <CommentsSection tmdbId={validTmdbId} viewer={profile ? { id: profile.id, username: profile.username } : null} />
         </main>
 
         <aside className="watch-sidebar">
           {metadata.length > 0 && <section className="watch-info-card"><h2>Movie info</h2><dl>{metadata.map((item) => <div key={item.label}><dt>{item.label}</dt><dd>{item.value}</dd></div>)}</dl></section>}
-          {hasStreamDetails && <section className="watch-info-card"><h2>Stream source</h2><dl>
-            {movie.source && <div><dt>Source</dt><dd>{movie.source}</dd></div>}
-            {movie.size && <div><dt>Size</dt><dd>{movie.size}</dd></div>}
-            {movie.seeders !== null && <div><dt>Seeders</dt><dd>{movie.seeders}</dd></div>}
-            {movie.leechers !== null && <div><dt>Peers</dt><dd>{movie.leechers}</dd></div>}
-          </dl><p className={streamState === 'playing' ? 'watch-stream-status watch-stream-status--live' : 'watch-stream-status'}>{streamState === 'playing' ? 'Live stream active' : streamState === 'waiting' ? `Preparing ${bufferProgress}%` : 'Stream preparing'}</p></section>}
+          <section className="watch-info-card"><h2>Subtitles</h2>
+            <div className="watch-subtitle-list"><span>EN</span></div>
+            <p className="watch-subtitle-empty">English is selected when the torrent includes an English subtitle.</p>
+          </section>
+          <section className="watch-info-card watch-stream-info"><h2>Stream Source</h2><dl>
+            <div><dt>Seeds</dt><dd>{movie.seeders?.toLocaleString() ?? '—'}</dd></div>
+            <div><dt>Peers</dt><dd>{movie.leechers?.toLocaleString() ?? '—'}</dd></div>
+          </dl><p className={streamState === 'playing' || streamState === 'ready' ? 'watch-stream-info__status watch-stream-info__status--live' : 'watch-stream-info__status'}>{streamState === 'playing' || streamState === 'ready' ? 'Live stream active' : 'Connecting stream'}</p></section>
         </aside>
       </div>
     </section>

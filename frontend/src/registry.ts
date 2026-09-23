@@ -11,7 +11,7 @@ import searchModule from './modules/search';
 export interface NavItem {
   label: string;
   path: string;
-  requiresAuth: boolean;
+  requiresAuth: boolean | 'always';
 }
 
 export interface AppModule {
@@ -37,5 +37,5 @@ export function getVisibleNavItems(
 ): NavItem[] {
   return modules
     .flatMap((m) => m.navItems)
-    .filter((item) => item.requiresAuth === isAuthenticated);
+    .filter((item) => item.requiresAuth === 'always' || item.requiresAuth === isAuthenticated);
 }

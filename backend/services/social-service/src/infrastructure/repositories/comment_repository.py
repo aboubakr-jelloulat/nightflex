@@ -15,7 +15,7 @@ class CommentRepository:
         comment = Comment(
             user_id = user_id,
             username = username,
-            movie_id = request.movie_id,
+            tmdb_id = request.tmdb_id,
             content = request.content
         ) # comment = Comment(**request.model_dump())
         self.session.add(comment)
@@ -29,13 +29,13 @@ class CommentRepository:
     
 
 
-    async def get_comments_by_movie(self, movie_id: UUID, 
+    async def get_comments_by_movie(self, tmdb_id: int,
             offset: int = 0, limit: int = 10) -> Tuple[List[Comment], int]:
         """Get comments for a movie with pagination"""
-        count_result = await self.session.execute(select(func.count()).where(Comment.movie_id == movie_id))
+        count_result = await self.session.execute(select(func.count()).where(Comment.tmdb_id == tmdb_id))
         total = count_result.scalar()
         result = await self.session.execute(select(Comment)
-                .where(Comment.movie_id == movie_id)
+                .where(Comment.tmdb_id == tmdb_id)
                 .order_by(Comment.created_at.desc())
                 .offset(offset)
                 .limit(limit))

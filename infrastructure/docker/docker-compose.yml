@@ -239,8 +239,8 @@ services:
     volumes:
       - ../../backend/services/social-service:/app
     depends_on:
-      social-db:
-        condition: service_healthy
+      social-migrate:
+        condition: service_completed_successfully
     <<: *service-defaults
     labels:
       - "traefik.enable=true"
@@ -250,6 +250,23 @@ services:
       - "traefik.http.routers.social.service=social"
       - "traefik.http.routers.social.middlewares=frontend-cors@docker,auth-forward@docker"
       - "traefik.http.services.social.loadbalancer.server.port=8003"
+
+  social-migrate:
+    image: postgres:16-alpine
+    container_name: social-migrate
+    restart: "no"
+    depends_on:
+      social-db:
+        condition: service_healthy
+    secrets:
+      - social_db_root_password
+    volumes:
+      - ./migrations/001_comments_tmdb_id.sql:/migrations/001_comments_tmdb_id.sql:ro
+    entrypoint:
+      - /bin/sh
+      - -c
+      - PGPASSWORD="$$(cat /run/secrets/social_db_root_password)" exec psql -h social-db -U postgres -d social_db -v ON_ERROR_STOP=1 -f /migrations/001_comments_tmdb_id.sql
+    <<: *service-defaults
 
 
 

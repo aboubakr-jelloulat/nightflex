@@ -1,6 +1,6 @@
 import { createContext, useState, useCallback, useEffect, useRef, type ReactNode } from 'react';
 import * as api from '../../modules/auth/api';
-import { setAuthClientHandlers, RefreshError } from '../../lib/client';
+import { setAuthClientHandlers, setStreamAccessToken, RefreshError } from '../../lib/client';
 
 interface AuthContextType {
   accessToken: string | null;
@@ -20,14 +20,50 @@ interface AuthProviderProps {
   children: ReactNode;
 }
 
+const refreshTokenKey = 'nightflex:refresh-token';
+
+function isValidToken(value: string | null): value is string {
+  return Boolean(value && value.length >= 16 && value.length <= 8_192 && /^[A-Za-z0-9._~-]+$/.test(value));
+}
+
+function getStoredRefreshToken(): string | null {
+  try {
+    const sessionToken = sessionStorage.getItem(refreshTokenKey);
+    if (isValidToken(sessionToken)) return sessionToken;
+    sessionStorage.removeItem(refreshTokenKey);
+
+    // Migrate a previously persisted token once, then remove the durable copy.
+    const legacyToken = localStorage.getItem('refreshToken');
+    localStorage.removeItem('refreshToken');
+    if (isValidToken(legacyToken)) {
+      sessionStorage.setItem(refreshTokenKey, legacyToken);
+      return legacyToken;
+    }
+  } catch {
+    // Storage can be unavailable in private/locked-down browser contexts.
+  }
+  return null;
+}
+
+function storeRefreshToken(token: string): void {
+  try { sessionStorage.setItem(refreshTokenKey, token); } catch { /* memory auth still works for this page */ }
+}
+
+function clearStoredRefreshToken(): void {
+  try {
+    sessionStorage.removeItem(refreshTokenKey);
+    localStorage.removeItem('refreshToken');
+  } catch { /* no persisted token to clear */ }
+}
+
 export function AuthProvider({ children }: AuthProviderProps) {
   const [accessToken, setAccessToken] = useState<string | null>(null);
   const [refreshToken, setRefreshToken] = useState<string | null>(() =>
-    localStorage.getItem('refreshToken')
+    getStoredRefreshToken()
   );
   const [error, setError] = useState<string | null>(null);
   const [isRestoring, setIsRestoring] = useState<boolean>(() =>
-    !!localStorage.getItem('refreshToken')
+    !!getStoredRefreshToken()
   );
   const restoreRef = useRef(false);
 
@@ -36,9 +72,12 @@ export function AuthProvider({ children }: AuthProviderProps) {
   const clearError = useCallback(() => setError(null), []);
 
   const handleAuth = useCallback((tokens: api.TokenResponse) => {
+    if (!isValidToken(tokens.access_token) || !isValidToken(tokens.refresh_token)) {
+      throw new Error('Invalid authentication response');
+    }
     setAccessToken(tokens.access_token);
     setRefreshToken(tokens.refresh_token);
-    localStorage.setItem('refreshToken', tokens.refresh_token);
+    storeRefreshToken(tokens.refresh_token);
     setError(null);
     setAuthClientHandlers({
       getTokens: () => ({
@@ -46,6 +85,11 @@ export function AuthProvider({ children }: AuthProviderProps) {
         refreshToken: tokens.refresh_token,
       }),
       onTokensRefreshed: handleAuth,
+      onAuthenticationInvalid: () => {
+        setAccessToken(null);
+        setRefreshToken(null);
+        clearStoredRefreshToken();
+      },
     });
   }, []);
 
@@ -77,7 +121,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
     } finally {
       setAccessToken(null);
       setRefreshToken(null);
-      localStorage.removeItem('refreshToken');
+      clearStoredRefreshToken();
       setError(null);
     }
   }, [refreshToken]);
@@ -88,7 +132,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
     }
     restoreRef.current = true;
 
-    const stored = localStorage.getItem('refreshToken');
+    const stored = getStoredRefreshToken();
     if (!stored) {
       setIsRestoring(false);
       return;
@@ -103,7 +147,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
         if (err instanceof RefreshError && err.status === 401) {
           setAccessToken(null);
           setRefreshToken(null);
-          localStorage.removeItem('refreshToken');
+          clearStoredRefreshToken();
           return false;
         }
         return false;
@@ -111,7 +155,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
     };
 
     (async () => {
-      if (!(await refreshStored()) && localStorage.getItem('refreshToken')) {
+      if (!(await refreshStored()) && getStoredRefreshToken()) {
         await refreshStored();
       }
       setIsRestoring(false);
@@ -119,9 +163,15 @@ export function AuthProvider({ children }: AuthProviderProps) {
   }, [handleAuth]);
 
   useEffect(() => {
+    setStreamAccessToken(accessToken);
     setAuthClientHandlers({
       getTokens: () => ({ accessToken, refreshToken }),
       onTokensRefreshed: (tokens) => handleAuth(tokens),
+      onAuthenticationInvalid: () => {
+        setAccessToken(null);
+        setRefreshToken(null);
+        clearStoredRefreshToken();
+      },
     });
   }, [accessToken, refreshToken, handleAuth]);
 

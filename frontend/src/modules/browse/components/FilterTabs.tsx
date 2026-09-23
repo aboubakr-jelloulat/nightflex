@@ -9,7 +9,6 @@ const filters: Array<{ id: BrowseFilter; label: string }> = [
   { id: 'trending', label: 'Trending Now' },
   { id: 'popular', label: 'Most Popular' },
   { id: 'topRated', label: 'Top Rated' },
-  { id: 'watched', label: 'Watched' },
   { id: 'continue', label: 'Continue Watching' },
   { id: 'saved', label: 'Saved' },
 ];

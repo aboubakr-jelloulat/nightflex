@@ -29,13 +29,13 @@ CREATE TABLE social.comments (
     id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     user_id     UUID NOT NULL,
     username    VARCHAR NOT NULL,
-    movie_id    UUID NOT NULL,
+    tmdb_id     INTEGER NOT NULL,
     content     TEXT NOT NULL,
     created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
-CREATE INDEX idx_comments_movie_id ON social.comments (movie_id);
+CREATE INDEX idx_comments_tmdb_id ON social.comments (tmdb_id);
 CREATE INDEX idx_comments_user_id ON social.comments (user_id);
 
  
