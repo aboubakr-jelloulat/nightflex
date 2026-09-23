@@ -19,8 +19,8 @@ from src.services.remux_on_fly import mkv_to_fmp4_stream
 
 router = APIRouter(prefix="/stream", tags=["stream"])
 
-WAIT_TIMEOUT = 300
-POLL_INTERVAL = 3
+WAIT_TIMEOUT = 300 # 5 minutes
+POLL_INTERVAL = 3 # 3 seconds
 FILE_CHUNK_SIZE = 1024 * 1024
 SUPPORTED_VIDEO_SUFFIXES = {".mp4", ".mkv"}
 MOOV_START_BYTES = 10 * 1024 * 1024
