@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
@@ -19,6 +20,22 @@ def to_public_profile_response(user: User) -> PublicProfileResponse:
         expires = int(datetime.now(timezone.utc).timestamp()) + AVATAR_TTL_SECONDS
         data.avatar_url = sign_avatar_url(str(user.id), expires)
     return data
+
+
+@router.get(
+    "/by-id/{user_id}",
+    response_model=PublicProfileResponse,
+    responses={401: {"description": "not authenticated"}, 404: {"description": "user not found"}},
+)
+async def get_public_profile_by_id(
+    user_id: UUID,
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db),
+) -> PublicProfileResponse:
+    user = await session.get(User, user_id)
+    if user is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="user not found")
+    return to_public_profile_response(user)
 
 
 @router.get(
