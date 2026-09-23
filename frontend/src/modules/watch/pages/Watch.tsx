@@ -328,6 +328,7 @@ export function Watch() {
                 onCanPlay={attemptPlayback}
                 onTimeUpdate={onTimeUpdate}
                 onPause={() => void persistProgress(false)}
+                onWaiting={() => setStreamState('waiting')}
                 onPlaying={() => setStreamState('playing')}
                 onEnded={() => void persistProgress(true)}
                 onError={handleVideoError}

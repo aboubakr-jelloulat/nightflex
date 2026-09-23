@@ -359,6 +359,10 @@ function hasTorrentSource(movie: BrowseMovie): boolean {
   return Boolean(movie.magnet || movie.torrentUrl);
 }
 
+function comparableTitle(title: string): string {
+  return title.toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+}
+
 // Find a streaming movie based on its TMDB ID or title.
 export async function findStreamingMovie(movie: BrowseMovie): Promise<BrowseMovie | null> {
   const existingSource = hasTorrentSource(movie);
@@ -367,9 +371,11 @@ export async function findStreamingMovie(movie: BrowseMovie): Promise<BrowseMovi
   // poster when a matching torrent index record is still available.
   try {
     const { movies } = await searchMovies(movie.title);
-    const candidate = movies.find(
+    const playableMovies = movies.filter(hasTorrentSource);
+    const candidate = playableMovies.find(
       (item) => item.tmdbId === movie.tmdbId && hasTorrentSource(item),
-    );
+    ) ?? playableMovies.find((item) => comparableTitle(item.title) === comparableTitle(movie.title))
+      ?? playableMovies[0];
     if (candidate) {
       return {
         ...candidate,
