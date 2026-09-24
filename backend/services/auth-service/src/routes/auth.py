@@ -34,7 +34,7 @@ router = APIRouter(prefix="/api/v1/auth", tags=["auth"])
     responses={
         409: {
             "model": ErrorResponse,
-            "description": "email or username already taken",
+            "description": "email or username already exists",
         },
     },
 )
@@ -50,7 +50,7 @@ async def register_endpoint(
     if result.scalar_one_or_none() is not None:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="email or username already taken",
+            detail="email or username already exists",
         )
     return await register(session, payload)
 
@@ -82,7 +82,7 @@ async def logout_endpoint(
     responses={
         401: {
             "model": ErrorResponse,
-            "description": "invalid or expired refresh token",
+            "description": "Please sign in again.",
         },
     },
 )
@@ -94,7 +94,7 @@ async def refresh_endpoint(
     if tokens is None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="invalid or expired refresh token",
+            detail="Please sign in again.",
         )
     return tokens
 
@@ -105,7 +105,7 @@ async def refresh_endpoint(
     responses={
         401: {
             "model": ErrorResponse,
-            "description": "invalid credentials",
+            "description": "Invalid username or password!",
         },
     },
 )
@@ -117,7 +117,7 @@ async def login_endpoint(
     if user is None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="invalid credentials",
+            detail="Invalid username or password!",
         )
     return await issue_token_pair(session, user)
 
@@ -132,7 +132,7 @@ async def forgot_password_endpoint(
 ) -> MessageResponse:
     await create_password_reset_token(session, str(payload.email))
     return MessageResponse(
-        detail="If that email is registered, a reset link has been sent."
+        detail="a reset link has been sent to your email."
     )
 
 
@@ -142,7 +142,7 @@ async def forgot_password_endpoint(
     responses={
         400: {
             "model": ErrorResponse,
-            "description": "invalid or expired reset token",
+            "description": "invalid or expired reset link",
         },
     },
 )
@@ -153,6 +153,6 @@ async def reset_password_endpoint(
     if not await reset_password(session, payload.token, payload.password):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="invalid or expired reset token",
+            detail="invalid or expired reset link",
         )
     return MessageResponse(detail="Password updated. Please sign in.")
