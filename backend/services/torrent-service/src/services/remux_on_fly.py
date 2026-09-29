@@ -1,27 +1,37 @@
-import subprocess
+import asyncio
+from collections.abc import AsyncIterator
 from pathlib import Path
-from typing import Generator
 
-def mkv_to_fmp4_stream(video_path: Path) -> Generator[bytes, None, None]:
+
+async def mkv_to_fmp4_stream(video_path: Path) -> AsyncIterator[bytes]:
+    """Stream an MKV as fragmented MP4 via ffmpeg, without blocking the event loop."""
     cmd = [
         "ffmpeg",
         "-y",
         "-hide_banner",
         "-loglevel", "error",
         "-i", str(video_path),
-        "-c:v", "copy",  
+        "-c:v", "copy",
         "-c:a", "aac",
         "-movflags", "frag_keyframe+empty_moov+faststart",
         "-f", "mp4",
-        "pipe:1"
+        "pipe:1",
     ]
 
-    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    proc = await asyncio.create_subprocess_exec(
+        *cmd,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+    )
 
-    while True:
-        chunk = proc.stdout.read(1024 ** 2)  # 1MB 
-        if not chunk:
-            break
-        yield chunk
-
-    proc.wait()
+    try:
+        while True:
+            chunk = await proc.stdout.read(1024 ** 2)
+            if not chunk:
+                break
+            yield chunk
+    finally:
+        # Kill ffmpeg if the client disconnected mid-stream
+        if proc.returncode is None:
+            proc.kill()
+        await proc.wait()
