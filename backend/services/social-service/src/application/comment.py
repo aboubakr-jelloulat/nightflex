@@ -54,40 +54,28 @@ class CommentService:
         """Update a comment"""
         existing = await self.repository.get_comment_by_id(comment_id)
         if not existing:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="Comment not found"
-            )
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Comment not found")
+        
         if existing.user_id != user_id:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Not your comment"
-            )
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not your comment")
+        
         db_comment = await self.repository.update(comment_id, data)
         if not db_comment:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="Comment not found"
-            )
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Comment not found")
+        
         return CommentResponse.model_validate(db_comment)
     
     async def delete_comment(self, comment_id: UUID, user_id: UUID) -> str:
         """Delete a comment"""
         existing = await self.repository.get_comment_by_id(comment_id)
         if not existing:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="Comment not found"
-            )
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Comment not found")
+        
         if existing.user_id != user_id:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Not your comment"
-            )
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not your comment")
+        
         deleted = await self.repository.delete(comment_id)
         if not deleted:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="Comment not found"
-            )
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND,detail="Comment not found")
+        
         return f"Comment with ID {comment_id} deleted successfully"
