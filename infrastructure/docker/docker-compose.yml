@@ -194,9 +194,7 @@ services:
       - "traefik.http.services.torrent.loadbalancer.server.port=8001"
 
   social-db:
-    build:
-      context: .
-      dockerfile: social-db.Dockerfile
+    image: postgres:16-alpine
     container_name: social-db
     ports:
       - "127.0.0.1:5433:5432"
@@ -209,9 +207,7 @@ services:
       - social_app_password
     volumes:
       - social-db-data:/var/lib/postgresql/data
-      - ../../backend/services/social-service/src/infrastructure/postgres/bootstrap/init.sql.template:/docker-entrypoint-initdb.d/init.sql.template:ro
-      - ./docker-entrypoint.sh:/docker-entrypoint.sh:ro
-    entrypoint: [/docker-entrypoint.sh]
+      - ../../backend/services/social-service/src/infrastructure/postgres/bootstrap/00-init-roles.sh:/docker-entrypoint-initdb.d/00-init-roles.sh:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U social_app -d social_db"]
       interval: 5s
@@ -234,13 +230,14 @@ services:
       - POSTGRES_HOST=social-db
       - POSTGRES_PORT=5432
       - POSTGRES_DB=social_db
+      - POSTGRES_PASSWORD_FILE=/run/secrets/social_app_password
     secrets:
       - social_app_password
     volumes:
       - ../../backend/services/social-service:/app
     depends_on:
-      social-migrate:
-        condition: service_completed_successfully
+      social-db:
+        condition: service_healthy
     <<: *service-defaults
     labels:
       - "traefik.enable=true"
@@ -250,27 +247,6 @@ services:
       - "traefik.http.routers.social.service=social"
       - "traefik.http.routers.social.middlewares=frontend-cors@docker,auth-forward@docker"
       - "traefik.http.services.social.loadbalancer.server.port=8003"
-
-  social-migrate:
-    image: postgres:16-alpine
-    container_name: social-migrate
-    restart: "no"
-    depends_on:
-      social-db:
-        condition: service_healthy
-    secrets:
-      - social_db_root_password
-    volumes:
-      - ./migrations/001_comments_tmdb_id.sql:/migrations/001_comments_tmdb_id.sql:ro
-    entrypoint:
-      - /bin/sh
-      - -c
-      - PGPASSWORD="$$(cat /run/secrets/social_db_root_password)" exec psql -h social-db -U postgres -d social_db -v ON_ERROR_STOP=1 -f /migrations/001_comments_tmdb_id.sql
-    <<: *service-defaults
-
-
-
-
 
   # vault:
   #   image: hashicorp/vault:latest
