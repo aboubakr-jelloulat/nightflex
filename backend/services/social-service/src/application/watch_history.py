@@ -22,10 +22,7 @@ class WatchHistoryService:
         try:
             db_watch_history = await self.repository.create(data, user.user_id)
         except IntegrityError:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail="Watch history already exists for this user/movie. Use PATCH to update progress instead.",
-            )
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Watch history already exists for this user/movie. Use PATCH to update progress instead.")
         
         return WatchHistoryResponse.model_validate(db_watch_history)
 
