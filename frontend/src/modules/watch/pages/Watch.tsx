@@ -180,7 +180,11 @@ export function Watch() {
       }
     });
 
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+      // Allow the next effect run to finish setup after a token change or Strict Mode cleanup.
+      if (startKeyRef.current === streamKey) startKeyRef.current = null;
+    };
   }, [accessToken, movie, streamRequestAttempt]);
 
   const resumeFromHistory = (video: HTMLVideoElement) => {

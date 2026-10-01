@@ -17,7 +17,8 @@ class DB_Settings(BaseSettings):
 
     model_config = SettingsConfigDict(
         env_file=Path(__file__).resolve().parent.parent / ".env", 
-        env_file_encoding="utf-8"
+        env_file_encoding="utf-8",
+        extra="ignore",  # The shared .env also contains non-database settings.
     )
 
     postgres_user: str

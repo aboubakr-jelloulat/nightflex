@@ -1,7 +1,6 @@
 import asyncio
 import logging
 import re
-import uuid
 from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
@@ -10,10 +9,10 @@ from fastapi import BackgroundTasks, HTTPException, Request, Response as FastAPI
 from fastapi.responses import Response, StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from infrastructure.db.repository import get_by_tmdb_id
-from src.api.routes.torrent import DOWNLOAD_PATH, TorrentPayload, get_job, save_job, start_torrent
+from src.api.routes.torrent import DOWNLOAD_PATH, TorrentPayload, get_job, start_torrent
 from src.core.job_store import get_handle
-from src.services.remux_on_fly import mkv_to_fmp4_stream
+from src.services.remux_on_fly import media_codecs, prepare_browser_mp4
+from src.services.torrent_service import mark_touched
 
 WAIT_TIMEOUT = 300
 POLL_INTERVAL = 3
@@ -28,7 +27,7 @@ logger = logging.getLogger(__name__)
 
 
 def find_video_file(job: dict) -> Path | None:
-    path = Path(job.get("download_path") or DOWNLOAD_PATH)
+    path = Path(job.get("video_path") or job.get("download_path") or DOWNLOAD_PATH)
     try:
         if path.is_file():
             return path if path.suffix.lower() in SUPPORTED_VIDEO_SUFFIXES else None
@@ -37,6 +36,7 @@ def find_video_file(job: dict) -> Path | None:
         files = [
             file for file in path.rglob("*")
             if file.is_file() and file.suffix.lower() in SUPPORTED_VIDEO_SUFFIXES
+            and not file.name.endswith((".browser.mp4", ".partial.mp4"))
         ]
         return max(files, key=lambda file: file.stat().st_size, default=None)
     except OSError:
@@ -54,7 +54,7 @@ def find_english_subtitle(job: dict) -> Path | None:
     return None
 
 
-async def wait_for_streamable_job(job_id: str) -> dict:
+async def wait_for_streamable_job(job_id: str, complete: bool = False) -> dict:
     """Wait without blocking the event loop until the existing job is playable."""
     deadline = asyncio.get_running_loop().time() + WAIT_TIMEOUT
     while True:
@@ -63,7 +63,7 @@ async def wait_for_streamable_job(job_id: str) -> dict:
             raise HTTPException(404, "Job not found")
         if job.get("status") == "failed":
             raise HTTPException(500, f"Download failed: {job.get('error', 'unknown error')}")
-        if job.get("streamable", False):
+        if job.get("status") == "complete" or (not complete and job.get("streamable", False)):
             return job
 
         remaining = deadline - asyncio.get_running_loop().time()
@@ -213,18 +213,21 @@ async def _wait_for_piece(handle: Any, piece: int, last_piece: int, request_star
     while not _piece_available(handle, piece):
         await asyncio.sleep(PIECE_WAIT_INTERVAL)
         waited += PIECE_WAIT_INTERVAL
+        if _piece_available(handle, piece):
+            return
+        if not handle.is_valid() or handle.status().paused:
+            raise HTTPException(503, "The download stopped before the requested piece arrived")
         if waited >= 60:
-            logger.warning(
-                "Still waiting for torrent piece %s for requested bytes %s-%s; keeping response open",
-                piece, request_start, request_end)
-            
-            _prioritize_pieces(handle, range(piece, min(piece + READ_AHEAD_PIECES + 1, last_piece + 1)))
-            waited = 0.0
+            raise HTTPException(504, "Timed out waiting for video data. Try again or choose another source.")
+
 
 
 async def _wait_for_physical_bytes(path: Path, required_end: int) -> None:
     """wait until the OS has actually written bytes to disk"""
+    deadline = asyncio.get_running_loop().time() + 60
     while True:
+        if asyncio.get_running_loop().time() >= deadline:
+            raise HTTPException(504, "Timed out waiting for video data on disk")
         try:
             if path.stat().st_size >= required_end:
                 return
@@ -252,9 +255,7 @@ async def iter_growing_file_range(path: Path, start: int, end: int, handle: Any 
             while bytes_in_piece > 0:
                 chunk = await asyncio.to_thread(file.read, min(FILE_CHUNK_SIZE, bytes_in_piece))
                 if not chunk:
-                    await asyncio.sleep(0.2)
-                    file.seek(position)
-                    continue
+                    raise IOError("Video file ended before the requested range")
                 position += len(chunk)
                 bytes_in_piece -= len(chunk)
                 yield chunk
@@ -272,6 +273,8 @@ async def serve_growing_mp4(job_id: str, job: dict, path: Path, request: Request
         total_size, file_offset, piece_length, piece_count = metadata
         _prioritize_file_tails(handle, file_offset, total_size, piece_length, piece_count)
     else:
+        if job.get("status") != "complete":
+            raise HTTPException(503, "Active torrent metadata is unavailable; retry the stream")
         try:
             total_size = path.stat().st_size
         except OSError:
@@ -292,10 +295,12 @@ async def serve_growing_mp4(job_id: str, job: dict, path: Path, request: Request
         "Accept-Ranges": "bytes",
         "Cache-Control": "no-store",
         "Content-Length": str(end - start + 1),
-        "Content-Range": f"bytes {start}-{end}/{total_size}"
     }
+    status_code = 206 if range_header else 200
+    if range_header:
+        headers["Content-Range"] = f"bytes {start}-{end}/{total_size}"
     if request.method == "HEAD":
-        return FastAPIResponse(status_code=206, media_type="video/mp4", headers=headers)
+        return FastAPIResponse(status_code=status_code, media_type="video/mp4", headers=headers)
 
     if handle is not None and piece_length and piece_count:
         first_piece = get_piece_for_byte_offset(file_offset + start, piece_length)
@@ -308,7 +313,7 @@ async def serve_growing_mp4(job_id: str, job: dict, path: Path, request: Request
 
     return StreamingResponse(
         iter_growing_file_range(path, start, end, handle, file_offset, piece_length, last_piece),
-        status_code=206,
+        status_code=status_code,
         media_type="video/mp4",
         headers=headers,
     )
@@ -317,14 +322,9 @@ async def serve_growing_mp4(job_id: str, job: dict, path: Path, request: Request
 async def start_stream(payload: TorrentPayload, background_tasks: BackgroundTasks,
     db: AsyncSession):
 
-    existing = await get_by_tmdb_id(db, int(payload.tmdb_id))
-    if existing and existing.status in ("complete", "streamable"):
-        job_id = str(uuid.uuid4())
-        save_job(job_id, {"job_id": job_id, "status": "ready", "streamable": True, "download_path": existing.file_path})
-        return {"job_id": job_id, "status": "ready"}
-
     job = await start_torrent(payload=payload, background_tasks=background_tasks, db=db)
-    return {"job_id": job["job_id"], "status": "downloading"}
+    return {"job_id": job["job_id"], "status": job["status"]}
+
 
 
 async def english_subtitle(job_id: str):
@@ -355,12 +355,32 @@ async def watch_stream(job_id: str, request: Request,
     if not video_path or not video_path.exists():
         raise HTTPException(404, "Video file not found")
 
-    if video_path.suffix.lower() == ".mkv":
-        if request.method == "HEAD":
-            return FastAPIResponse(status_code=200, 
-                media_type="video/mp4", headers={"Accept-Ranges": "none", "Cache-Control": "no-store"})
-        return StreamingResponse(
-            mkv_to_fmp4_stream(video_path),
-            media_type="video/mp4", headers={"Accept-Ranges": "none", "Cache-Control": "no-store"})
+    tmdb_id = job.get("payload", {}).get("tmdb_id")
+    if tmdb_id:
+        await mark_touched(int(tmdb_id))
 
+    if video_path.suffix.lower() == ".mp4":
+        handle = get_handle(job_id)
+        metadata = _torrent_file_metadata(handle, video_path, job) if handle is not None else None
+        if metadata and job["status"] != "complete":
+            size, offset, length, count = metadata
+            _prioritize_file_tails(handle, offset, size, length, count)
+            # Probe only after the MP4 headers/tail have actually arrived.
+            for first, last in ((0, min(size, MOOV_START_BYTES)), (max(0, size - MOOV_END_BYTES), size)):
+                for piece in range((offset + first) // length, (offset + last - 1) // length + 1):
+                    await _wait_for_piece(handle, piece, count - 1, first, last)
+        elif job["status"] != "complete":
+            raise HTTPException(503, "Active torrent metadata is unavailable; retry the stream")
+        try:
+            if all(await media_codecs(video_path)):
+                return await serve_growing_mp4(job_id, job, video_path, request, range_header)
+        except (ValueError, TimeoutError):
+            pass  # Unusual MP4 layouts may need the completed file to be probed.
+
+    # MKV and incompatible MP4 codecs need a complete source and one cached conversion.
+    job = await wait_for_streamable_job(job_id, complete=True)
+    try:
+        video_path = await prepare_browser_mp4(video_path)
+    except (ValueError, TimeoutError) as exc:
+        raise HTTPException(422, "This source could not be prepared for playback") from exc
     return await serve_growing_mp4(job_id, job, video_path, request, range_header)

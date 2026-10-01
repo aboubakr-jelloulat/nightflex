@@ -1,3 +1,5 @@
+import asyncio
+from pathlib import Path
 from uuid import uuid4
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
@@ -20,6 +22,7 @@ from src.services.torrent_service import (
 )
 
 router = APIRouter()
+start_lock = asyncio.Lock()
 
 
 @router.get("/torrent/health")
@@ -29,6 +32,12 @@ async def health():
 
 @router.post("/torrent/start", response_model=JobResponse)
 async def start_torrent(payload: TorrentPayload, background_tasks: BackgroundTasks, db: AsyncSession = Depends(get_db)):
+	# Serialize lookup + creation, including repeated requests for an active movie.
+	async with start_lock:
+		return await _start_torrent(payload, background_tasks, db)
+
+
+async def _start_torrent(payload, background_tasks, db):
 	if not payload.magnet and not payload.torrent_url:
 		raise HTTPException(status_code=400, detail="magnet or torrent_url is required")
 	if payload.magnet:
@@ -36,12 +45,24 @@ async def start_torrent(payload: TorrentPayload, background_tasks: BackgroundTas
 	if not payload.tmdb_id:
 		raise HTTPException(status_code=400, detail="tmdb_id is required")
 
-	tmdb_id_int = int(payload.tmdb_id)
+	try:
+		tmdb_id_int = int(payload.tmdb_id)
+		if tmdb_id_int <= 0:
+			raise ValueError()
+	except (TypeError, ValueError):
+		raise HTTPException(400, "tmdb_id must be a positive integer") from None
+	for job in reversed(all_jobs()):
+		if str(job.get("payload", {}).get("tmdb_id")) == str(tmdb_id_int) and job.get("status") in {"queued", "downloading", "complete"}:
+			if job["status"] != "complete" or Path(job.get("video_path") or job["download_path"]).exists():
+				return job
 
-	# Dedupe: if this movie is already complete/streamable, don't start a new download.
+	# Only completed files are safe to reuse without a live torrent handle.
 	existing = await get_by_tmdb_id(db, tmdb_id_int)
-	if existing is not None and existing.status in ("complete", "streamable"):
+	if existing is not None and existing.status == "complete" and existing.file_path and Path(existing.file_path).exists():
 		return build_existing_job_response(payload, existing)
+
+	if sum(job.get("status") in {"queued", "downloading"} for job in all_jobs()) >= 20:
+		raise HTTPException(429, "Download queue is full. Try again shortly.")
 
 	DOWNLOAD_PATH.mkdir(parents=True, exist_ok=True)
 	if is_movie_too_large(payload.size):
@@ -63,7 +84,7 @@ async def start_torrent(payload: TorrentPayload, background_tasks: BackgroundTas
 			existing = await get_by_tmdb_id(db, tmdb_id_int)
 			if existing is None:
 				raise HTTPException(500, "Concurrency conflict while creating movie record")
-			if existing.status in ("complete", "streamable"):
+			if existing.status == "complete" and existing.file_path and Path(existing.file_path).exists():
 				return build_existing_job_response(payload, existing)
 			raise HTTPException(
 				status_code=409,

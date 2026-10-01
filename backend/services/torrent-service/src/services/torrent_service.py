@@ -1,4 +1,5 @@
 import asyncio
+from concurrent.futures import ThreadPoolExecutor
 import shutil
 import tempfile
 import time
@@ -20,11 +21,18 @@ from infrastructure.db.repository import (
 	mark_streamable,
 	touch_last_accessed,
 )
-from src.core.config import DOWNLOAD_PATH, DOWNLOAD_TIMEOUT_SECONDS, STREAM_PROGRESS
-from src.core.job_store import get_job, save_job, set_handle
+from src.core.config import (DOWNLOAD_PATH, DOWNLOAD_TIMEOUT_SECONDS, STREAM_PROGRESS,
+	MAX_ACTIVE_DOWNLOADS, DOWNLOAD_STALL_SECONDS, DOWNLOAD_RATE_LIMIT, UPLOAD_RATE_LIMIT)
+from src.core.job_store import all_jobs, get_handle, get_job, remove_handle, save_job, set_handle
 from src.schemas.torrent import TorrentPayload
 
-torrent_session = lt.session()
+torrent_session = lt.session({
+	"download_rate_limit": DOWNLOAD_RATE_LIMIT,
+	"upload_rate_limit": UPLOAD_RATE_LIMIT,
+	"connections_limit": 60,
+})
+download_slots = asyncio.Semaphore(MAX_ACTIVE_DOWNLOADS)
+download_executor = ThreadPoolExecutor(max_workers=MAX_ACTIVE_DOWNLOADS, thread_name_prefix="torrent")
 torrent_session.listen_on(6881, 6891)
 
 STALE_AFTER_DAYS = 30
@@ -56,7 +64,7 @@ def build_existing_job_response(payload: TorrentPayload, existing) -> dict:
 		"job_id": job_id,
 		"status": existing.status,
 		"progress": 100.0,
-		"streamable": existing.status == "streamable",
+		"streamable": existing.status == "complete",
 		"download_path": existing.file_path,
 		"payload": payload.model_dump(),
 	}
@@ -93,7 +101,11 @@ def _mark_streamable_sync(loop, tmdb_id: int, file_path: str, file_name: str) ->
 
 def _add_torrent(payload: TorrentPayload, save_path: Path) -> lt.torrent_handle:
 	if payload.magnet:
-		handle = lt.add_magnet_uri(torrent_session, payload.magnet, {"save_path": str(save_path)})
+		params = lt.parse_magnet_uri(payload.magnet)
+		params.save_path = str(save_path)
+		params.flags |= lt.torrent_flags.duplicate_is_error
+		params.flags &= ~(lt.torrent_flags.auto_managed | lt.torrent_flags.paused)
+		handle = torrent_session.add_torrent(params)
 	else:
 		if not payload.torrent_url:
 			raise ValueError("torrent_url is required when magnet is missing")
@@ -105,7 +117,11 @@ def _add_torrent(payload: TorrentPayload, save_path: Path) -> lt.torrent_handle:
 				torrent_file_path = Path(temp_file.name)
 		try:
 			info = lt.torrent_info(str(torrent_file_path))
-			handle = torrent_session.add_torrent({"ti": info, "save_path": str(save_path)})
+			params = lt.add_torrent_params()
+			params.ti, params.save_path = info, str(save_path)
+			params.flags |= lt.torrent_flags.duplicate_is_error
+			params.flags &= ~(lt.torrent_flags.auto_managed | lt.torrent_flags.paused)
+			handle = torrent_session.add_torrent(params)
 		finally:
 			torrent_file_path.unlink(missing_ok=True)
 
@@ -121,9 +137,17 @@ def _download_torrent_sync(loop, job_id: str, payload: TorrentPayload, job: dict
 		save_job(job_id, job)
 
 	def file_info(status) -> tuple[str, str]:
-		file_name = getattr(status, "name", "") or ""
-		file_path = str(download_path / file_name) if file_name else str(download_path)
-		return file_path, file_name
+		# The torrent name can be a folder; store the actual largest video file.
+		if not handle.has_metadata():
+			return "", ""
+		files = handle.torrent_file().files()
+		videos = [i for i in range(files.num_files())
+			if Path(files.file_path(i)).suffix.lower() in {".mp4", ".mkv"}]
+		if not videos:
+			raise ValueError("Torrent contains no MP4 or MKV video")
+		index = max(videos, key=lambda i: files.file_size(i))
+		path = download_path / files.file_path(index)
+		return str(path), path.name
 
 	update_job(status="downloading", progress=0, streamable=False)
 	print(f"job {job_id}: status downloading")
@@ -135,11 +159,18 @@ def _download_torrent_sync(loop, job_id: str, payload: TorrentPayload, job: dict
 	last_reported_progress = -1
 	streamable_set = False
 	last_update_time = start_time = time.time()
+	last_received, last_progress_time = -1, start_time
 
 	while True:
 		status = handle.status()
 		progress = round(status.progress * 100, 2)
 		now = time.time()
+		if status.errc.value():
+			raise RuntimeError(status.errc.message())
+		if status.total_wanted_done != last_received:
+			last_received, last_progress_time = status.total_wanted_done, now
+		if now - last_progress_time > DOWNLOAD_STALL_SECONDS:
+			raise TimeoutError("Download stalled. Try a source with active seeders.")
 
 		if progress != last_reported_progress or (now - last_update_time) > 10:
 			update_job(
@@ -156,20 +187,20 @@ def _download_torrent_sync(loop, job_id: str, payload: TorrentPayload, job: dict
 
 			if not streamable_set and progress >= STREAM_PROGRESS:
 				file_path, file_name = file_info(status)
-				if file_name:
-					update_job(streamable=True)
+				if file_name and Path(file_path).is_file():
+					update_job(streamable=True, video_path=file_path)
 					streamable_set = True
 					print(f"job {job_id}: status streamable (progress {progress}%)")
 					_mark_streamable_sync(loop, tmdb_id, file_path, file_name)
 
-		if progress >= 100:
+		if status.is_finished:
 			break
 		if now - start_time > DOWNLOAD_TIMEOUT_SECONDS:
 			raise TimeoutError(f"Torrent download timed out after {DOWNLOAD_TIMEOUT_SECONDS} seconds")
 
 		time.sleep(1)
 
-	update_job(status="complete", progress=100, streamable=True)
+	update_job(status="complete", progress=100, streamable=True, video_path=file_info(handle.status())[0])
 	print(f"job {job_id}: status complete")
 
 	final_status = handle.status()
@@ -193,6 +224,9 @@ async def cleanup_stale_movies() -> list[int]: # this well delete the movie and 
 		stale = await get_stale_movies(db, older_than=cutoff)
 
 		for movie in stale:
+			if any(str(job.get("payload", {}).get("tmdb_id")) == str(movie.tmdb_id)
+				and job.get("status") in {"queued", "downloading"} for job in all_jobs()):
+				continue
 			if movie.file_path:
 				path = Path(movie.file_path)
 				try:
@@ -200,10 +234,17 @@ async def cleanup_stale_movies() -> list[int]: # this well delete the movie and 
 						shutil.rmtree(path, ignore_errors=True)
 					elif path.exists():
 						path.unlink(missing_ok=True)
+						path.with_name(path.name + ".browser.mp4").unlink(missing_ok=True)
 				except OSError as exc:
 					print(f"cleanup: failed to remove {path}: {exc}")
 					continue
 
+			for job in all_jobs():
+				if str(job.get("payload", {}).get("tmdb_id")) == str(movie.tmdb_id):
+					handle = get_handle(job["job_id"])
+					if handle is not None and handle.is_valid():
+						torrent_session.remove_torrent(handle)
+					remove_handle(job["job_id"])
 			await delete_movie(db, tmdb_id=movie.tmdb_id)
 			removed.append(movie.tmdb_id)
 			print(f"cleanup: removed stale movie tmdb_id={movie.tmdb_id}")
@@ -217,19 +258,28 @@ async def run_download(job_id: str, payload: TorrentPayload, tmdb_id: int):
 		return
 	try:
 		loop = asyncio.get_running_loop()
-		await asyncio.to_thread(_download_torrent_sync, loop, job_id, payload, job, tmdb_id)
+		async with download_slots:
+			await loop.run_in_executor(download_executor, _download_torrent_sync, loop, job_id, payload, job, tmdb_id)
 		print(f"job {job_id}: finished")
 	except httpx.HTTPStatusError as exc:
 		error_message = f"torrent_url returned HTTP {exc.response.status_code}: {exc.request.url}"
-		job.update(status="failed", error=error_message)
+		job.update(status="failed", streamable=False, error=error_message)
 		save_job(job_id, job)
 		async with AsyncSessionLocal() as db:
 			await mark_failed(db, tmdb_id=tmdb_id, error_message=error_message)
 		print(f"job {job_id}: failed - {error_message}")
 	except Exception as exc:
 		error_message = str(exc)
-		job.update(status="failed", error=error_message)
+		job.update(status="failed", streamable=False, error=error_message)
 		save_job(job_id, job)
 		async with AsyncSessionLocal() as db:
 			await mark_failed(db, tmdb_id=tmdb_id, error_message=error_message)
 		print(f"job {job_id}: failed - {error_message}")
+	finally:
+		# Retain the paused handle so an existing MP4 range reader stays valid.
+		handle = get_handle(job_id)
+		if handle is not None and handle.is_valid():
+			handle.pause()
+			if job.get("status") == "failed":
+				torrent_session.remove_torrent(handle)
+				remove_handle(job_id)

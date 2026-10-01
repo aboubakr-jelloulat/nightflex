@@ -15,7 +15,7 @@ def save_job(job_id: str, job_data: dict) -> None:
 
 
 def all_jobs():
-	return _job_store.values()
+	return list(_job_store.values())
 
 
 def set_handle(job_id: str, handle: lt.torrent_handle) -> None:
@@ -25,3 +25,7 @@ def set_handle(job_id: str, handle: lt.torrent_handle) -> None:
 def get_handle(job_id: str) -> Optional[lt.torrent_handle]:
 	"""Return the live libtorrent handle for a job, when it is still active."""
 	return _torrent_handles.get(job_id)
+
+
+def remove_handle(job_id: str) -> None:
+	_torrent_handles.pop(job_id, None)
