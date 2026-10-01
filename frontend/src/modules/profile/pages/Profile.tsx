@@ -4,7 +4,7 @@ import { Input } from '../../../components/auth/Input';
 import { Alert } from '../../../components/auth/Alert';
 import { Avatar } from '../../../components/auth/Avatar';
 import { validateUsername } from '../../../lib/validation';
-import { apiUrl } from '../../../lib/client';
+import { useCurrentProfile } from '../../../hooks/profile/useCurrentProfile';
 
 function FieldRow({ label, value }: { label: string; value: string | null }) {
   return (
@@ -22,53 +22,36 @@ function initials(firstName: string): string {
 }
 
 export function Profile() {
-  const [profile, setProfile] = useState<api.Profile | null>(null);
+  const { profile, isLoading, error: loadError, reloadProfile, avatarSrc, isSaving,
+    updateProfile, uploadAvatar, deleteAvatar } = useCurrentProfile();
   const [username, setUsername] = useState('');
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
   const [bio, setBio] = useState('');
   const [email, setEmail] = useState('');
   const [emailPassword, setEmailPassword] = useState('');
-  const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
-  const [hasAvatar, setHasAvatar] = useState(false);
   const [pendingPreview, setPendingPreview] = useState<string | null>(null);
+  const previewRef = useRef<string | null>(null);
+  const mounted = useRef(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [isEditing, setIsEditing] = useState(false);
-  const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
 
   useEffect(() => {
-    let cancelled = false;
-
-    async function load() {
-      try {
-        const data = await api.getProfile();
-        if (cancelled) return;
-        setProfile(data);
-        setUsername(data.username);
-        setFirstName(data.first_name);
-        setLastName(data.last_name);
-        setBio(data.bio ?? '');
-        setEmail(data.email);
-        setAvatarUrl(data.avatar_url ? apiUrl(data.avatar_url) : null);
-        setHasAvatar(data.has_avatar);
-      } catch (err) {
-        if (!cancelled) {
-          setError(err instanceof Error ? err.message : 'Failed to load profile');
-        }
-      } finally {
-        if (!cancelled) setIsLoading(false);
-      }
-    }
-
-    void load();
+    mounted.current = true;
     return () => {
-      cancelled = true;
-      if (pendingPreview) URL.revokeObjectURL(pendingPreview);
+      mounted.current = false;
+      if (previewRef.current) URL.revokeObjectURL(previewRef.current);
+      previewRef.current = null;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  function clearPreview() {
+    if (previewRef.current) URL.revokeObjectURL(previewRef.current);
+    previewRef.current = null;
+    if (mounted.current) setPendingPreview(null);
+  }
 
   const handleUpdateClick = () => {
     if (profile) {
@@ -85,6 +68,7 @@ export function Profile() {
   };
 
   const handleCancel = () => {
+    if (isSaving) return;
     if (profile) {
       setUsername(profile.username);
       setFirstName(profile.first_name);
@@ -93,8 +77,7 @@ export function Profile() {
       setEmail(profile.email);
       setEmailPassword('');
     }
-    if (pendingPreview) URL.revokeObjectURL(pendingPreview);
-    setPendingPreview(null);
+    clearPreview();
     setError(null);
     setSaved(false);
     setIsEditing(false);
@@ -104,6 +87,7 @@ export function Profile() {
 
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (isSaving) return;
     if (!email.trim()) return;
     const usernameResult = validateUsername(username.trim());
     if (!usernameResult.valid) {
@@ -128,46 +112,39 @@ export function Profile() {
         draft.email = email.trim();
         draft.password = emailPassword;
       }
-      const updated = await api.updateProfile(draft);
-      setProfile(updated);
+      if (!(await updateProfile(draft)) || !mounted.current) return;
       setEmailPassword('');
       setSaved(true);
       setIsEditing(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to update profile');
+      if (mounted.current) setError(err instanceof Error ? err.message : 'Failed to update profile');
     }
   };
 
   const handleFileSelect = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
-    if (!file) return;
+    if (!file || isSaving) return;
     setError(null);
-    if (pendingPreview) URL.revokeObjectURL(pendingPreview);
-    setPendingPreview(URL.createObjectURL(file));
+    clearPreview();
+    previewRef.current = URL.createObjectURL(file);
+    setPendingPreview(previewRef.current);
     try {
-      const updated = await api.uploadAvatar(file);
-      setProfile(updated);
-      setAvatarUrl(updated.avatar_url ? apiUrl(updated.avatar_url) : null);
-      setHasAvatar(updated.has_avatar);
+      await uploadAvatar(file);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to upload avatar');
+      if (mounted.current) setError(err instanceof Error ? err.message : 'Failed to upload avatar');
     } finally {
-      if (pendingPreview) {
-        URL.revokeObjectURL(pendingPreview);
-        setPendingPreview(null);
-      }
+      clearPreview();
       if (fileInputRef.current) fileInputRef.current.value = '';
     }
   };
 
   const handleRemoveAvatar = async () => {
+    if (isSaving) return;
     setError(null);
     try {
-      await api.deleteAvatar();
-      setHasAvatar(false);
-      setAvatarUrl(null);
+      if (await deleteAvatar()) clearPreview();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to remove avatar');
+      if (mounted.current) setError(err instanceof Error ? err.message : 'Failed to remove avatar');
     }
   };
 
@@ -176,10 +153,15 @@ export function Profile() {
   }
 
   if (!profile) {
-    return <Alert variant="error">Failed to load profile</Alert>;
+    return (
+      <div className="space-y-3">
+        <Alert variant="error">{loadError || 'Failed to load profile'}</Alert>
+        <button type="button" onClick={reloadProfile} className="text-[#E5342A] cursor-pointer">Retry</button>
+      </div>
+    );
   }
 
-  const displayAvatarSrc = pendingPreview || (hasAvatar ? avatarUrl : null);
+  const displayAvatarSrc = pendingPreview || avatarSrc;
 
   return (
     <section className="space-y-6">
@@ -187,10 +169,10 @@ export function Profile() {
         {!isEditing && (
           <div className="flex w-full items-center justify-between gap-4">
             <div className="flex items-center gap-4">
-              <Avatar src={displayAvatarSrc} initials={initials(firstName)} />
+              <Avatar src={displayAvatarSrc} initials={initials(profile.first_name)} />
               <div>
                 <h1 className="text-3xl font-bold text-[#F5F5F5]">
-                  {firstName} {lastName}
+                  {profile.first_name} {profile.last_name}
                 </h1>
                 <p className="mt-1 text-[#9A9AA0]">@{profile.username}</p>
               </div>
@@ -208,6 +190,7 @@ export function Profile() {
 
       {error && <Alert variant="error">{error}</Alert>}
       {saved && <Alert variant="success">Profile updated</Alert>}
+      {isSaving && <p role="status" className="text-sm text-[#9A9AA0]">Saving…</p>}
 
       {isEditing ? (
         <form
@@ -220,14 +203,16 @@ export function Profile() {
               <div className="flex gap-3">
                 <button
                   type="button"
+                  disabled={isSaving}
                   onClick={() => fileInputRef.current?.click()}
                   className="text-[14px] text-[#9A9AA0] hover:text-[#F5F5F5] transition-colors cursor-pointer self-center"
                 >
                   Change photo
                 </button>
-                {hasAvatar && (
+                {profile.has_avatar && (
                   <button
                     type="button"
+                    disabled={isSaving}
                     onClick={handleRemoveAvatar}
                     className="text-[14px] text-[#9A9AA0] hover:text-[#E5342A] transition-colors cursor-pointer self-center"
                   >
@@ -243,6 +228,7 @@ export function Profile() {
           <input
             ref={fileInputRef}
             type="file"
+            disabled={isSaving}
             accept="image/jpeg,image/png,image/webp"
             className="hidden"
             onChange={handleFileSelect}
@@ -298,6 +284,7 @@ export function Profile() {
           <div className="flex gap-3">
             <button
               type="submit"
+              disabled={isSaving}
               className="text-[14px] text-[#9A9AA0] hover:text-[#E5342A] transition-colors cursor-pointer self-center"
             >
               Save
@@ -305,6 +292,7 @@ export function Profile() {
             <button
               type="button"
               onClick={handleCancel}
+              disabled={isSaving}
               className="text-[15px] text-[#9A9AA0] hover:text-[#F5F5F5] transition-colors cursor-pointer"
             >
               Cancel

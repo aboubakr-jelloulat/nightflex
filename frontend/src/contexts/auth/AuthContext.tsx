@@ -10,8 +10,6 @@ interface AuthContextType {
   login: (username: string, password: string) => Promise<void>;
   register: (data: api.RegisterRequest) => Promise<void>;
   logout: () => Promise<void>;
-  error: string | null;
-  clearError: () => void;
 }
 
 export const AuthContext = createContext<AuthContextType | null>(null);
@@ -61,15 +59,12 @@ export function AuthProvider({ children }: AuthProviderProps) {
   const [refreshToken, setRefreshToken] = useState<string | null>(() =>
     getStoredRefreshToken()
   );
-  const [error, setError] = useState<string | null>(null);
   const [isRestoring, setIsRestoring] = useState<boolean>(() =>
     !!getStoredRefreshToken()
   );
   const restoreRef = useRef(false);
 
   const isAuthenticated = !!accessToken;
-
-  const clearError = useCallback(() => setError(null), []);
 
   const handleAuth = useCallback((tokens: api.TokenResponse) => {
     if (!isValidToken(tokens.access_token) || !isValidToken(tokens.refresh_token)) {
@@ -78,7 +73,6 @@ export function AuthProvider({ children }: AuthProviderProps) {
     setAccessToken(tokens.access_token);
     setRefreshToken(tokens.refresh_token);
     storeRefreshToken(tokens.refresh_token);
-    setError(null);
     setAuthClientHandlers({
       getTokens: () => ({
         accessToken: tokens.access_token,
@@ -94,23 +88,13 @@ export function AuthProvider({ children }: AuthProviderProps) {
   }, []);
 
   const login = useCallback(async (username: string, password: string) => {
-    try {
-      const tokens = await api.login({ username, password });
-      handleAuth(tokens);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Login failed');
-      throw err;
-    }
+    const tokens = await api.login({ username, password });
+    handleAuth(tokens);
   }, [handleAuth]);
 
   const register = useCallback(async (data: api.RegisterRequest) => {
-    try {
-      const tokens = await api.register(data);
-      handleAuth(tokens);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Registration failed');
-      throw err;
-    }
+    const tokens = await api.register(data);
+    handleAuth(tokens);
   }, [handleAuth]);
 
   const logout = useCallback(async () => {
@@ -122,7 +106,6 @@ export function AuthProvider({ children }: AuthProviderProps) {
       setAccessToken(null);
       setRefreshToken(null);
       clearStoredRefreshToken();
-      setError(null);
     }
   }, [refreshToken]);
 
@@ -177,7 +160,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
 
   return (
     <AuthContext.Provider
-      value={{ accessToken, refreshToken, isAuthenticated, isRestoring, login, register, logout, error, clearError }}
+      value={{ accessToken, refreshToken, isAuthenticated, isRestoring, login, register, logout }}
     >
       {children}
     </AuthContext.Provider>

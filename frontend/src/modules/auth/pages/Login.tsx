@@ -14,7 +14,8 @@ export function Login() {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [isLoading, setIsLoading] = useState(false);
-  const { login, error, clearError, isAuthenticated } = useAuth();
+  const [error, setError] = useState<string | null>(null);
+  const { login, isAuthenticated } = useAuth();
   const navigate = useNavigate();
 
   if (isAuthenticated) {
@@ -35,12 +36,12 @@ export function Login() {
       return;
     }
     setIsLoading(true);
-    clearError();
+    setError(null);
     try {
       await login(username, password);
       navigate('/dashboard');
-    } catch {
-      // Error is handled by AuthContext
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Login failed');
     } finally {
       setIsLoading(false);
     }

@@ -3,8 +3,7 @@ import { createPortal } from 'react-dom';
 import { useNavigate, useLocation, Link } from 'react-router-dom';
 import { useAuth } from '../../hooks/auth/useAuth';
 import { Avatar } from './Avatar';
-import * as profileApi from '../../modules/profile/api';
-import { apiUrl } from '../../lib/client';
+import { useCurrentProfile } from '../../hooks/profile/useCurrentProfile';
 
 export function ProfileDropdown() {
   const { logout } = useAuth();
@@ -12,26 +11,11 @@ export function ProfileDropdown() {
   const location = useLocation();
   const menuId = useId();
   const [open, setOpen] = useState(false);
-  const [profile, setProfile] = useState<profileApi.Profile | null>(null);
+  const { profile, avatarSrc } = useCurrentProfile();
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const profileLinkRef = useRef<HTMLAnchorElement>(null);
   const [position, setPosition] = useState({ left: 0, top: 0, maxHeight: 'calc(100dvh - 24px)' });
-
-  useEffect(() => {
-    let cancelled = false;
-    profileApi
-      .getProfile()
-      .then((data) => {
-        if (!cancelled) setProfile(data);
-      })
-      .catch(() => {
-        if (!cancelled) setProfile(null);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
 
   const close = useCallback(() => setOpen(false), []);
 
@@ -98,7 +82,6 @@ export function ProfileDropdown() {
   const initials = (profile?.first_name || '?').trim().charAt(0).toUpperCase();
   const name = profile ? `${profile.first_name} ${profile.last_name}`.trim() : 'Account';
   const email = profile?.email ?? '';
-  const avatarUrl = profile?.has_avatar && profile.avatar_url ? apiUrl(profile.avatar_url) : null;
 
   const handleLogout = async () => {
     close();
@@ -117,7 +100,7 @@ export function ProfileDropdown() {
         aria-controls={open ? menuId : undefined}
         className="cursor-pointer rounded-full transition-opacity hover:opacity-80"
       >
-        <Avatar src={avatarUrl} initials={initials} size={40} />
+        <Avatar src={avatarSrc} initials={initials} size={40} />
       </button>
 
       {open && createPortal(
@@ -141,7 +124,7 @@ export function ProfileDropdown() {
         >
           <div className="flex items-center gap-3 pb-4 border-b border-[#232326] mb-2">
             <Avatar
-              src={avatarUrl}
+              src={avatarSrc}
               initials={initials}
               size={44}
             />

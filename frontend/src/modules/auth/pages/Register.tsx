@@ -24,7 +24,8 @@ export function Register() {
     confirm_password: '',
   });
   const [isLoading, setIsLoading] = useState(false);
-  const { register, error, clearError, isAuthenticated } = useAuth();
+  const [error, setError] = useState<string | null>(null);
+  const { register, isAuthenticated } = useAuth();
   const navigate = useNavigate();
 
   if (isAuthenticated) {
@@ -53,7 +54,7 @@ export function Register() {
       return;
     }
     setIsLoading(true);
-    clearError();
+    setError(null);
     try {
       await register({
         email: formData.email,
@@ -63,8 +64,8 @@ export function Register() {
         password: formData.password,
       });
       navigate('/dashboard');
-    } catch {
-      // Error is handled by AuthContext
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Registration failed');
     } finally {
       setIsLoading(false);
     }
