@@ -7,7 +7,7 @@ class YTSSource:
     name = "YTS"
     DOMAIN = "yts.gg"
     QUALITY_PRIORITY = ["1080p", "720p", "480p"]
-    MIN_SEEDS = 1
+    MIN_SEEDS = 10
 
     async def search(self, client: httpx.AsyncClient, title: str, year: str = None, tmdb_id: str = None) -> Optional[Torrent]:
         movie = await self._search_domain(client, title, year, tmdb_id)
