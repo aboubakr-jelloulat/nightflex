@@ -8,8 +8,8 @@ export function Layout() {
 
   const navItems = getVisibleNavItems(modules, isAuthenticated);
   const { pathname } = useLocation();
-  const splitPages = ['/login', '/register'];
-  const isSplit = splitPages.includes(pathname);
+  const authPages = ['/login', '/register'];
+  const isAuthPage = authPages.includes(pathname);
   const primaryNavigation = navItems.filter((item) => item.label === 'Home' || item.label === 'Browse');
   const accountNavigation = navItems.filter((item) => item.label !== 'Home' && item.label !== 'Browse');
   const isActive = (path: string) => path === '/' ? pathname === '/' || pathname === '/dashboard' : pathname.startsWith(path);
@@ -51,7 +51,7 @@ export function Layout() {
         </div>
       </nav>
 
-      <main className={isSplit ? 'flex-1 w-full min-h-0 flex flex-col' : 'flex-1 max-w-[1280px] mx-auto w-full px-4 sm:px-6 py-14'}>
+      <main className={isAuthPage ? 'flex-1 w-full min-h-0 flex flex-col' : 'flex-1 max-w-[1280px] mx-auto w-full px-4 sm:px-6 py-14'}>
         <Outlet />
       </main>
 

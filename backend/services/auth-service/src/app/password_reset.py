@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta, timezone
+import logging
 
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -9,6 +10,8 @@ from src.core.security import generate_opaque_token, hash_password, hash_token
 from src.models.password_reset_token import PasswordResetToken
 from src.models.refresh_token import RefreshToken
 from src.models.user import User
+
+logger = logging.getLogger("uvicorn.error").getChild(__name__)
 
 
 async def revoke_all_refresh_tokens(session: AsyncSession, user_id) -> None:
@@ -26,6 +29,7 @@ async def create_password_reset_token(session: AsyncSession, email: str) -> None
     token_plain = generate_opaque_token()
 
     if user is None:
+        logger.info("password_reset_email status=skipped reason=unregistered_address")
         return
 
     await session.execute(

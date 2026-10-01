@@ -132,7 +132,7 @@ async def forgot_password_endpoint(
 ) -> MessageResponse:
     await create_password_reset_token(session, str(payload.email))
     return MessageResponse(
-        detail="a reset link has been sent to your email."
+        detail="If an account exists for this email, check your inbox and spam folder for reset instructions."
     )
 
 
