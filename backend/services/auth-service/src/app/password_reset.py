@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta, timezone
+import logging
 
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -9,6 +10,8 @@ from src.core.security import generate_opaque_token, hash_password, hash_token
 from src.models.password_reset_token import PasswordResetToken
 from src.models.refresh_token import RefreshToken
 from src.models.user import User
+
+logger = logging.getLogger("uvicorn.error").getChild(__name__)
 
 
 async def revoke_all_refresh_tokens(session: AsyncSession, user_id) -> None:
@@ -26,6 +29,10 @@ async def create_password_reset_token(session: AsyncSession, email: str) -> None
     token_plain = generate_opaque_token()
 
     if user is None:
+        logger.info("password_reset_email status=skipped reason=unregistered_address")
+        return
+    if user.password_hash is None:
+        logger.info("password_reset_email status=skipped reason=external_sign_in")
         return
 
     await session.execute(
@@ -63,7 +70,7 @@ async def reset_password(session: AsyncSession, token_plain: str, new_password: 
 
     user_result = await session.execute(select(User).where(User.id == token.user_id))
     user = user_result.scalar_one_or_none()
-    if user is None:
+    if user is None or user.password_hash is None:
         return False
 
     user.password_hash = hash_password(new_password)

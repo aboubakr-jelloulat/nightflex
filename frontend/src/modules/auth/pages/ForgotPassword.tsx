@@ -38,7 +38,7 @@ export function ForgotPassword() {
 
       {sent ? (
         <Alert variant="success">
-          If that email is registered, a reset link has been sent.
+          a reset link has been sent to your email
         </Alert>
       ) : (
         <>

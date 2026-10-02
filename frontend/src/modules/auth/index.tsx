@@ -2,6 +2,7 @@ import { Login } from './pages/Login';
 import { Register } from './pages/Register';
 import { ForgotPassword } from './pages/ForgotPassword';
 import { ResetPassword } from './pages/ResetPassword';
+import { GoogleComplete } from './pages/GoogleComplete';
 import type { AppModule } from '../../registry';
 
 const authModule: AppModule = {
@@ -11,6 +12,7 @@ const authModule: AppModule = {
     { path: '/register', element: <Register /> },
     { path: '/forgot-password', element: <ForgotPassword /> },
     { path: '/reset-password', element: <ResetPassword /> },
+    { path: '/auth/google/complete', element: <GoogleComplete /> },
   ],
   navItems: [
     { label: 'Login', path: '/login', requiresAuth: false },

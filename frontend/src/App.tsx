@@ -1,5 +1,6 @@
 import { BrowserRouter, Routes, Route } from 'react-router-dom';
 import { AuthProvider } from './contexts/auth/AuthContext';
+import { CurrentProfileProvider } from './contexts/profile/CurrentProfileProvider';
 import { useAuth } from './hooks/auth/useAuth';
 import { Layout } from './components/Layout';
 import { modules } from './registry';
@@ -32,7 +33,9 @@ export default function App() {
   return (
     <BrowserRouter>
       <AuthProvider>
-        <AppRoutes />
+        <CurrentProfileProvider>
+          <AppRoutes />
+        </CurrentProfileProvider>
       </AuthProvider>
     </BrowserRouter>
   );
