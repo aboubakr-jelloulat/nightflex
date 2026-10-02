@@ -75,6 +75,12 @@ export function Browse() {
     navigate(`/search?query=${encodeURIComponent(searchQuery)}&page=1`);
   };
 
+  /*
+    block the play button while we check if the movie has a playable torrent.
+    search for the torrent. 
+    if a torrent is found, navigate to the watch page with the movie's tmdbId.
+    if no torrent is found, show a notice dialog with the message "No torrent available yet".
+  */
   const handlePlay = async (movie: BrowseMovie) => {
     setPreparingMovieId(movie.id);
     try {

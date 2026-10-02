@@ -12,6 +12,13 @@ function movieInitials(title: string): string {
   return title.split(/\s+/).slice(0, 2).map((word) => word[0]).join('').toUpperCase();
 }
 
+
+/*
+  this component is used to display a movie card in the browse view. It shows the movie poster, title, year, and a play button. 
+  If the poster fails to load, it displays the fallback the first two letters of the movie title. 
+  The play button calls the onPlay callback when clicked.
+  displays a progress bar if showProgress is true and the movie has a progressPercentage.
+*/
 export function MovieCard({ movie, onPlay, isPreparing = false, showProgress = false }: MovieCardProps) {
   const [imageFailed, setImageFailed] = useState(false);
 
