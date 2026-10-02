@@ -69,14 +69,18 @@ services:
       - "--providers.docker.exposedbydefault=false"
       - "--providers.docker.network=nightflex-network"
       - "--entrypoints.web.address=:80"
+      - "--api.dashboard=true"
+      - "--api.insecure=true"
+
     ports:
       - "8008:80"
+      - "8080:8080" 
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
     <<: *service-defaults
     labels:
       - "traefik.enable=true"
-      - "traefik.http.middlewares.frontend-cors.headers.accesscontrolallowmethods=GET,POST,PUT,PATCH,DELETE, OPTIONS"
+      - "traefik.http.middlewares.frontend-cors.headers.accesscontrolallowmethods=GET,POST,PUT,PATCH,DELETE,OPTIONS,HEAD"
       - "traefik.http.middlewares.frontend-cors.headers.accesscontrolallowheaders=Authorization,Content-Type"
       - "traefik.http.middlewares.frontend-cors.headers.accesscontrolalloworiginlist=${FRONTEND_ORIGIN:-http://localhost:3000}"
       - "traefik.http.middlewares.frontend-cors.headers.accesscontrolexposeheaders=X-User-Id,X-Username"
@@ -190,7 +194,7 @@ services:
       - "traefik.http.routers.torrent.rule=PathPrefix(`/api/v1/stream`)"
       - "traefik.http.routers.torrent.entrypoints=web"
       - "traefik.http.routers.torrent.service=torrent"
-      - "traefik.http.routers.torrent.middlewares=frontend-cors@docker,auth-forward@docker"
+      - "traefik.http.routers.torrent.middlewares=frontend-cors@docker,auth-forward@docker" # Before forwarding, run these middlewares in order
       - "traefik.http.services.torrent.loadbalancer.server.port=8001"
 
   social-db:

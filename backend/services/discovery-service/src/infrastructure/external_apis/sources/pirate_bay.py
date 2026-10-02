@@ -22,6 +22,8 @@ _TMDB_IMAGE_BASE = "https://image.tmdb.org/t/p/w500"
 class PirateBaySource:
     name = "The Pirate Bay"
 
+    MIN_SEEDS = 10
+
     def __init__(self):
         self.access_token = os.getenv("TMDB_ACCESS_TOKEN")
 
@@ -101,7 +103,7 @@ class PirateBaySource:
 
     def _pick_best(self, results: list[dict], year: str = None) -> Optional[dict]:
         for r in results:
-            if (r.get("info_hash") and r["info_hash"] != _NO_RESULTS_HASH and self._to_int(r.get("seeders")) > 0 and self._to_int(r.get("seeders")) > 0):
+            if (r.get("info_hash") and r["info_hash"] != _NO_RESULTS_HASH and self._to_int(r.get("seeders")) > self.MIN_SEEDS and self._to_int(r.get("leechers")) > self.MIN_SEEDS):
                 return r
         return None
 
