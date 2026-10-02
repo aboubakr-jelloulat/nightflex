@@ -125,6 +125,11 @@ async def update_profile(
         current_user.username = new_username
 
     if new_email is not None and str(new_email) != current_user.email:
+        if current_user.password_hash is None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Email changes are not available for accounts that sign in with Google.",
+            )
         if password is None:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,

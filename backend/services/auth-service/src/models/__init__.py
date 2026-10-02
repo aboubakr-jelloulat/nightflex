@@ -4,6 +4,7 @@ from src.models.oauth_link import OAuthLink
 from src.models.refresh_token import RefreshToken
 from src.models.password_reset_token import PasswordResetToken
 from src.models.two_factor_recovery_code import TwoFactorRecoveryCode
+from src.models.google_login_attempt import GoogleLoginAttempt
 
 __all__ = [
     "Base",
@@ -12,4 +13,5 @@ __all__ = [
     "RefreshToken",
     "PasswordResetToken",
     "TwoFactorRecoveryCode",
+    "GoogleLoginAttempt",
 ]

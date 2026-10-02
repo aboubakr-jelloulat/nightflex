@@ -31,6 +31,9 @@ async def create_password_reset_token(session: AsyncSession, email: str) -> None
     if user is None:
         logger.info("password_reset_email status=skipped reason=unregistered_address")
         return
+    if user.password_hash is None:
+        logger.info("password_reset_email status=skipped reason=external_sign_in")
+        return
 
     await session.execute(
         update(PasswordResetToken)
@@ -67,7 +70,7 @@ async def reset_password(session: AsyncSession, token_plain: str, new_password: 
 
     user_result = await session.execute(select(User).where(User.id == token.user_id))
     user = user_result.scalar_one_or_none()
-    if user is None:
+    if user is None or user.password_hash is None:
         return False
 
     user.password_hash = hash_password(new_password)

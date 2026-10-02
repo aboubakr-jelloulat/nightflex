@@ -1,8 +1,20 @@
 from fastapi import FastAPI
+import logging
 
-from src.routes import auth, health, internal, profile, users
+from src.routes import auth, google_auth, health, internal, profile, users
+from src.core.google_logging import RedactGoogleCallback
 
 app = FastAPI(title="auth-service")
+logging.getLogger("uvicorn.access").addFilter(RedactGoogleCallback())
+
+
+@app.middleware("http")
+async def private_google_responses(request, call_next):
+    response = await call_next(request)
+    if request.url.path.startswith("/api/v1/auth/google/"):
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["Referrer-Policy"] = "no-referrer"
+    return response
 
 
 @app.get("/")
@@ -12,6 +24,7 @@ async def root() -> dict:
 
 app.include_router(health.router)
 app.include_router(auth.router)
+app.include_router(google_auth.router)
 app.include_router(internal.router)
 app.include_router(profile.router)
 app.include_router(users.router)
