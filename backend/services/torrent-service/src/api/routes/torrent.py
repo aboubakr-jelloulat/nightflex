@@ -8,14 +8,12 @@ from sqlalchemy.exc import IntegrityError
 
 from infrastructure.db.database import get_db
 from infrastructure.db.repository import create_downloading_record, get_by_tmdb_id
-from src.core.config import DOWNLOAD_PATH
 from src.core.job_store import all_jobs, get_job, save_job
 from src.schemas.torrent import JobResponse, TorrentPayload
 from src.services.torrent_service import (
 	build_existing_job_response,
 	build_queued_job,
 	cleanup_stale_movies,
-	is_movie_too_large,
 	mark_touched,
 	run_download,
 	validate_magnet,
@@ -63,10 +61,6 @@ async def _start_torrent(payload, background_tasks, db):
 
 	if sum(job.get("status") in {"queued", "downloading"} for job in all_jobs()) >= 20:
 		raise HTTPException(429, "Download queue is full. Try again shortly.")
-
-	DOWNLOAD_PATH.mkdir(parents=True, exist_ok=True)
-	if is_movie_too_large(payload.size):
-		raise HTTPException(status_code=507, detail="Not enough disk space for this movie")
 
 	if existing is None:
 		try:
@@ -123,6 +117,5 @@ async def cleanup(): # this well be running on a schetual in the start of the co
 
 	removed = await cleanup_stale_movies()
 	return {"removed_count": len(removed), "removed_tmdb_ids": removed}
-
 
 

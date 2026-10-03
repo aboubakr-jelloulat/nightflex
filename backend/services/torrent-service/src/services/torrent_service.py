@@ -43,20 +43,6 @@ def validate_magnet(magnet: str) -> None:
 		raise HTTPException(status_code=400, detail="magnet must start with magnet:?")
 
 
-def is_movie_too_large(movie_size: str | None) -> bool:
-	if not movie_size:
-		return False
-	s = movie_size.strip().upper()
-	multipliers = {"GB": 1024 ** 3, "MB": 1024 ** 2, "KB": 1024}
-	for suffix, mult in multipliers.items():
-		if s.endswith(suffix):
-			needed_bytes = float(s[:-2]) * mult
-			break
-	else:
-		needed_bytes = float(s)
-	return int(needed_bytes) > shutil.disk_usage(DOWNLOAD_PATH).free
-
-
 def build_existing_job_response(payload: TorrentPayload, existing) -> dict:
 	"""Build a completed/streamable job response for a movie already in the DB."""
 	job_id = str(uuid4())
