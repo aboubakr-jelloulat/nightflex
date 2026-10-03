@@ -11,8 +11,10 @@ from fastapi.responses import Response, StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from infrastructure.db.repository import get_by_tmdb_id
-from src.api.routes.torrent import DOWNLOAD_PATH, TorrentPayload, get_job, save_job, start_torrent
-from src.core.job_store import get_handle
+from src.api.routes.torrent import start_torrent
+from src.core.config import DOWNLOAD_PATH
+from src.core.job_store import get_handle, get_job, save_job
+from src.schemas.torrent import TorrentPayload
 from src.services.remux_on_fly import mkv_to_fmp4_stream
 
 WAIT_TIMEOUT = 300
