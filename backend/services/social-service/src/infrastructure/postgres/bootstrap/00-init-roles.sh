@@ -13,7 +13,7 @@ WHERE NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = 'social_app')
 
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
 
-CREATE SCHEMA social AUTHORIZATION social_app;
+CREATE SCHEMA IF NOT EXISTS social AUTHORIZATION social_app;
 
 REVOKE ALL ON DATABASE social_db FROM PUBLIC;
 GRANT CONNECT ON DATABASE social_db TO social_app;
