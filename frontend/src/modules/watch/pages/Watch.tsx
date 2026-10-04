@@ -9,6 +9,7 @@ import { CommentsSection } from '../components/CommentsSection';
 import {
   createWatchHistory,
   getExistingWatchHistory,
+  getStreamJobStatus,
   startStreaming,
   streamUrl,
   subtitleUrl,
@@ -165,12 +166,22 @@ export function Watch() {
     setStreamError(null);
 
     void startStreaming(movie).then(async (job) => {
+      if (cancelled) return;
+      setStreamState('waiting');
+      while (!cancelled) {
+        const status = await getStreamJobStatus(job.job_id);
+        if (cancelled) return;
+        setBufferProgress(status.progress ?? 0);
+        if (status.status === 'failed') throw new Error(status.error ?? 'Download failed');
+        if (status.streamable) break;
+        await new Promise((resolve) => window.setTimeout(resolve, 2000));
+      }
+      if (cancelled) return;
       setStreamAccessToken(accessToken);
       await waitForStreamingAuthorization();
       await authorizeStreamWorker();
       if (cancelled) return;
       setJobId(job.job_id);
-      setStreamState('waiting');
     }).catch((error: unknown) => {
       if (!cancelled) {
         setStreamState('error');

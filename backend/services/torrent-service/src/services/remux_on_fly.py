@@ -4,15 +4,17 @@ from pathlib import Path
 
 
 async def mkv_to_fmp4_stream(video_path: Path) -> AsyncIterator[bytes]:
-    """Stream an MKV as fragmented MP4 via ffmpeg, without blocking the event loop."""
+    """Stream an MKV or MP4 as fragmented MP4 without blocking the event loop."""
     cmd = [
         "ffmpeg",
         "-y",
         "-hide_banner",
         "-loglevel", "error",
+        *(["-re"] if video_path.suffix.lower() == ".mp4" else []),
         "-i", str(video_path),
         "-c:v", "copy",
         "-c:a", "aac",
+        *(["-ac", "2"] if video_path.suffix.lower() == ".mp4" else []),
         "-movflags", "frag_keyframe+empty_moov+faststart",
         "-f", "mp4",
         "pipe:1",
