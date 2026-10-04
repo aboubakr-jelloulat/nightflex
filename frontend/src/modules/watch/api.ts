@@ -12,6 +12,13 @@ export interface StreamJob {
   status: 'ready' | 'downloading' | string;
 }
 
+export interface StreamJobStatus {
+  status: string;
+  progress: number;
+  streamable: boolean;
+  error: string | null;
+}
+
 export interface MovieComment {
   id: string;
   user_id: string;
@@ -65,6 +72,10 @@ export async function startStreaming(movie: BrowseMovie): Promise<StreamJob> {
 
 export function streamUrl(jobId: string): string {
   return apiUrl(`${STREAM_API}/watch/${encodeURIComponent(jobId)}`);
+}
+
+export function getStreamJobStatus(jobId: string): Promise<StreamJobStatus> {
+  return apiJson<StreamJobStatus>(`${STREAM_API}/jobs/${encodeURIComponent(jobId)}`);
 }
 
 export function subtitleUrl(jobId: string): string {

@@ -1,8 +1,9 @@
-from fastapi import APIRouter, BackgroundTasks, Depends, Header, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from infrastructure.db.database import get_db
 from src.core.auth import CurrentUser, get_current_user
+from src.core.job_store import get_job
 from src.schemas.torrent import TorrentPayload
 from src.services.stream_service import (
     english_subtitle as get_english_subtitle,
@@ -11,6 +12,14 @@ from src.services.stream_service import (
 )
 
 router = APIRouter(prefix="/stream", tags=["stream"])
+
+
+@router.get("/jobs/{job_id}")
+async def stream_job_status(job_id: str, _: CurrentUser = Depends(get_current_user)):
+    job = get_job(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Job not found")
+    return {key: job.get(key) for key in ("status", "progress", "streamable", "error")}
 
 
 @router.post("/start")
@@ -27,7 +36,8 @@ async def english_subtitle(job_id: str, _: CurrentUser = Depends(get_current_use
 
 @router.api_route("/watch/{job_id}", methods=["GET", "HEAD"], include_in_schema=False)
 async def watch_stream(job_id: str, request: Request,
-    range_header: str | None = Header(default=None, alias="Range"),_: CurrentUser = Depends(get_current_user)):
+    range_header: str | None = Header(default=None, alias="Range"),
+    _: CurrentUser = Depends(get_current_user)):
 
     return await get_watch_stream(job_id, request, range_header)
 
