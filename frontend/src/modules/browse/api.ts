@@ -109,11 +109,11 @@ function cleanTorrentTitle(value: string | null | undefined): string {
 
 /**
  * Search results may contain TMDB or YTS artwork. Keep this an explicit
- * allowlist: untrusted API text must never choose an arbitrary image origin.
+ * allowlist: untrusted API text must never choose an arbitrary image origin
+ * or a same-origin application route.
  */
 function safeMediaUrl(value: string | null | undefined): string | null {
   if (!value) return null;
-  if (/^\/(?!\/)/.test(value)) return value;
   try {
     const url = new URL(value.startsWith('//') ? `https:${value}` : value);
     const isApprovedHost = url.hostname === 'image.tmdb.org' || url.hostname === 'yts.gg' || url.hostname === 'img.yts.gg';
@@ -197,8 +197,8 @@ function normalizeWatchHistoryMovie(movie: WatchHistoryMovie): BrowseMovie {
   return {
     id: String(movie.tmdb_id),
     title: cleanTorrentTitle(movie.movie_title) || 'Untitled movie',
-    // Watch History stores the display path. It may be an absolute URL or a
-    // gateway-served path; do not make assumptions about an image host here.
+    // Older history rows may contain arbitrary display paths. Preserve artwork
+    // only when it still matches the same explicit provider allowlist.
     posterUrl: safeMediaUrl(movie.movie_poster_path),
     backdropUrl: null,
     year: null,

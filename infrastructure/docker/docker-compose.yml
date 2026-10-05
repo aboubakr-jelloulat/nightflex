@@ -238,12 +238,19 @@ services:
       - POSTGRES_PORT=5432
       - POSTGRES_DB=social_db
       - POSTGRES_PASSWORD_FILE=/run/secrets/social_app_password
+      - REDIS_HOST=discovery-cache
+      - REDIS_PORT=6379
+      - REDIS_DB=1
+      - REDIS_PASSWORD_FILE=/run/secrets/redis_password
     secrets:
       - social_app_password
+      - redis_password
     volumes:
       - ../../backend/services/social-service:/app
     depends_on:
       social-db:
+        condition: service_healthy
+      discovery-cache:
         condition: service_healthy
     <<: *service-defaults
     labels:

@@ -7,7 +7,7 @@ import {
   updateComment,
 } from '../api';
 import { getPublicProfileById, type PublicProfile } from '../../profile/api';
-import { apiUrl } from '../../../lib/client';
+import { ApiError, apiUrl } from '../../../lib/client';
 
 interface Viewer {
   id: string;
@@ -41,6 +41,16 @@ function profileAvatarUrl(profile: PublicProfile | undefined): string | null {
   } catch {
     return null;
   }
+}
+
+function commentActionError(error: unknown, fallback: string): string {
+  if (error instanceof ApiError && error.status === 429) {
+    return 'You’re doing that too quickly. Please wait a moment and try again.';
+  }
+  if (error instanceof ApiError && error.status === 503) {
+    return 'Comments are temporarily unavailable. Please try again shortly.';
+  }
+  return fallback;
 }
 
 function CommentAvatar({ username, profile }: { username: string; profile?: PublicProfile }) {
@@ -161,8 +171,8 @@ export function CommentsSection({ tmdbId, viewer }: CommentsSectionProps) {
       const comment = await createComment({ tmdbId, content: content.trim() });
       setComments((current) => [comment, ...current]);
       setContent('');
-    } catch {
-      setError('Your comment could not be posted. Please try again.');
+    } catch (error) {
+      setError(commentActionError(error, 'Your comment could not be posted. Please try again.'));
     } finally {
       setIsSubmitting(false);
     }
@@ -179,8 +189,8 @@ export function CommentsSection({ tmdbId, viewer }: CommentsSectionProps) {
       setComments((current) => current.map((comment) => comment.id === commentId ? updated : comment));
       setEditingId(null);
       setEditingContent('');
-    } catch {
-      setError('Your edit could not be saved. Please try again.');
+    } catch (error) {
+      setError(commentActionError(error, 'Your edit could not be saved. Please try again.'));
     }
   };
 
