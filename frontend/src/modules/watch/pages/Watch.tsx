@@ -25,16 +25,9 @@ interface LocationState {
 
 type StreamState = 'starting' | 'waiting' | 'ready' | 'playing' | 'error';
 
-function CircularProgress() {
-  const radius = 18;
-
+function BufferingSpinner() {
   return (
-    <div className="watch-circular-progress" role="progressbar" aria-label="Loading…">
-      <svg viewBox="0 0 48" aria-hidden="true">
-        <circle className="watch-circular-progress__track" cx="24" cy="24" r={radius} />
-        <circle className="watch-circular-progress__value" cx="24" cy="24" r={radius} />
-      </svg>
-    </div>
+    <span className="watch-buffer-spinner" aria-hidden="true" />
   );
 }
 
@@ -353,9 +346,12 @@ export function Watch() {
               </video>
             )}
             {isBuffering && (
-              <div className="watch-buffer-status">
-                <CircularProgress />
-                <div><strong>Buffering stream</strong><span>Your movie will start when enough data is ready.</span></div>
+              <div className="watch-buffer-status" role="status" aria-live="polite">
+                <BufferingSpinner />
+                <div>
+                  <strong>Buffering stream</strong>
+                  <span>Your movie will start when enough data is ready.</span>
+                </div>
               </div>
             )}
             {streamState === 'error' && <div className="watch-player-error"><span aria-hidden="true">!</span><div><strong>Playback is unavailable</strong><p>{streamError ?? 'This stream could not be started right now.'}</p><div className="watch-player-error__actions"><button type="button" onClick={retryStream}>Try again</button><Link to="/browse">Back to Browse</Link></div></div></div>}
