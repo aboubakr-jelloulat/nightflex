@@ -61,6 +61,8 @@ class Settings(BaseSettings):
     INTRA42_CLIENT_ID: str = ""
     INTRA42_CLIENT_SECRET: str = ""
     INTRA42_REDIRECT_URI: str = ""
+    # Exact loopback Origin supplied by a trusted development tunnel.
+    INTRA42_PROXY_ORIGIN: str = ""
 
     @property
     def postgres_password(self) -> str:

@@ -11,7 +11,7 @@ interface AuthContextType {
   register: (data: api.RegisterRequest) => Promise<void>;
   logout: () => Promise<void>;
   clearSession: () => void;
-  acceptGoogleSession: (tokens: api.TokenResponse) => void;
+  acceptOAuthSession: (tokens: api.TokenResponse) => void;
 }
 
 export const AuthContext = createContext<AuthContextType | null>(null);
@@ -158,7 +158,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
 
   return (
     <AuthContext.Provider
-      value={{ accessToken, refreshToken, isAuthenticated, isRestoring, login, register, logout, clearSession, acceptGoogleSession: handleAuth }}
+      value={{ accessToken, refreshToken, isAuthenticated, isRestoring, login, register, logout, clearSession, acceptOAuthSession: handleAuth }}
     >
       {children}
     </AuthContext.Provider>

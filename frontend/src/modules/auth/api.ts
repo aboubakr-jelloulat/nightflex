@@ -96,3 +96,30 @@ export function finishGoogleLogin(csrfToken: string, passwords?: { password: str
 export function googleStartUrl(source: 'login' | 'register'): string {
   return apiUrl(`${API_BASE}/google/start?source=${source}`);
 }
+
+export type OAuthProvider = 'google' | '42';
+export type OAuthSession = GoogleSession;
+
+async function fortyTwoRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const response = await fetch(apiUrl(`${API_BASE}/42/${path}`), {
+    ...init, credentials: 'same-origin', cache: 'no-store',
+  });
+  const data = await response.json();
+  if (!response.ok) throw new Error(typeof data.detail === 'string' ? data.detail : '42 Intra sign-in could not be completed. Please try again.');
+  return data as T;
+}
+
+export function getOAuthSession(provider: OAuthProvider): Promise<OAuthSession> {
+  return provider === 'google' ? getGoogleSession() : fortyTwoRequest('session');
+}
+
+export function finishOAuthLogin(provider: OAuthProvider, csrfToken: string, passwords?: { password: string; password_confirm: string }): Promise<TokenResponse> {
+  return provider === 'google' ? finishGoogleLogin(csrfToken, passwords) : fortyTwoRequest('finish', {
+    method: 'POST', headers: { 'X-42-CSRF': csrfToken, 'Content-Type': 'application/json' },
+    body: passwords ? JSON.stringify(passwords) : undefined,
+  });
+}
+
+export function fortyTwoStartUrl(source: 'login' | 'register'): string {
+  return apiUrl(`${API_BASE}/42/start?source=${source}`);
+}

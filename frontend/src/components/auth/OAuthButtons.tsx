@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { Button } from './Button';
 import { Alert } from './Alert';
-import { googleStartUrl } from '../../modules/auth/api';
+import { googleStartUrl, fortyTwoStartUrl } from '../../modules/auth/api';
 
 const googleErrors: Record<string, string> = {
   credential_missing: 'Google did not provide the connection credential. Please restart sign-in and allow the requested access.',
@@ -17,18 +17,20 @@ const googleErrors: Record<string, string> = {
 
 export function OAuthError() {
   const { search } = useLocation();
-  const errorCode = new URLSearchParams(search).get('google_error');
+  const params = new URLSearchParams(search);
+  const is42 = params.has('intra42_error');
+  const errorCode = params.get(is42 ? 'intra42_error' : 'google_error');
   if (!errorCode) return null;
-  return <div className="mb-4"><Alert variant="error">{googleErrors[errorCode] ?? googleErrors.failed}</Alert></div>;
+  return <div className="mb-4"><Alert variant="error">{is42 ? (googleErrors[errorCode] ?? googleErrors.failed).replaceAll('Google', '42 Intra') : (googleErrors[errorCode] ?? googleErrors.failed)}</Alert></div>;
 }
 
 export function OAuthButtons() {
   const { pathname } = useLocation();
-  const [starting, setStarting] = useState(false);
+  const [starting, setStarting] = useState<'google' | '42' | null>(null);
 
   // Back navigation from Google's page must not leave the button stuck loading.
   useEffect(() => {
-    const reset = () => setStarting(false);
+    const reset = () => setStarting(null);
     window.addEventListener('pageshow', reset);
     return () => window.removeEventListener('pageshow', reset);
   }, []);
@@ -41,10 +43,10 @@ export function OAuthButtons() {
         <span aria-hidden="true" className="h-px flex-1 bg-[#343438]" />
       </div>
       <div role="group" aria-label="Social sign-in" className="grid grid-cols-1 gap-3">
-        <Button type="button" variant="secondary" isLoading={starting}
+        <Button type="button" variant="secondary" isLoading={starting === 'google'} disabled={starting !== null}
           className="w-full flex items-center justify-center gap-3 px-3"
           onClick={() => {
-            setStarting(true);
+            setStarting('google');
             window.location.assign(googleStartUrl(pathname === '/register' ? 'register' : 'login'));
           }}>
           <ProviderLogo provider="google" />Continue with Google
@@ -52,8 +54,13 @@ export function OAuthButtons() {
         <Button type="button" variant="secondary" className="w-full flex items-center justify-center gap-3 px-3">
           <ProviderLogo provider="facebook" />Continue with Facebook
         </Button>
-        <Button type="button" variant="secondary" className="w-full flex items-center justify-center gap-3 px-3">
-          <ProviderLogo provider="42" />Continue with 42 intra
+        <Button type="button" variant="secondary" isLoading={starting === '42'} disabled={starting !== null}
+          className="w-full flex items-center justify-center gap-3 px-3"
+          onClick={() => {
+            setStarting('42');
+            window.location.assign(fortyTwoStartUrl(pathname === '/register' ? 'register' : 'login'));
+          }}>
+          <ProviderLogo provider="42" />Continue with 42 Intra
         </Button>
       </div>
     </div>

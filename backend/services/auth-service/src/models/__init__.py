@@ -17,3 +17,6 @@ __all__ = [
     "TwoFactorRecoveryCode",
     "GoogleLoginAttempt",
 ]
+
+from src.models.fortytwo_login_attempt import FortyTwoLoginAttempt
+from src.models.deleted_fortytwo_identity import DeletedFortyTwoIdentity
