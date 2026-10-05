@@ -6,6 +6,8 @@ import {
   type MovieComment,
   updateComment,
 } from '../api';
+import { getPublicProfileById, type PublicProfile } from '../../profile/api';
+import { apiUrl } from '../../../lib/client';
 
 interface Viewer {
   id: string;
@@ -32,8 +34,33 @@ function initials(username: string): string {
   return username.trim().slice(0, 1).toUpperCase() || '?';
 }
 
+function profileAvatarUrl(profile: PublicProfile | undefined): string | null {
+  if (!profile?.has_avatar || !profile.avatar_url) return null;
+  try {
+    return apiUrl(profile.avatar_url);
+  } catch {
+    return null;
+  }
+}
+
+function CommentAvatar({ username, profile }: { username: string; profile?: PublicProfile }) {
+  const [imageFailed, setImageFailed] = useState(false);
+  const src = profileAvatarUrl(profile);
+
+  return (
+    <div className="watch-avatar watch-comment__avatar">
+      {src && !imageFailed ? (
+        <img src={src} alt={`${username}'s profile picture`} onError={() => setImageFailed(true)} />
+      ) : (
+        <span aria-label={`${username}'s profile picture is unavailable`}>{initials(username)}</span>
+      )}
+    </div>
+  );
+}
+
 export function CommentsSection({ tmdbId, viewer }: CommentsSectionProps) {
   const [comments, setComments] = useState<MovieComment[]>([]);
+  const [commentProfiles, setCommentProfiles] = useState<Record<string, PublicProfile>>({});
   const [hasMore, setHasMore] = useState(false);
   const [isLoading, setIsLoading] = useState(Boolean(tmdbId));
   const [isLoadingMore, setIsLoadingMore] = useState(false);
@@ -75,6 +102,29 @@ export function CommentsSection({ tmdbId, viewer }: CommentsSectionProps) {
 
     return () => { cancelled = true; };
   }, [tmdbId]);
+
+  useEffect(() => {
+    const missingUserIds = [...new Set(comments.map((comment) => comment.user_id))]
+      .filter((userId) => !commentProfiles[userId]);
+    if (missingUserIds.length === 0) return;
+
+    let cancelled = false;
+    void Promise.all(missingUserIds.map(async (userId) => {
+      try {
+        return [userId, await getPublicProfileById(userId)] as const;
+      } catch {
+        // A missing or unavailable profile should never hide a comment.
+        return null;
+      }
+    })).then((profiles) => {
+      if (cancelled) return;
+      const availableProfiles = profiles.filter((profile): profile is readonly [string, PublicProfile] => profile !== null);
+      if (availableProfiles.length === 0) return;
+      setCommentProfiles((current) => ({ ...current, ...Object.fromEntries(availableProfiles) }));
+    });
+
+    return () => { cancelled = true; };
+  }, [commentProfiles, comments]);
 
   if (!tmdbId) {
     return (
@@ -175,7 +225,7 @@ export function CommentsSection({ tmdbId, viewer }: CommentsSectionProps) {
             const isLongComment = needsTruncation(comment.content);
             return (
               <article className="watch-comment" key={comment.id}>
-                <div className="watch-avatar" aria-hidden="true">{initials(comment.username)}</div>
+                <CommentAvatar username={comment.username} profile={commentProfiles[comment.user_id]} />
                 <div className="watch-comment__body">
                   <div className="watch-comment__meta"><strong>{comment.username}</strong><span>•</span><time dateTime={comment.created_at}>{commentDate(comment.created_at)}</time></div>
                   {isEditing ? (

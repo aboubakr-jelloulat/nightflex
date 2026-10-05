@@ -94,3 +94,12 @@
 @media (max-width: 980px) { .watch-title-row h1 { font-size: clamp(30px, 5vw, 43px); } }
 @media (max-width: 760px) { .watch-hero, .watch-hero__content { min-height: 202px; }.watch-hero__content { padding: 16px 0 19px; }.watch-title-row { margin: 18px 0 13px; }.watch-title-row__poster { width: 62px; height: 93px; }.watch-title-row h1 { font-size: clamp(28px, 8vw, 38px); }.watch-primary-action, .watch-save-action { min-height: 40px; } }
 @media (prefers-reduced-motion: reduce) { .watch-primary-action, .watch-back, .watch-player, .watch-buffer-spinner { transition: none; animation: none; } }
+
+/* Audience discussion: compact, cinematic, and readable without card clutter. */
+.watch-avatar { overflow: hidden; background: linear-gradient(145deg, #343641, #1e1f27); box-shadow: inset 0 1px 0 rgb(255 255 255 / 8%); }
+.watch-avatar img { width: 100%; height: 100%; object-fit: cover; }
+.watch-comment__avatar { box-shadow: 0 5px 14px rgb(0 0 0 / 20%), inset 0 1px 0 rgb(255 255 255 / 8%); }
+.watch-section-heading { margin-bottom: 5px; border-bottom: 1px solid #292a31; padding-bottom: 13px; }
+.watch-comment { border-bottom: 1px solid rgb(255 255 255 / 8%); padding: 18px 0; transition: background .18s ease; }
+.watch-comment:last-child { border-bottom: 0; }
+.watch-comment:hover { border-color: rgb(255 255 255 / 8%); background: linear-gradient(90deg, rgb(255 255 255 / 3%), transparent 72%); }
