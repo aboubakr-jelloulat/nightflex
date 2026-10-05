@@ -1,10 +1,10 @@
-import { useEffect, useMemo, useRef, useState, type SyntheticEvent } from 'react';
+import { useEffect, useRef, useState, type SyntheticEvent } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import { useAuth } from '../../../hooks/auth/useAuth';
 import { authorizeStreamWorker, setStreamAccessToken } from '../../../lib/client';
 import { getProfile, type Profile } from '../../profile/api';
 import type { BrowseMovie } from '../../browse/api';
-import { getSavedMovies, removeSavedMovie, saveMovie } from '../../browse/api';
+import { getMovieDetails, getSavedMovies, removeSavedMovie, saveMovie } from '../../browse/api';
 import { CommentsSection } from '../components/CommentsSection';
 import {
   createWatchHistory,
@@ -34,6 +34,14 @@ function readSavedMovie(movieId: string | undefined): BrowseMovie | null {
   }
 }
 
+function saveMovieForWatch(movieId: string, movie: BrowseMovie): void {
+  try {
+    sessionStorage.setItem(`nightflex:watch-movie:${movieId}`, JSON.stringify(movie));
+  } catch {
+    // Session storage is only a refresh optimization, so quota/privacy failures are safe to ignore.
+  }
+}
+
 function durationLabel(seconds: number | null): string | null {
   if (!seconds || !Number.isFinite(seconds)) return null;
   const hours = Math.floor(seconds / 3600);
@@ -57,6 +65,7 @@ function SaveMovieButton({ movie }: { movie: BrowseMovie }) {
     return () => { cancelled = true; };
   }, [isAuthenticated, movie.tmdbId]);
 
+  // History controls let an authenticated viewer save or remove this movie from their library.
   const handleSave = async () => {
     if (!isAuthenticated) { setError('Sign in to save titles.'); return; }
     setIsSaving(true); setError(null);
@@ -85,7 +94,6 @@ export function Watch() {
   const location = useLocation();
   const { accessToken, isAuthenticated } = useAuth();
   const videoRef = useRef<HTMLVideoElement>(null);
-  const lastPersistedSecondRef = useRef(0);
   const startKeyRef = useRef<string | null>(null);
   const isPersistingProgressRef = useRef(false);
   const resumeAppliedForHistoryRef = useRef<string | null>(null);
@@ -97,11 +105,47 @@ export function Watch() {
   const [history, setHistory] = useState<WatchHistoryEntry | null>(null);
   const [videoDuration, setVideoDuration] = useState<number | null>(null);
   const [streamRequestAttempt, setStreamRequestAttempt] = useState(0);
-
-  const movie = useMemo(() => {
+  const [movie, setMovie] = useState<BrowseMovie | null>(() => {
     const fromState = (location.state as LocationState | null)?.movie;
     return fromState ?? readSavedMovie(movieId);
+  });
+  const [isHydratingMovie, setIsHydratingMovie] = useState(false);
+
+  // Hydration uses router state first, session storage after refresh, then the movie API for direct links.
+  useEffect(() => {
+    const fromState = (location.state as LocationState | null)?.movie;
+    const fromSession = readSavedMovie(movieId);
+    if (fromState) {
+      setMovie(fromState);
+      setIsHydratingMovie(false);
+      return undefined;
+    }
+    if (fromSession) {
+      setMovie(fromSession);
+      setIsHydratingMovie(false);
+      return undefined;
+    }
+    if (!movieId) {
+      setMovie(null);
+      setIsHydratingMovie(false);
+      return undefined;
+    }
+
+    let cancelled = false;
+    setMovie(null);
+    setIsHydratingMovie(true);
+    void getMovieDetails(movieId).then((details) => {
+      if (cancelled) return;
+      setMovie(details);
+      saveMovieForWatch(movieId, details);
+    }).catch(() => {
+      if (!cancelled) setMovie(null);
+    }).finally(() => {
+      if (!cancelled) setIsHydratingMovie(false);
+    });
+    return () => { cancelled = true; };
   }, [location.state, movieId]);
+
   const tmdbId = Number(movie?.tmdbId ?? movie?.id);
   const validTmdbId = Number.isSafeInteger(tmdbId) && tmdbId > 0 ? tmdbId : null;
 
@@ -135,10 +179,10 @@ export function Watch() {
 
   useEffect(() => {
     resumeAppliedForHistoryRef.current = null;
-    lastPersistedSecondRef.current = 0;
     return undefined;
   }, [validTmdbId]);
 
+  // Streaming starts only after hydration supplies a playable movie and has a five-second authorization deadline.
   useEffect(() => {
     if (!movie) {
       startKeyRef.current = null;
@@ -163,16 +207,28 @@ export function Watch() {
     setBufferProgress(0);
     setStreamState('starting');
     setStreamError(null);
+    let authorizationFinished = false;
+    let authorizationTimedOut = false;
+    const authorizationTimeout = window.setTimeout(() => {
+      if (!cancelled && !authorizationFinished) {
+        authorizationTimedOut = true;
+        setStreamState('error');
+        setStreamError('Secure stream authorization timed out after 5s. Please try again.');
+      }
+    }, 5_000);
 
     void startStreaming(movie).then(async (job) => {
       setStreamAccessToken(accessToken);
       await waitForStreamingAuthorization();
       await authorizeStreamWorker();
-      if (cancelled) return;
+      if (cancelled || authorizationTimedOut) return;
+      authorizationFinished = true;
+      window.clearTimeout(authorizationTimeout);
       setJobId(job.job_id);
       setStreamState('waiting');
     }).catch((error: unknown) => {
-      if (!cancelled) {
+      if (!cancelled && !authorizationTimedOut) {
+        window.clearTimeout(authorizationTimeout);
         setStreamState('error');
         setStreamError(error instanceof Error && error.message.startsWith('STREAM_AUTH_')
           ? 'Secure stream authorization is not ready. Refresh the page and try again.'
@@ -182,11 +238,13 @@ export function Watch() {
 
     return () => {
       cancelled = true;
+      window.clearTimeout(authorizationTimeout);
       // Allow the next effect run to finish setup after a token change or Strict Mode cleanup.
       if (startKeyRef.current === streamKey) startKeyRef.current = null;
     };
   }, [accessToken, movie, streamRequestAttempt]);
 
+  // Resume playback once both the browser duration and the user's saved history are available.
   const resumeFromHistory = (video: HTMLVideoElement) => {
     if (!history || history.completed || resumeAppliedForHistoryRef.current === history.id || !Number.isFinite(video.duration) || video.duration <= 0) return;
     const resumeAt = Math.min(Math.max(0, history.progress_seconds), Math.max(0, video.duration - 1));
@@ -198,6 +256,7 @@ export function Watch() {
     if (videoRef.current) resumeFromHistory(videoRef.current);
   }, [history, videoDuration]);
 
+  // Save progress only when playback pauses or ends, creating the history row when needed.
   const persistProgress = async (completed: boolean) => {
     const video = videoRef.current;
     if (!video || !isAuthenticated || !validTmdbId || !movie || !Number.isFinite(video.duration) || video.duration <= 0) return;
@@ -234,13 +293,27 @@ export function Watch() {
     resumeFromHistory(event.currentTarget);
   };
 
-  const onTimeUpdate = () => {
-    const currentTime = videoRef.current?.currentTime ?? 0;
-    if (currentTime - lastPersistedSecondRef.current >= 5) {
-      lastPersistedSecondRef.current = currentTime;
-      void persistProgress(false);
-    }
-  };
+  // Send the final playback position during page exit when normal async requests may be cancelled.
+  useEffect(() => {
+    const sendProgressBeacon = () => {
+      const video = videoRef.current;
+      if (!video || !validTmdbId || !Number.isFinite(video.duration) || video.duration <= 0) return;
+      navigator.sendBeacon('/api/v1/watch-history/beacon', JSON.stringify({
+        tmdbId: validTmdbId,
+        progress: Math.max(0, Math.floor(video.currentTime)),
+        duration: Math.max(1, Math.floor(video.duration)),
+      }));
+    };
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') sendProgressBeacon();
+    };
+    window.addEventListener('beforeunload', sendProgressBeacon);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      window.removeEventListener('beforeunload', sendProgressBeacon);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, [validTmdbId]);
 
   const attemptPlayback = () => {
     const video = videoRef.current;
@@ -267,6 +340,14 @@ export function Watch() {
   const isBuffering = streamState === 'starting' || streamState === 'waiting';
   const shouldMountVideo = Boolean(jobId) && streamState !== 'error';
 
+  if (isHydratingMovie) {
+    return (
+      <section className="watch-page watch-page--missing">
+        <p>Loading movie...</p>
+      </section>
+    );
+  }
+
   if (!movie) {
     return (
       <section className="watch-page watch-page--missing">
@@ -282,7 +363,6 @@ export function Watch() {
     movie.rating !== null && { label: 'Rating', value: `${movie.rating.toFixed(1)} / 10` },
     durationLabel(videoDuration) && { label: 'Duration', value: durationLabel(videoDuration) },
     movie.genre && { label: 'Genre', value: movie.genre },
-    { label: 'Language', value: 'English' },
   ].filter(Boolean) as Array<{ label: string; value: string }>;
 
   const heroDetails = [
@@ -330,7 +410,6 @@ export function Watch() {
                 src={streamUrl(jobId)}
                 onLoadedMetadata={onLoadedMetadata}
                 onCanPlay={attemptPlayback}
-                onTimeUpdate={onTimeUpdate}
                 onPause={() => void persistProgress(false)}
                 onWaiting={() => setStreamState('waiting')}
                 onPlaying={() => setStreamState('playing')}
@@ -355,10 +434,6 @@ export function Watch() {
 
         <aside className="watch-sidebar">
           {metadata.length > 0 && <section className="watch-info-card"><h2>Movie info</h2><dl>{metadata.map((item) => <div key={item.label}><dt>{item.label}</dt><dd>{item.value}</dd></div>)}</dl></section>}
-          <section className="watch-info-card"><h2>Subtitles</h2>
-            <div className="watch-subtitle-list"><span>EN</span></div>
-            <p className="watch-subtitle-empty">English is selected when the torrent includes an English subtitle.</p>
-          </section>
           <section className="watch-info-card watch-stream-info"><h2>Stream Source</h2><dl>
             <div><dt>Seeds</dt><dd>{movie.seeders?.toLocaleString() ?? '—'}</dd></div>
             <div><dt>Peers</dt><dd>{movie.leechers?.toLocaleString() ?? '—'}</dd></div>

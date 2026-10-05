@@ -96,6 +96,13 @@ function safeCount(value: number | null | undefined): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }
 
+/** Keep a torrent release label readable by retaining only the title and year. */
+function cleanMovieTitle(value: string | null | undefined): string {
+  const title = sanitizeDisplayText(value, 300);
+  const titleThroughYear = title.match(/^(.+?(?:[.\s(](?:19|20)\d{2}\)?))(?=(?:[.\s_[\]-]|$))/);
+  return titleThroughYear?.[1].trim() || title || 'Untitled movie';
+}
+
 /**
  * Search results may contain TMDB or YTS artwork. Keep this an explicit
  * allowlist: untrusted API text must never choose an arbitrary image origin.
@@ -129,7 +136,7 @@ function isRecentRelease(value: string | null | undefined): boolean {
 function normalizeDiscoveryMovie(movie: DiscoveryMovie): BrowseMovie {
   return {
     id: sanitizeDisplayText(String(movie.id ?? movie.title ?? crypto.randomUUID()), 160),
-    title: sanitizeDisplayText(movie.title, 300) || 'Untitled movie',
+    title: cleanMovieTitle(movie.title),
     // Discovery already gives poster_url. poster_path is deliberately not expanded
     // here because the gateway response is the source of truth for display URLs.
     posterUrl: safeMediaUrl(movie.poster_url ?? movie.poster_path),
@@ -158,7 +165,7 @@ function normalizeDiscoveryMovie(movie: DiscoveryMovie): BrowseMovie {
 function normalizeSearchMovie(movie: SearchMovie): BrowseMovie {
   return {
     id: sanitizeDisplayText(String(movie.tmdb_id ?? movie.identifier ?? movie.title ?? crypto.randomUUID()), 160),
-    title: sanitizeDisplayText(movie.title, 300) || 'Untitled movie',
+    title: cleanMovieTitle(movie.title),
     posterUrl: safeMediaUrl(movie.poster),
     backdropUrl: null,
     year: movie.year ? sanitizeDisplayText(String(movie.year), 12) || null : null,
@@ -185,7 +192,7 @@ function normalizeSearchMovie(movie: SearchMovie): BrowseMovie {
 function normalizeWatchHistoryMovie(movie: WatchHistoryMovie): BrowseMovie {
   return {
     id: String(movie.tmdb_id),
-    title: sanitizeDisplayText(movie.movie_title, 300) || 'Untitled movie',
+    title: cleanMovieTitle(movie.movie_title),
     // Watch History stores the display path. It may be an absolute URL or a
     // gateway-served path; do not make assumptions about an image host here.
     posterUrl: safeMediaUrl(movie.movie_poster_path),
@@ -279,7 +286,7 @@ async function hydrateMissingArtwork(movies: BrowseMovie[]): Promise<BrowseMovie
 
 function normalizeSavedMovie(movie: SavedMovie): BrowseMovie {
   return {
-    id: String(movie.tmdb_id), title: sanitizeDisplayText(movie.movie_title, 300) || 'Untitled movie',
+    id: String(movie.tmdb_id), title: cleanMovieTitle(movie.movie_title),
     posterUrl: safeMediaUrl(movie.movie_poster_path), backdropUrl: null, year: null, genre: null, rating: null,
     isNew: false, is4k: false, watched: false, progressPercentage: null,
     progressSeconds: null, completed: false, lastWatchedAt: null,
@@ -322,6 +329,12 @@ export async function getTopRatedMovies(): Promise<BrowseMovie[]> {
 export async function getLatestMovies(): Promise<BrowseMovie[]> {
   const response = await apiJson<DiscoveryMovie | null>(`${MOVIES_API}/latest`);
   return response ? [normalizeDiscoveryMovie(response)] : [];
+}
+
+/** Retrieves the metadata needed to restore a Watch page opened from a direct link. */
+export async function getMovieDetails(movieId: string): Promise<BrowseMovie> {
+  const response = await apiJson<DiscoveryMovie>(`${MOVIES_API}/${encodeURIComponent(movieId)}`);
+  return normalizeDiscoveryMovie(response);
 }
 
 export interface TorrentSearchPage {
