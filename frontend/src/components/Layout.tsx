@@ -8,7 +8,7 @@ export function Layout() {
 
   const navItems = getVisibleNavItems(modules, isAuthenticated);
   const { pathname } = useLocation();
-  const authPages = ['/login', '/register'];
+  const authPages = ['/login', '/register', '/forgot-password', '/reset-password', '/profile', '/auth/google/complete'];
   const isAuthPage = authPages.includes(pathname);
   const primaryNavigation = navItems.filter((item) => item.label === 'Home' || item.label === 'Browse');
   const accountNavigation = navItems.filter((item) => item.label !== 'Home' && item.label !== 'Browse');

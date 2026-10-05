@@ -1,42 +1,80 @@
 import { useEffect, useRef, useState } from 'react';
 import * as api from '../api';
+import { DeleteProfile } from '../components/DeleteProfile';
+import { useSearchParams } from 'react-router-dom';
+import { AuthLayout } from '../../../components/auth/AuthLayout';
+import { Button } from '../../../components/auth/Button';
 import { Input } from '../../../components/auth/Input';
 import { Alert } from '../../../components/auth/Alert';
 import { Avatar } from '../../../components/auth/Avatar';
 import { validateUsername } from '../../../lib/validation';
 import { useCurrentProfile } from '../../../hooks/profile/useCurrentProfile';
 
-function FieldRow({ label, value }: { label: string; value: string | null }) {
-  return (
-    <div className="flex justify-between gap-4 py-3 border-b border-[#232326] last:border-0">
-      <dt className="text-[14px] text-[#9A9AA0]">{label}</dt>
-      <dd className="text-[15px] text-[#F5F5F5] text-right max-w-[60%] break-words">
-        {value || '—'}
-      </dd>
-    </div>
-  );
-}
-
 function initials(firstName: string): string {
   return (firstName || '?').trim().charAt(0).toUpperCase();
 }
 
 export function Profile() {
-  const { profile, isLoading, error: loadError, reloadProfile, avatarSrc, isSaving,
+  const { profile, isLoading, error, reloadProfile } = useCurrentProfile();
+  return (
+    <AuthLayout account>
+      {isLoading ? <p role="status" className="text-[#9A9AA0]">Loading profile…</p> : profile ? (
+        <ProfileForm key={profile.id} profile={profile} />
+      ) : (
+        <div className="space-y-4">
+          <Alert variant="error">{error || 'Failed to load profile'}</Alert>
+          <Button type="button" variant="secondary" onClick={reloadProfile}>Retry</Button>
+        </div>
+      )}
+    </AuthLayout>
+  );
+}
+
+function ProfileForm({ profile }: { profile: api.Profile }) {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const connectionCode = searchParams.get('google_connection_error');
+  const connectionMessages: Record<string, string> = {
+    cancelled: 'Google connection update was cancelled. Your account was not deleted.',
+    expired: 'Google connection update expired. Please try again.',
+    account_mismatch: 'Choose the Google account already linked to this Nightflex profile.',
+    credential_missing: 'Google did not provide the connection credential. Please retry and allow the requested access.',
+    deletion_pending: 'Deletion is already in progress. Retry cleanup first.',
+  };
+  const connectionError = connectionCode ? connectionMessages[connectionCode] ?? 'Google connection update failed. Please try again.' : null;
+  const clearConnectionMessage = () => setSearchParams((previous) => {
+    const next = new URLSearchParams(previous);
+    next.delete('google_connection_error'); next.delete('google_connection'); return next;
+  }, { replace: true });
+  const { avatarSrc, isSaving,
     updateProfile, uploadAvatar, deleteAvatar } = useCurrentProfile();
-  const [username, setUsername] = useState('');
-  const [firstName, setFirstName] = useState('');
-  const [lastName, setLastName] = useState('');
-  const [bio, setBio] = useState('');
-  const [email, setEmail] = useState('');
+  const [username, setUsername] = useState(profile.username);
+  const [firstName, setFirstName] = useState(profile.first_name);
+  const [lastName, setLastName] = useState(profile.last_name);
+  const [bio, setBio] = useState(profile.bio ?? '');
+  const [email, setEmail] = useState(profile.email);
   const [emailPassword, setEmailPassword] = useState('');
   const [pendingPreview, setPendingPreview] = useState<string | null>(null);
   const previewRef = useRef<string | null>(null);
   const mounted = useRef(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const [isEditing, setIsEditing] = useState(false);
+  const dirty = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
+
+  useEffect(() => {
+    if (dirty.current) return;
+    setUsername(profile.username);
+    setFirstName(profile.first_name);
+    setLastName(profile.last_name);
+    setBio(profile.bio ?? '');
+    setEmail(profile.email);
+  }, [profile, saved]);
+
+  function markEdited() {
+    dirty.current = true;
+    setSaved(false);
+    setError(null);
+  }
 
   useEffect(() => {
     mounted.current = true;
@@ -53,20 +91,6 @@ export function Profile() {
     if (mounted.current) setPendingPreview(null);
   }
 
-  const handleUpdateClick = () => {
-    if (profile) {
-      setUsername(profile.username);
-      setFirstName(profile.first_name);
-      setLastName(profile.last_name);
-      setBio(profile.bio ?? '');
-      setEmail(profile.email);
-      setEmailPassword('');
-    }
-    setError(null);
-    setSaved(false);
-    setIsEditing(true);
-  };
-
   const handleCancel = () => {
     if (isSaving) return;
     if (profile) {
@@ -80,10 +104,10 @@ export function Profile() {
     clearPreview();
     setError(null);
     setSaved(false);
-    setIsEditing(false);
+    dirty.current = false;
   };
 
-  const emailChanged = isEditing && email.trim() !== (profile?.email ?? '');
+  const emailChanged = email.trim() !== profile.email;
 
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -115,7 +139,7 @@ export function Profile() {
       if (!(await updateProfile(draft)) || !mounted.current) return;
       setEmailPassword('');
       setSaved(true);
-      setIsEditing(false);
+      dirty.current = false;
     } catch (err) {
       if (mounted.current) setError(err instanceof Error ? err.message : 'Failed to update profile');
     }
@@ -123,7 +147,13 @@ export function Profile() {
 
   const handleFileSelect = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
+    event.target.value = '';
     if (!file || isSaving) return;
+    const validationError = api.validateAvatar(file);
+    if (validationError) {
+      setError(validationError);
+      return;
+    }
     setError(null);
     clearPreview();
     previewRef.current = URL.createObjectURL(file);
@@ -134,7 +164,6 @@ export function Profile() {
       if (mounted.current) setError(err instanceof Error ? err.message : 'Failed to upload avatar');
     } finally {
       clearPreview();
-      if (fileInputRef.current) fileInputRef.current.value = '';
     }
   };
 
@@ -148,76 +177,48 @@ export function Profile() {
     }
   };
 
-  if (isLoading) {
-    return <p className="text-[#9A9AA0]">Loading profile…</p>;
-  }
-
-  if (!profile) {
-    return (
-      <div className="space-y-3">
-        <Alert variant="error">{loadError || 'Failed to load profile'}</Alert>
-        <button type="button" onClick={reloadProfile} className="text-[#E5342A] cursor-pointer">Retry</button>
-      </div>
-    );
-  }
-
   const displayAvatarSrc = pendingPreview || avatarSrc;
 
   return (
     <section className="space-y-6">
-      <header className="flex items-start justify-between">
-        {!isEditing && (
-          <div className="flex w-full items-center justify-between gap-4">
-            <div className="flex items-center gap-4">
-              <Avatar src={displayAvatarSrc} initials={initials(profile.first_name)} />
-              <div>
-                <h1 className="text-3xl font-bold text-[#F5F5F5]">
-                  {profile.first_name} {profile.last_name}
-                </h1>
-                <p className="mt-1 text-[#9A9AA0]">@{profile.username}</p>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={handleUpdateClick}
-              className="text-[15px] text-[#9A9AA0] hover:text-[#F5F5F5] transition-colors cursor-pointer"
-            >
-              Update
-            </button>
-          </div>
-        )}
+      <header>
+        <h1 className="text-[28px] font-bold text-[#F5F5F5]">Your profile</h1>
+        <p className="mt-2 text-sm text-[#9A9AA0]">Manage your account details.</p>
       </header>
 
+      {connectionError && <Alert variant="error">{connectionError}</Alert>}
+      {searchParams.get('google_connection') === 'updated' && <Alert variant="success">Google connection updated. Account deletion now requires only your Nightflex password.</Alert>}
       {error && <Alert variant="error">{error}</Alert>}
       {saved && <Alert variant="success">Profile updated</Alert>}
       {isSaving && <p role="status" className="text-sm text-[#9A9AA0]">Saving…</p>}
 
-      {isEditing ? (
-        <form
-          onSubmit={handleSubmit}
-          className="rounded-2xl border border-[#2A2A2E] bg-[#1A1A1D] p-6 space-y-5"
-        >
-          <div className="flex items-center gap-4">
+      <form
+        onSubmit={handleSubmit}
+        onChange={markEdited}
+        aria-busy={isSaving}
+        className="space-y-5"
+      >
+        <fieldset disabled={isSaving} className="space-y-5">
+          <legend className="sr-only">Profile details</legend>
+          <div className="flex flex-wrap items-center gap-4">
             <Avatar src={displayAvatarSrc} initials={initials(firstName)} />
             <div className="flex flex-col gap-2">
-              <div className="flex gap-3">
-                <button
+              <div className="flex flex-wrap gap-3">
+                <Button variant="secondary"
                   type="button"
                   disabled={isSaving}
                   onClick={() => fileInputRef.current?.click()}
-                  className="text-[14px] text-[#9A9AA0] hover:text-[#F5F5F5] transition-colors cursor-pointer self-center"
                 >
-                  Change photo
-                </button>
+                  {profile.has_avatar ? 'Change photo' : 'Upload photo'}
+                </Button>
                 {profile.has_avatar && (
-                  <button
+                  <Button variant="danger"
                     type="button"
                     disabled={isSaving}
                     onClick={handleRemoveAvatar}
-                    className="text-[14px] text-[#9A9AA0] hover:text-[#E5342A] transition-colors cursor-pointer self-center"
                   >
                     Remove
-                  </button>
+                  </Button>
                 )}
               </div>
               <span className="text-[12px] text-[#8A8A8E]">
@@ -231,10 +232,12 @@ export function Profile() {
             disabled={isSaving}
             accept="image/jpeg,image/png,image/webp"
             className="hidden"
-            onChange={handleFileSelect}
+            onChange={(event) => { event.stopPropagation(); void handleFileSelect(event); }}
           />
           <Input
             label="Username"
+            name="username"
+            autoComplete="username"
             type="text"
             value={username}
             onChange={(e) => setUsername(e.target.value)}
@@ -242,6 +245,8 @@ export function Profile() {
           />
           <Input
             label="Email"
+            name="email"
+            autoComplete="email"
             type="email"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
@@ -250,6 +255,8 @@ export function Profile() {
           {emailChanged && (
             <Input
               label="Current password"
+              name="password"
+              autoComplete="current-password"
               type="password"
               value={emailPassword}
               onChange={(e) => setEmailPassword(e.target.value)}
@@ -259,61 +266,45 @@ export function Profile() {
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Input
               label="First name"
+              name="first_name"
+              autoComplete="given-name"
               value={firstName}
               onChange={(e) => setFirstName(e.target.value)}
               required
             />
             <Input
               label="Last name"
+              name="last_name"
+              autoComplete="family-name"
               value={lastName}
               onChange={(e) => setLastName(e.target.value)}
               required
             />
           </div>
           <div className="space-y-[6px]">
-            <label className="block text-sm font-medium text-[#9A9AA0]">Bio</label>
+            <label htmlFor="profile-bio" className="block text-sm font-medium text-[#9A9AA0]">Bio</label>
             <textarea
+              id="profile-bio"
+              name="bio"
               value={bio}
               onChange={(e) => setBio(e.target.value)}
               maxLength={2000}
               rows={4}
-              placeholder="A few words about you"
-              className="w-full px-4 py-3 bg-[#1A1A1D] border border-[#2A2A2E] rounded-xl text-[#F5F5F5] placeholder-[#8A8A8E] focus:outline-none focus:ring-2 focus:ring-[#E5342A] focus:border-[#E5342A] transition-colors"
+              className="w-full px-4 py-3 bg-[#1A1A1D] border border-[#2A2A2E] rounded-none text-[#F5F5F5] focus:outline-none focus:ring-2 focus:ring-[#E5342A] focus:border-[#E5342A] transition-colors"
             />
           </div>
-          <div className="flex gap-3">
-            <button
-              type="submit"
-              disabled={isSaving}
-              className="text-[14px] text-[#9A9AA0] hover:text-[#E5342A] transition-colors cursor-pointer self-center"
-            >
-              Save
-            </button>
-            <button
-              type="button"
-              onClick={handleCancel}
-              disabled={isSaving}
-              className="text-[15px] text-[#9A9AA0] hover:text-[#F5F5F5] transition-colors cursor-pointer"
-            >
-              Cancel
-            </button>
+          <p className="text-sm text-[#9A9AA0]">
+            Member since {new Date(profile.created_at).toLocaleDateString()}
+          </p>
+          <div className="flex flex-wrap gap-3">
+            <Button type="submit" isLoading={isSaving}>Save changes</Button>
+            <Button type="button" variant="secondary" onClick={handleCancel}>Cancel</Button>
           </div>
-        </form>
-      ) : (
-        <div className="rounded-2xl border border-[#2A2A2E] bg-[#1A1A1D] p-6">
-          <dl className="text-sm">
-            <FieldRow label="Username" value={profile.username} />
-            <FieldRow label="Email" value={profile.email} />
-            <FieldRow label="First name" value={profile.first_name} />
-            <FieldRow label="Last name" value={profile.last_name} />
-            <FieldRow label="Bio" value={profile.bio} />
-            <FieldRow
-              label="Member since"
-              value={new Date(profile.created_at).toLocaleDateString()}
-            />
-          </dl>
-        </div>
-      )}
+        </fieldset>
+      </form>
+      <div className="border-t border-[#343438] pt-5">
+        <DeleteProfile onOpen={clearConnectionMessage} />
+      </div>
     </section>
   );
 }

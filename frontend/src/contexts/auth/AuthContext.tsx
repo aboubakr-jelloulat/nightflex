@@ -10,6 +10,7 @@ interface AuthContextType {
   login: (username: string, password: string) => Promise<void>;
   register: (data: api.RegisterRequest) => Promise<void>;
   logout: () => Promise<void>;
+  clearSession: () => void;
   acceptGoogleSession: (tokens: api.TokenResponse) => void;
 }
 
@@ -98,6 +99,16 @@ export function AuthProvider({ children }: AuthProviderProps) {
     handleAuth(tokens);
   }, [handleAuth]);
 
+  const clearSession = useCallback(() => {
+    setAccessToken(null);
+    setRefreshToken(null);
+    setIsRestoring(false);
+    clearStoredRefreshToken();
+    setStreamAccessToken(null);
+    setAuthClientHandlers({ getTokens: () => ({ accessToken: null, refreshToken: null }),
+      onTokensRefreshed: () => {}, onAuthenticationInvalid: () => {} });
+  }, []);
+
   const logout = useCallback(async () => {
     try {
       if (refreshToken) {
@@ -161,7 +172,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
 
   return (
     <AuthContext.Provider
-      value={{ accessToken, refreshToken, isAuthenticated, isRestoring, login, register, logout, acceptGoogleSession: handleAuth }}
+      value={{ accessToken, refreshToken, isAuthenticated, isRestoring, login, register, logout, clearSession, acceptGoogleSession: handleAuth }}
     >
       {children}
     </AuthContext.Provider>

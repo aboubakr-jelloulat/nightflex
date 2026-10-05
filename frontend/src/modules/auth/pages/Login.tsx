@@ -1,8 +1,8 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate, Navigate } from 'react-router-dom';
 import { useAuth } from '../../../hooks/auth/useAuth';
 import { AuthLayout } from '../../../components/auth/AuthLayout';
-import { OAuthButtons } from '../../../components/auth/OAuthButtons';
+import { OAuthButtons, OAuthError } from '../../../components/auth/OAuthButtons';
 import { Button } from '../../../components/auth/Button';
 import { FormField } from '../../../components/auth/FormField';
 import { Alert } from '../../../components/auth/Alert';
@@ -12,6 +12,13 @@ import {
 } from '../../../lib/validation';
 
 export function Login() {
+  const [accountDeleted] = useState(() => {
+    try { return sessionStorage.getItem('nightflex:account-deleted') === '1'; }
+    catch { return false; }
+  });
+  useEffect(() => {
+    try { sessionStorage.removeItem('nightflex:account-deleted'); } catch { /* Storage can be unavailable. */ }
+  }, []);
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [isLoading, setIsLoading] = useState(false);
@@ -53,7 +60,7 @@ export function Login() {
       <h1 className="text-[28px] font-bold text-[#F5F5F5] mb-1">Sign in</h1>
       <p className="text-[14px] text-[#9A9AA0] mb-8">Sign in to your account</p>
 
-      <OAuthButtons />
+      {accountDeleted && <div className="mb-4"><Alert variant="success">Your account has been permanently deleted.</Alert></div>}
 
       {error && (
         <div className="mb-4">
@@ -62,8 +69,11 @@ export function Login() {
       )}
 
       <form onSubmit={handleSubmit} noValidate className="space-y-[16px]">
+        <OAuthError />
         <FormField
           label="Username"
+          name="username"
+          autoComplete="username"
           type="text"
           value={username}
           onChange={setUsername}
@@ -71,6 +81,8 @@ export function Login() {
         />
         <FormField
           label="Password"
+          name="password"
+          autoComplete="current-password"
           type="password"
           value={password}
           onChange={setPassword}
@@ -88,6 +100,8 @@ export function Login() {
           Sign In
         </Button>
       </form>
+
+      <OAuthButtons />
 
       <p className="mt-6 text-center text-[#9A9AA0]">
         Don't have an account?{' '}

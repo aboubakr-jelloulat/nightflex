@@ -12,7 +12,7 @@ export function Alert({ variant, children }: AlertProps) {
   };
 
   return (
-    <div className={`p-3 rounded-xl border ${variants[variant]}`}>
+    <div role={variant === 'error' ? 'alert' : 'status'} className={`p-3 rounded-none border ${variants[variant]}`}>
       {children}
     </div>
   );

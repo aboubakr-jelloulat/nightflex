@@ -68,16 +68,9 @@ export function refresh(data: { refresh_token: string }): Promise<TokenResponse>
 }
 
 export interface GoogleSession {
-  status: 'login' | 'registration';
   csrf_token: string;
-  first_name: string;
-  last_name: string;
-}
-
-export interface GoogleRegistration {
-  username: string;
-  first_name: string;
-  last_name: string;
+  requires_password: boolean;
+  is_new_user: boolean;
 }
 
 // This browser-cookie flow must not invoke the bearer-token refresh machinery.
@@ -92,23 +85,12 @@ async function googleRequest<T>(path: string, init: RequestInit = {}): Promise<T
   return data as T;
 }
 
-export function getGoogleConfiguration(): Promise<{ enabled: boolean }> {
-  return googleRequest('config');
-}
-
 export function getGoogleSession(): Promise<GoogleSession> {
   return googleRequest('session');
 }
 
-export function finishGoogleLogin(csrfToken: string): Promise<TokenResponse> {
-  return googleRequest('finish', { method: 'POST', headers: { 'X-Google-CSRF': csrfToken } });
-}
-
-export function registerWithGoogle(data: GoogleRegistration, csrfToken: string): Promise<TokenResponse> {
-  return googleRequest('register', {
-    method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Google-CSRF': csrfToken },
-    body: JSON.stringify(data),
-  });
+export function finishGoogleLogin(csrfToken: string, passwords?: { password: string; password_confirm: string }): Promise<TokenResponse> {
+  return googleRequest('finish', { method: 'POST', headers: { 'X-Google-CSRF': csrfToken, 'Content-Type': 'application/json' }, body: passwords ? JSON.stringify(passwords) : undefined });
 }
 
 export function googleStartUrl(source: 'login' | 'register'): string {

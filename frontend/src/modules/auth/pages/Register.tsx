@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { Link, useNavigate, Navigate } from 'react-router-dom';
 import { useAuth } from '../../../hooks/auth/useAuth';
 import { AuthLayout } from '../../../components/auth/AuthLayout';
-import { OAuthButtons } from '../../../components/auth/OAuthButtons';
+import { OAuthButtons, OAuthError } from '../../../components/auth/OAuthButtons';
 import { Button } from '../../../components/auth/Button';
 import { FormField } from '../../../components/auth/FormField';
 import { Alert } from '../../../components/auth/Alert';
@@ -77,7 +77,6 @@ export function Register() {
       <h1 className="text-[28px] font-bold text-[#F5F5F5] mb-1">Create account</h1>
       <p className="text-[14px] text-[#9A9AA0] mb-8">Get started with Nightflex</p>
 
-      <OAuthButtons />
 
       {error && (
         <div className="mb-4">
@@ -89,6 +88,8 @@ export function Register() {
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <FormField
             label="First Name"
+            name="first_name"
+            autoComplete="given-name"
             type="text"
             value={formData.first_name}
             onChange={(v) => updateField('first_name', v)}
@@ -96,14 +97,19 @@ export function Register() {
           />
           <FormField
             label="Last Name"
+            name="last_name"
+            autoComplete="family-name"
             type="text"
             value={formData.last_name}
             onChange={(v) => updateField('last_name', v)}
             validate={validateName}
           />
         </div>
+        <OAuthError />
         <FormField
           label="Username"
+          name="username"
+          autoComplete="username"
           type="text"
           value={formData.username}
           onChange={(v) => updateField('username', v)}
@@ -111,6 +117,8 @@ export function Register() {
         />
         <FormField
           label="Email"
+          name="email"
+          autoComplete="email"
           type="email"
           value={formData.email}
           onChange={(v) => updateField('email', v)}
@@ -118,6 +126,8 @@ export function Register() {
         />
         <FormField
           label="Password"
+          name="password"
+          autoComplete="new-password"
           type="password"
           value={formData.password}
           onChange={(v) => updateField('password', v)}
@@ -125,6 +135,8 @@ export function Register() {
         />
         <FormField
           label="Confirm password"
+          name="confirm_password"
+          autoComplete="new-password"
           type="password"
           value={formData.confirm_password}
           onChange={(v) => updateField('confirm_password', v)}
@@ -134,6 +146,8 @@ export function Register() {
           Create Account
         </Button>
       </form>
+
+      <OAuthButtons />
 
       <p className="mt-6 text-center text-[#9A9AA0]">
         Already have an account?{' '}
