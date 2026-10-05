@@ -6,7 +6,7 @@ from typing import Optional
 
 class CommentBase(BaseModel):
     tmdb_id: int = Field(..., gt=0, description="TMDB movie ID")
-    content: str = Field(..., min_length=1, max_length=1000, description="Comment text")
+    content: str = Field(..., min_length=1, max_length=100, description="Comment text")
 
     @field_validator('content')
     @classmethod
@@ -26,7 +26,7 @@ class CommentUpdate(BaseModel):
     content: Optional[str] = Field(
         None,
         min_length=1,
-        max_length=1000,
+        max_length=100,
         description="Updated comment text"
     )
 

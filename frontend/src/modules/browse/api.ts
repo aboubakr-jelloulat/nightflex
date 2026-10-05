@@ -96,13 +96,24 @@ function safeCount(value: number | null | undefined): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }
 
+/** Removes torrent-release metadata while preserving the readable release title. */
+function cleanTorrentTitle(value: string | null | undefined): string {
+  const title = sanitizeDisplayText(value, 300);
+  if (!title) return '';
+
+  const withoutExtension = title.replace(/\.(?:mkv|mp4|avi|mov|webm|m4v)$/i, '');
+  const metadata = /(?:[._\s-]+)(?:19\d{2}|20\d{2}|2160p|1080p|720p|480p|web[._\s-]?(?:dl|rip)|blu[._\s-]?ray|brrip|webrip|x26[45]|h\.?26[45]|hevc|aac\d?(?:\.\d)?)(?=$|[._\s-])/i.exec(withoutExtension);
+  const cleaned = metadata ? withoutExtension.slice(0, metadata.index) : withoutExtension;
+  return cleaned.replace(/[._\s-]+$/, '') || title;
+}
+
 /**
  * Search results may contain TMDB or YTS artwork. Keep this an explicit
- * allowlist: untrusted API text must never choose an arbitrary image origin.
+ * allowlist: untrusted API text must never choose an arbitrary image origin
+ * or a same-origin application route.
  */
 function safeMediaUrl(value: string | null | undefined): string | null {
   if (!value) return null;
-  if (/^\/(?!\/)/.test(value)) return value;
   try {
     const url = new URL(value.startsWith('//') ? `https:${value}` : value);
     const isApprovedHost = url.hostname === 'image.tmdb.org' || url.hostname === 'yts.gg' || url.hostname === 'img.yts.gg';
@@ -158,7 +169,7 @@ function normalizeDiscoveryMovie(movie: DiscoveryMovie): BrowseMovie {
 function normalizeSearchMovie(movie: SearchMovie): BrowseMovie {
   return {
     id: sanitizeDisplayText(String(movie.tmdb_id ?? movie.identifier ?? movie.title ?? crypto.randomUUID()), 160),
-    title: sanitizeDisplayText(movie.title, 300) || 'Untitled movie',
+    title: cleanTorrentTitle(movie.title) || 'Untitled movie',
     posterUrl: safeMediaUrl(movie.poster),
     backdropUrl: null,
     year: movie.year ? sanitizeDisplayText(String(movie.year), 12) || null : null,
@@ -185,9 +196,9 @@ function normalizeSearchMovie(movie: SearchMovie): BrowseMovie {
 function normalizeWatchHistoryMovie(movie: WatchHistoryMovie): BrowseMovie {
   return {
     id: String(movie.tmdb_id),
-    title: sanitizeDisplayText(movie.movie_title, 300) || 'Untitled movie',
-    // Watch History stores the display path. It may be an absolute URL or a
-    // gateway-served path; do not make assumptions about an image host here.
+    title: cleanTorrentTitle(movie.movie_title) || 'Untitled movie',
+    // Older history rows may contain arbitrary display paths. Preserve artwork
+    // only when it still matches the same explicit provider allowlist.
     posterUrl: safeMediaUrl(movie.movie_poster_path),
     backdropUrl: null,
     year: null,
@@ -279,7 +290,7 @@ async function hydrateMissingArtwork(movies: BrowseMovie[]): Promise<BrowseMovie
 
 function normalizeSavedMovie(movie: SavedMovie): BrowseMovie {
   return {
-    id: String(movie.tmdb_id), title: sanitizeDisplayText(movie.movie_title, 300) || 'Untitled movie',
+    id: String(movie.tmdb_id), title: cleanTorrentTitle(movie.movie_title) || 'Untitled movie',
     posterUrl: safeMediaUrl(movie.movie_poster_path), backdropUrl: null, year: null, genre: null, rating: null,
     isNew: false, is4k: false, watched: false, progressPercentage: null,
     progressSeconds: null, completed: false, lastWatchedAt: null,

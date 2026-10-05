@@ -25,7 +25,8 @@ const filterLabels: Record<BrowseFilter, string> = {
 
 function LoadingGrid() {
   return (
-    <div className="browse-grid" aria-label="Loading titles">
+    <div className="browse-grid" role="status" aria-live="polite" aria-label="Loading titles">
+      <span className="browse-visually-hidden">Loading titles</span>
       {Array.from({ length: 12 }, (_, index) => <div className="browse-skeleton" key={index} />)}
     </div>
   );
@@ -41,6 +42,7 @@ export function Browse() {
   const [error, setError] = useState<'auth' | 'request' | null>(null);
   const [notice, setNotice] = useState<{ title: string; description: string } | null>(null);
   const [preparingMovieId, setPreparingMovieId] = useState<string | null>(null);
+  const [requestVersion, setRequestVersion] = useState(0);
 
   const userId = userIdFromAccessToken(accessToken);
   useEffect(() => {
@@ -63,7 +65,7 @@ export function Browse() {
     return () => {
       cancelled = true;
     };
-  }, [activeFilter, userId]);
+  }, [activeFilter, requestVersion, userId]);
 
   const handleFilterChange = (filter: BrowseFilter) => {
     setActiveFilter(filter);
@@ -105,7 +107,7 @@ export function Browse() {
   const sectionTitle = filterLabels[activeFilter];
 
   return (
-    <section className="browse-page">
+    <section className="browse-page" aria-busy={isLoading}>
       <header className="browse-page__header">
         <h1>Browse Library</h1>
         <p>{isLoading ? 'Loading titles...' : `${titleCount} ${titleCount === 1 ? 'title' : 'titles'} available`}</p>
@@ -120,9 +122,12 @@ export function Browse() {
       </div>
 
       {isLoading ? <LoadingGrid /> : error === 'auth' ? (
-        <div className="browse-state browse-state--error">Sign in to view your watch history.</div>
+        <div className="browse-state browse-state--error" role="alert">Sign in to view your watch history.</div>
       ) : error ? (
-        <div className="browse-state browse-state--error">We couldn’t load these titles. Please try again.</div>
+        <div className="browse-state browse-state--error" role="alert">
+          <span>We couldn’t load these titles. Please try again.</span>
+          <button type="button" className="browse-state__action" onClick={() => setRequestVersion((version) => version + 1)}>Try again</button>
+        </div>
       ) : movies.length === 0 ? (
         <div className="browse-state">{activeFilter === 'saved' ? 'Save a title while watching to keep it here.' : 'No titles found. Try a different search or filter.'}</div>
       ) : (
