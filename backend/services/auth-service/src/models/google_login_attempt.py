@@ -1,7 +1,7 @@
 from datetime import datetime
 from uuid import uuid4
 
-from sqlalchemy import DateTime, String, Uuid
+from sqlalchemy import Boolean, DateTime, ForeignKey, String, Text, Uuid, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from src.models.base import Base
@@ -17,8 +17,13 @@ class GoogleLoginAttempt(Base):
     code_verifier: Mapped[str | None] = mapped_column(String(128))
     phase: Mapped[str] = mapped_column(String(16), nullable=False)
     source: Mapped[str] = mapped_column(String(16), nullable=False)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True, nullable=False)
     google_sub: Mapped[str | None] = mapped_column(String(255))
     email: Mapped[str | None] = mapped_column(String(255))
     first_name: Mapped[str | None] = mapped_column(String(50))
     last_name: Mapped[str | None] = mapped_column(String(50))
+    target_user_id: Mapped[object | None] = mapped_column(Uuid, ForeignKey("users.id", ondelete="CASCADE"))
+    consent_requested: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false", nullable=False)
+    google_refresh_token: Mapped[str | None] = mapped_column(Text)
+    picture_url: Mapped[str | None] = mapped_column(String(2048))

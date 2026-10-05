@@ -1,3 +1,5 @@
+from src.models.deleted_google_identity import DeletedGoogleIdentity
+from src.models.account_deletion import AccountDeletion
 from src.models.base import Base
 from src.models.user import User
 from src.models.oauth_link import OAuthLink

@@ -1,3 +1,4 @@
+from src.app.deletion_state import has_active_deletion
 from uuid import UUID
 
 import jwt
@@ -48,6 +49,9 @@ async def validate_internal(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="user not found",
         )
+    deleting = await has_active_deletion(session, user_id)
+    if deleting:
+        raise HTTPException(403, "Account deletion is in progress.")
     return Response(
         status_code=status.HTTP_200_OK,
         headers={

@@ -106,7 +106,7 @@ export function getDeletionStatus(): Promise<DeletionStatus> {
   return apiJson(`${API_BASE}/deletion`, { method: 'GET', cache: 'no-store' });
 }
 
-export function startDeletion(password?: string): Promise<void> {
+export function startDeletion(password?: string): Promise<{ csrf_token: string }> {
   return apiJson(`${API_BASE}/deletion/start`, { method: 'POST', body: JSON.stringify({ password }) });
 }
 

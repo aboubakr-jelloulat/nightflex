@@ -1,4 +1,4 @@
-"""Google protocol operations. Never retain provider access/refresh tokens."""
+"""Google identity verification and server-only revocation credentials."""
 import asyncio
 import base64
 import hashlib
@@ -11,6 +11,7 @@ from google.auth.transport.requests import Request as GoogleRequest
 from google.oauth2 import id_token
 from pydantic import EmailStr, TypeAdapter
 
+from src.app.google_profile import allowed_picture_url
 from src.core.config import settings
 from src.core.security import hash_token
 
@@ -32,6 +33,22 @@ def frontend_origin() -> str:
     return f"{url.scheme}://{url.netloc}"
 
 
+def allowed_request_origin(origin: str | None) -> bool:
+    if origin == frontend_origin():
+        return True
+    proxy = settings.GOOGLE_PROXY_ORIGIN
+    if not proxy or origin != proxy:
+        return False
+    # Explicit local tunnel compatibility only; never accept arbitrary origins.
+    try:
+        url = urlsplit(proxy)
+        return (url.scheme == "http" and url.hostname in {"localhost", "127.0.0.1", "::1"}
+                and url.port is not None and not url.username and not url.password
+                and not url.path and not url.query and not url.fragment)
+    except ValueError:
+        return False
+
+
 def configured() -> bool:
     try:
         return bool(
@@ -42,7 +59,7 @@ def configured() -> bool:
         return False
 
 
-def authorization_url(state: str, nonce: str, verifier: str) -> str:
+def authorization_url(state: str, nonce: str, verifier: str, *, consent: bool = False) -> str:
     challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
     return AUTHORIZATION_URL + "?" + urlencode({
         "client_id": settings.GOOGLE_CLIENT_ID,
@@ -51,7 +68,8 @@ def authorization_url(state: str, nonce: str, verifier: str) -> str:
         "scope": "openid email profile",
         "state": state, "nonce": nonce,
         "code_challenge": challenge, "code_challenge_method": "S256",
-        "prompt": "select_account",
+        "access_type": "offline",
+        "prompt": "select_account consent" if consent else "select_account",
     })
 
 
@@ -101,4 +119,11 @@ async def exchange_identity(code: str, verifier: str, nonce_hash: str) -> dict:
             return ""
         return "".join(c for c in value if ord(c) >= 32 and ord(c) != 127).strip()[:50]
 
-    return {"google_sub": sub, "email": email, "first_name": name("given_name"), "last_name": name("family_name")}
+    identity = {"google_sub": sub, "email": email, "first_name": name("given_name"), "last_name": name("family_name"),
+            "picture_url": allowed_picture_url(claims.get("picture"))}
+
+    refresh_token = data.get("refresh_token")
+    if isinstance(refresh_token, str) and 0 < len(refresh_token) <= 8192:
+        # Returned only to backend callers after identity validation.
+        identity["refresh_token"] = refresh_token
+    return identity

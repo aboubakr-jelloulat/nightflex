@@ -78,6 +78,8 @@ export function Register() {
       <p className="text-[14px] text-[#9A9AA0] mb-8">Get started with Nightflex</p>
 
 
+      <OAuthError />
+
       {error && (
         <div className="mb-4">
           <Alert variant="error">{error}</Alert>
@@ -105,7 +107,6 @@ export function Register() {
             validate={validateName}
           />
         </div>
-        <OAuthError />
         <FormField
           label="Username"
           name="username"

@@ -2,19 +2,9 @@ import re
 from datetime import datetime
 from uuid import UUID
 
+from src.core.password_policy import NewPassword
+
 from pydantic import BaseModel, EmailStr, Field, ConfigDict, field_validator
-
-
-def validate_password_strength(v: str) -> str:
-    if not re.search(r"[A-Z]", v):
-        raise ValueError("password must contain at least one uppercase letter")
-    if not re.search(r"[a-z]", v):
-        raise ValueError("password must contain at least one lowercase letter")
-    if not re.search(r"\d", v):
-        raise ValueError("password must contain at least one digit")
-    if not re.search(r"[!@#$%^&*(),.?\":{}|<>]", v):
-        raise ValueError("password must contain at least one special character")
-    return v
 
 
 class RegisterRequest(BaseModel):
@@ -22,7 +12,7 @@ class RegisterRequest(BaseModel):
     username: str = Field(min_length=3, max_length=50)
     first_name: str = Field(min_length=1, max_length=50)
     last_name: str = Field(min_length=1, max_length=50)
-    password: str = Field(min_length=8, max_length=128)
+    password: NewPassword
 
     @field_validator("username")
     @classmethod
@@ -33,11 +23,6 @@ class RegisterRequest(BaseModel):
             )
         return v
 
-    @field_validator("password")
-    @classmethod
-    def validate_password(cls, v: str) -> str:
-        return validate_password_strength(v)
-
 
 class ForgotPasswordRequest(BaseModel):
     email: EmailStr
@@ -45,12 +30,7 @@ class ForgotPasswordRequest(BaseModel):
 
 class ResetPasswordRequest(BaseModel):
     token: str = Field(min_length=1, max_length=255)
-    password: str = Field(min_length=8, max_length=128)
-
-    @field_validator("password")
-    @classmethod
-    def validate_password(cls, v: str) -> str:
-        return validate_password_strength(v)
+    password: NewPassword
 
 
 class MessageResponse(BaseModel):

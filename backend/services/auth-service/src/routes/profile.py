@@ -1,13 +1,15 @@
+from src.app.deletion_state import has_active_deletion
+from src.models.oauth_link import OAuthLink
 from datetime import datetime, timezone
 from uuid import UUID
 
 import jwt
-from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Response, status
+from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Request, Response, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.app.avatar import process_avatar
+from src.app.avatar import MAX_AVATAR_BYTES, process_avatar
 from src.core.database import get_db
 from src.core.security import (
     decode_access_token,
@@ -27,6 +29,7 @@ AVATAR_TTL_SECONDS = 7 * 24 * 60 * 60
 
 
 async def get_current_user(
+    request: Request,
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
     session: AsyncSession = Depends(get_db),
 ) -> User:
@@ -58,6 +61,9 @@ async def get_current_user(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="invalid or expired access token",
         )
+    if request.method not in {"GET", "HEAD"} and not request.url.path.startswith(("/api/v1/profile/deletion", "/api/v1/auth/google/connection/")):
+        if await has_active_deletion(session, user.id):
+            raise HTTPException(403, "Account deletion is in progress. Retry cleanup from your profile.")
     return user
 
 
@@ -125,7 +131,9 @@ async def update_profile(
         current_user.username = new_username
 
     if new_email is not None and str(new_email) != current_user.email:
-        if current_user.password_hash is None:
+        if current_user.password_hash is None or (await session.execute(
+            select(OAuthLink.id).where(OAuthLink.user_id == current_user.id, OAuthLink.provider == "google")
+        )).first():
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Email changes are not available for accounts that sign in with Google.",
@@ -179,7 +187,7 @@ async def upload_avatar(
     current_user: User = Depends(get_current_user),
     file: UploadFile = File(...),
 ) -> UserResponse:
-    data = await file.read()
+    data = await file.read(MAX_AVATAR_BYTES + 1)
     try:
         processed = process_avatar(data, file.content_type or "")
     except ValueError as exc:

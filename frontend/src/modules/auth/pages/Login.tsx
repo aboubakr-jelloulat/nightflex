@@ -62,6 +62,8 @@ export function Login() {
 
       {accountDeleted && <div className="mb-4"><Alert variant="success">Your account has been permanently deleted.</Alert></div>}
 
+      <OAuthError />
+
       {error && (
         <div className="mb-4">
           <Alert variant="error">{error}</Alert>
@@ -69,7 +71,6 @@ export function Login() {
       )}
 
       <form onSubmit={handleSubmit} noValidate className="space-y-[16px]">
-        <OAuthError />
         <FormField
           label="Username"
           name="username"

@@ -5,7 +5,7 @@ from alembic import context
 from sqlalchemy import pool
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
-from src.core.Models import comment, saved_movie, watch_history  # noqa: F401
+from src.core.Models import comment, saved_movie, watch_history, deleted_account
 from src.infrastructure.config import db_settings
 from src.infrastructure.connection import Base
 

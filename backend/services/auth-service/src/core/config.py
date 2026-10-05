@@ -45,9 +45,14 @@ class Settings(BaseSettings):
 
     PASSWORD_RESET_TOKEN_EXPIRE_MINUTES: int = 15
 
+    SOCIAL_SERVICE_URL: str = "http://social-service:8003"
+
+    GOOGLE_TOKEN_ENCRYPTION_KEY: str = ""
     GOOGLE_CLIENT_ID: str = ""
     GOOGLE_CLIENT_SECRET: str = ""
     GOOGLE_REDIRECT_URI: str = ""
+    # Exact Origin supplied by a trusted development tunnel, if it rewrites Origin.
+    GOOGLE_PROXY_ORIGIN: str = ""
 
     FACEBOOK_CLIENT_ID: str = ""
     FACEBOOK_CLIENT_SECRET: str = ""

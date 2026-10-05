@@ -19,7 +19,7 @@ export function OAuthError() {
   const { search } = useLocation();
   const errorCode = new URLSearchParams(search).get('google_error');
   if (!errorCode) return null;
-  return <Alert variant="error">{googleErrors[errorCode] ?? googleErrors.failed}</Alert>;
+  return <div className="mb-4"><Alert variant="error">{googleErrors[errorCode] ?? googleErrors.failed}</Alert></div>;
 }
 
 export function OAuthButtons() {
