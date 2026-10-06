@@ -1,5 +1,5 @@
 src/.env
-env/
+src/.env.example
 env/
 __pycache__/
 *.py[cod]
