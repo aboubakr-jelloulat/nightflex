@@ -1,7 +1,7 @@
 from contextlib import asynccontextmanager
 import logging
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request, Response
 
 from src.api.routes.movies import router as movies_router
 from src.infrastructure.cache.cache import init_redis, close_redis
@@ -26,8 +26,22 @@ app = FastAPI(
     description="Discover movies from TMDB & GET torrent links from YTS & The Pirate Bay.",
     version="1.0.0",
     lifespan=lifespan,
-    debug=False
+    debug=False,
+    docs_url=None,
+    redoc_url=None,
+    openapi_url=None,
 )
 
-app.include_router(movies_router, prefix="/api/v1")
+# Registers this function as a middleware that runs on every HTTP request
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    content_length = request.headers.get("content-length")
+    if content_length and content_length.isdigit() and int(content_length) > 16_384: # reject requests larger than 16KB to prevent potential DoS attacks
+        return Response(status_code=413)
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    return response
 
+app.include_router(movies_router, prefix="/api/v1")

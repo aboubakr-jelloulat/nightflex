@@ -34,7 +34,7 @@ class TMDBClient:
             params={"page": page},
             headers=self.headers,
         )
-        return data.get("results", [])
+        return data.get("results", []) if isinstance(data, dict) else []
 
     @cache(ttl=CACHE_TTL_TOP_RATED, key_prefix="top_rated")
     async def get_top_rated_movies(self, page: int = 1):
@@ -43,14 +43,15 @@ class TMDBClient:
             params={"page": page},
             headers=self.headers,
         )
-        return data.get("results", [])
+        return data.get("results", []) if isinstance(data, dict) else []
 
     @cache(ttl=CACHE_TTL_LATEST, key_prefix="latest")
     async def get_latest_movie(self):
-        return await get_json(
+        data = await get_json(
             f"{self.base_url}/movie/latest",
             headers=self.headers,
         )
+        return data if isinstance(data, dict) else {}
 
     @cache(ttl=CACHE_TTL_TRENDING, key_prefix="trending")
     async def get_trending_movies(self, time_window: str = "week", page: int = 1):
@@ -59,7 +60,7 @@ class TMDBClient:
             params={"page": page},
             headers=self.headers,
         )
-        return data.get("results", [])
+        return data.get("results", []) if isinstance(data, dict) else []
 
     async def search_movies(self, query: str, page: int = 1):
         data = await get_json(
@@ -67,4 +68,4 @@ class TMDBClient:
             params={"query": query, "page": page},
             headers=self.headers,
         )
-        return data.get("results", [])
+        return data.get("results", []) if isinstance(data, dict) else []

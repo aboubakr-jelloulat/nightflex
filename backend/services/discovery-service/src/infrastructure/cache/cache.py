@@ -25,12 +25,15 @@ redis: Optional[Redis] = None
 async def init_redis() -> None:
     """Initialize Redis connection at app startup."""
     global redis
+    password = conf.get_redis_password()
+    if not password:
+        return
     try:
         redis = Redis(
             host=conf.redis_host,
             port=conf.redis_port,
             db=conf.redis_db,
-            password=conf.get_redis_password(),
+            password=password,
             decode_responses=True,
             max_connections=10, # creates the pool with 10 connections.
             socket_connect_timeout=5, # if Redis is down it tries for 5 seconds then fails

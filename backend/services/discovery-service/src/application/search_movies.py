@@ -1,6 +1,6 @@
 from src.infrastructure.external_apis.tmdb_client import TMDBClient
 from src.infrastructure.external_apis.torrent_searcher import TorrentSearcher
-from src.infrastructure.cache.cache import cache
+from src.infrastructure.cache.decorator import cache
 
 
 SEARCH_CACHE_TTL_SECONDS = 300

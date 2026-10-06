@@ -28,6 +28,8 @@ COPY --chown=nightflex:nightflex . .
 
 USER nightflex
 
+HEALTHCHECK --interval=30s --timeout=3s --retries=3 CMD ["python", "-c", "import socket; socket.create_connection(('127.0.0.1', 8000), 2).close()"]
+
 EXPOSE 8000
 
 CMD ["uvicorn", "src.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-server-header"]

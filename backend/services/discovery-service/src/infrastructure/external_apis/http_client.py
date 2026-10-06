@@ -1,5 +1,6 @@
 """Shared HTTP client for external movie providers."""
 
+import json
 import logging
 from typing import Any
 
@@ -17,6 +18,7 @@ def _new_client() -> httpx.AsyncClient:
         timeout=_TIMEOUT,
         limits=_LIMITS,
         follow_redirects=False,
+        trust_env=False,
     )
 
 
@@ -46,7 +48,11 @@ async def get_json(url: str, *,
     try:
         response = await _get_client().get(url, params=params, headers=headers)
         response.raise_for_status()
+                
+        if len(response.content) > 1_048_576: # reject responses larger than 1 MB to prevent DoS
+            raise ValueError("provider response too large")
+
         return response.json()
     except (httpx.HTTPError, ValueError) as exc:
-        logger.warning("Provider request failed (%s): %s", url, type(exc).__name__)
+        logger.warning("Provider request failed: %s", type(exc).__name__)
         raise

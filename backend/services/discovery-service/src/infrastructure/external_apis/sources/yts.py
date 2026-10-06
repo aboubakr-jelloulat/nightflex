@@ -33,12 +33,17 @@ class YTSSource:
         if not isinstance(data, dict) or data.get("status") != "ok":
             return None
 
-        movies = data.get("data", {}).get("movies") or []
-        return movies[0] if movies else None
+        result_data = data.get("data")
+        movies = result_data.get("movies") if isinstance(result_data, dict) else []
+        return next((movie for movie in movies if isinstance(movie, dict)), None) if isinstance(movies, list) else None
 
     def _is_valid_torrent(self, torrent: dict) -> bool:
-        seeds = torrent.get("seeds", 0) or 0
-        peers = torrent.get("peers", 0) or 0
+        if not isinstance(torrent, dict):
+            return False
+        try:
+            seeds, peers = int(torrent.get("seeds", 0) or 0), int(torrent.get("peers", 0) or 0)
+        except (TypeError, ValueError):
+            return False
         if seeds < self.MIN_SEEDS and peers < self.MIN_SEEDS:
             return False
 
@@ -50,17 +55,22 @@ class YTSSource:
 
     def _pick_best_torrent(self, movie: dict, tmdb_id: Optional[str] = None) -> Optional[Torrent]:
 
+        if not isinstance(movie, dict):
+            return None
         torrents = movie.get("torrents") or []
 
         chosen = next((t for t in torrents if self._is_valid_torrent(t)),None) # next will return the first valid torrent or None if none are valid
         if not chosen:
+            return None
+        torrent_url = chosen.get("url")
+        if not isinstance(movie.get("title"), str) or not isinstance(torrent_url, str) or not torrent_url.startswith("https://"):
             return None
 
         return Torrent(
             title=movie["title"],
             source=self.name,
             info_hash=chosen.get("hash"),
-            torrent_url=chosen.get("url"),
+            torrent_url=torrent_url,
             identifier=str(movie.get("id")) if movie.get("id") is not None else None,
             size=chosen.get("size"),
             seeders=chosen.get("seeds"),

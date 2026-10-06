@@ -39,10 +39,9 @@ class TorrentSearcher:
         for task in done:
             if task.cancelled():
                 continue
-            try:
-                group = task.result()
-            except Exception:
+            if task.exception() is not None:
                 continue
+            group = task.result()
             if isinstance(group, list):
                 for torrent in group:
                     if isinstance(torrent, Torrent):

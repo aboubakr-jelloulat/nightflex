@@ -49,6 +49,8 @@ class PirateBaySource:
         best = self._pick_best(results)
         if not best:
             return None
+        if not isinstance(best.get("name"), str):
+            return None
 
         meta = await self._get_metadata_by_imdb(best.get("imdb"))
 
@@ -70,7 +72,7 @@ class PirateBaySource:
 
     async def _get_metadata_by_imdb(self, imdb_id: Optional[str]) -> dict:
         default_meta = {"poster": None, "summary": None, "rating": None, "year": None}
-        if not imdb_id or not self.access_token:
+        if not isinstance(imdb_id, str) or not imdb_id.startswith("tt") or not imdb_id[2:].isdigit() or not self.access_token:
             return default_meta
 
         try:
@@ -90,6 +92,8 @@ class PirateBaySource:
             return default_meta
 
         first_match = movie_results[0]
+        if not isinstance(first_match, dict):
+            return default_meta
         poster_path = first_match.get("poster_path")
         release_date = first_match.get("release_date")
 
@@ -102,12 +106,18 @@ class PirateBaySource:
 
     def _pick_best(self, results: list[dict]) -> Optional[dict]:
         for r in results:
+            if not isinstance(r, dict):
+                continue
             info_hash = r.get("info_hash")
+            seeders = self._to_int(r.get("seeders"))
+            leechers = self._to_int(r.get("leechers"))
             if (
-                info_hash
+                isinstance(info_hash, str)
+                and len(info_hash) == 40
+                and all(character in "0123456789abcdefABCDEF" for character in info_hash)
                 and info_hash != _NO_RESULTS_HASH
-                and self._to_int(r.get("seeders")) > self.MIN_SEEDS
-                and self._to_int(r.get("leechers")) > self.MIN_SEEDS
+                and seeders is not None and seeders > self.MIN_SEEDS
+                and leechers is not None and leechers > self.MIN_SEEDS
             ):
                 return r
         return None
