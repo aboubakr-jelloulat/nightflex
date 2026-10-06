@@ -15,23 +15,31 @@ class SearchMoviesHandler:
     @cache(ttl=SEARCH_CACHE_TTL_SECONDS, key_prefix="torrent-search")
     async def search(self, query: str, page: int = 1) -> dict:
         candidates = await self._build_candidates(query, page)
+        if not candidates:
+            return {
+                "query": query,
+                "page": page,
+                "total_results": 0,
+                "results": [],
+            }
+
         torrents = await self.torrent_searcher.find_torrents_parallel(candidates)
 
-        """ problem : Torrent searches might return the same movie from different sources"""
-        # Deduplicate torrents by tmdb_id and title
-        seen = set()
+        # Deduplicate by infohash 
+        seen_hashes: set[str] = set()
         unique_torrents = []
 
         for torrent in torrents:
             if not torrent.poster:
                 continue
-            key = torrent.tmdb_id
-            title = torrent.title.lower()
-            if key in seen or title in seen:
+            if not torrent.info_hash:
                 continue
-            
-            seen.add(key)
-            seen.add(title)
+
+            key = torrent.info_hash.lower()
+            if key in seen_hashes:
+                continue
+
+            seen_hashes.add(key)
             unique_torrents.append(torrent)
 
         return {
@@ -45,7 +53,6 @@ class SearchMoviesHandler:
         tmdb_results = await self.tmdb_client.search_movies(query, page)
         if not tmdb_results:
             return []
-        
 
         candidates = []
         for movie in tmdb_results:
@@ -56,22 +63,15 @@ class SearchMoviesHandler:
             release_date = movie.get("release_date")
             year = release_date.split("-")[0] if release_date else None
             tmdb_id = movie.get("id")
+
             candidates.append({
                 "title": movie["title"],
                 "year": year,
                 "tmdb_id": str(tmdb_id) if tmdb_id else None,
                 "poster_path": poster_path,
             })
+
             if len(candidates) == MAX_SEARCH_CANDIDATES:
                 break
-        return candidates
 
-#- Added Redis caching for `search(query, page)` with a 5-minute TTL. Redis read/write failures never break search.
-# - Filtered out TMDB candidates without `poster_path` before creating torrent-search tasks.
-# - Added a final guard that excludes any torrent result without a usable `poster`, preventing frontend letter-placeholder cards.
-# - Limited searches to 8 poster-bearing candidates to avoid unnecessary provider requests.
-# - Reused one configured `httpx.AsyncClient` across all torrent requests, with connection-pool limits and 8 concurrent candidates.
-# - Added a 4-second global search deadline; unfinished provider tasks are cancelled.
-# - Updated YTS requests with `sort_by=seeds` and `order_by=desc`.
-# - Removed local YTS seed/peer sorting; it selects the first valid result from YTS’s ordered response.
-# - Verified Python syntax and diff whitespace checks.
+        return candidates

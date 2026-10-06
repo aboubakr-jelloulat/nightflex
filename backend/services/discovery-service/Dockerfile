@@ -1,28 +1,33 @@
 FROM python:3.14-slim
 
-ENV PYTHONDONTWRITEBYTECODE=1 \
+ENV PYTHONDONTWRITEBYTECODE=1 \ 
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
-    PIP_DISABLE_PIP_VERSION_CHECK=1
+    PIP_DISABLE_PIP_VERSION_CHECK=1 
+
 
 WORKDIR /app
 
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    build-essential \
-    && rm -rf /var/lib/apt/lists/*
+RUN addgroup --system --gid 1001 nightflex && \
+    adduser --system --uid 1001 --ingroup nightflex nightflex
 
 COPY requirements.txt .
 
-RUN pip install --no-cache-dir -r requirements.txt
 
-COPY . .
+# remove pip after installing dependencies to reduce image size
+RUN pip install --no-cache-dir -r requirements.txt && \
+    rm -rf /usr/local/lib/python3.14/site-packages/pip \
+           /usr/local/lib/python3.14/site-packages/pip-*.dist-info \
+           /usr/local/bin/pip \
+           /usr/local/bin/pip3 \
+           /usr/local/bin/pip3.14
 
-RUN addgroup --system --gid 1001 lbobgroup && \
-    adduser --system --uid 1001 --gid 1001 lbobuser && \
-    chown -R lbobuser:lbobgroup /app
 
-USER lbobuser
+# copy the rest of the code owned by the nightflex user
+COPY --chown=nightflex:nightflex . .
+
+USER nightflex
 
 EXPOSE 8000
 
-CMD ["uvicorn", "src.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
+CMD ["uvicorn", "src.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-server-header"]

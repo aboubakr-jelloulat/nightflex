@@ -1,25 +1,33 @@
 from contextlib import asynccontextmanager
+import logging
+
 from fastapi import FastAPI
+
 from src.api.routes.movies import router as movies_router
 from src.infrastructure.cache.cache import init_redis, close_redis
+from src.infrastructure.external_apis.http_client import close_http_client, init_http_client
 
+logger = logging.getLogger(__name__)
 
-"""
-    A context manager is a Python object that sets up something before a block of code runs, 
-    and cleans it up afterward.
-"""
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    await init_http_client()
     await init_redis()
-    yield
-    await close_redis()
+    try:
+        yield
+    finally:
+        await close_redis()
+        await close_http_client()
+
 
 app = FastAPI(
     title="Movie Discovery Service",
     description="Discover movies from TMDB & GET torrent links from YTS & The Pirate Bay.",
     version="1.0.0",
-    lifespan=lifespan
+    lifespan=lifespan,
+    debug=False
 )
 
 app.include_router(movies_router, prefix="/api/v1")
+
