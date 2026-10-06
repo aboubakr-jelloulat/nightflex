@@ -1,27 +1,18 @@
-import re
+from src.core.username_policy import Username
 from datetime import datetime
 from uuid import UUID
 
 from src.core.password_policy import NewPassword
 
-from pydantic import BaseModel, EmailStr, Field, ConfigDict, field_validator
+from pydantic import BaseModel, EmailStr, Field, ConfigDict
 
 
 class RegisterRequest(BaseModel):
     email: EmailStr
-    username: str = Field(min_length=3, max_length=50)
+    username: Username
     first_name: str = Field(min_length=1, max_length=50)
     last_name: str = Field(min_length=1, max_length=50)
     password: NewPassword
-
-    @field_validator("username")
-    @classmethod
-    def validate_username(cls, v: str) -> str:
-        if not re.match(r"^[a-zA-Z][a-zA-Z0-9_]*$", v):
-            raise ValueError(
-                "username must start with a letter and contain only letters, digits, and underscores"
-            )
-        return v
 
 
 class ForgotPasswordRequest(BaseModel):

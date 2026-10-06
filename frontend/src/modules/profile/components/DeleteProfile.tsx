@@ -63,7 +63,7 @@ export function DeleteProfile({ onOpen }: { onOpen: () => void }) {
       {connectionError && <Alert variant="error">{connectionError}</Alert>}
       <Button type="button" variant="secondary" isLoading={connecting} onClick={() => { void updateConnection(); }}>Update Google connection</Button>
     </div>}
-    {status?.password_setup_required && <p className="mb-4 text-sm text-[#9A9AA0]">Sign out and sign in with Google to choose your Nightflex password before deleting your account.</p>}
+    {status?.password_setup_required && <p className="mb-4 text-sm text-[#9A9AA0]">Sign out and sign in with your connected provider to choose your Nightflex password before deleting your account.</p>}
     <button type="button" onClick={() => { void open(); }} className="text-[15px] text-[#E5342A] hover:text-red-300 transition-colors cursor-pointer">Delete profile</button>
     <dialog ref={dialog} aria-labelledby="delete-profile-title" onCancel={(event) => { if (busy) event.preventDefault(); }}
       className="m-auto w-[calc(100%-2rem)] max-w-md rounded-none border border-[#343438] bg-[#141416] p-6 text-[#F5F5F5] backdrop:bg-black/70">

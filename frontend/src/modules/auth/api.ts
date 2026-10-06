@@ -1,3 +1,5 @@
+import { oauthProviders, type OAuthProvider } from './providers';
+export type { OAuthProvider } from './providers';
 import { apiJson, apiUrl } from '../../lib/client';
 
 const API_BASE = '/api/v1/auth';
@@ -67,59 +69,35 @@ export function refresh(data: { refresh_token: string }): Promise<TokenResponse>
   });
 }
 
-export interface GoogleSession {
+export interface OAuthSession {
   csrf_token: string;
   requires_password: boolean;
   is_new_user: boolean;
 }
 
-// This browser-cookie flow must not invoke the bearer-token refresh machinery.
-async function googleRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const response = await fetch(apiUrl(`${API_BASE}/google/${path}`), {
+// Browser-cookie OAuth requests never enter bearer-token refresh handling.
+async function oauthRequest<T>(provider: OAuthProvider, path: string, init: RequestInit = {}): Promise<T> {
+  const response = await fetch(apiUrl(`${API_BASE}/${provider}/${path}`), {
     ...init, credentials: 'same-origin', cache: 'no-store',
   });
   const data = await response.json();
   if (!response.ok) {
-    throw new Error(typeof data.detail === 'string' ? data.detail : 'Google sign-in could not be completed. Please try again.');
+    throw new Error(typeof data.detail === 'string' ? data.detail : `${oauthProviders[provider].label} sign-in could not be completed. Please try again.`);
   }
   return data as T;
 }
 
-export function getGoogleSession(): Promise<GoogleSession> {
-  return googleRequest('session');
-}
-
-export function finishGoogleLogin(csrfToken: string, passwords?: { password: string; password_confirm: string }): Promise<TokenResponse> {
-  return googleRequest('finish', { method: 'POST', headers: { 'X-Google-CSRF': csrfToken, 'Content-Type': 'application/json' }, body: passwords ? JSON.stringify(passwords) : undefined });
-}
-
-export function googleStartUrl(source: 'login' | 'register'): string {
-  return apiUrl(`${API_BASE}/google/start?source=${source}`);
-}
-
-export type OAuthProvider = 'google' | '42';
-export type OAuthSession = GoogleSession;
-
-async function fortyTwoRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const response = await fetch(apiUrl(`${API_BASE}/42/${path}`), {
-    ...init, credentials: 'same-origin', cache: 'no-store',
-  });
-  const data = await response.json();
-  if (!response.ok) throw new Error(typeof data.detail === 'string' ? data.detail : '42 Intra sign-in could not be completed. Please try again.');
-  return data as T;
-}
-
 export function getOAuthSession(provider: OAuthProvider): Promise<OAuthSession> {
-  return provider === 'google' ? getGoogleSession() : fortyTwoRequest('session');
+  return oauthRequest(provider, 'session');
 }
 
 export function finishOAuthLogin(provider: OAuthProvider, csrfToken: string, passwords?: { password: string; password_confirm: string }): Promise<TokenResponse> {
-  return provider === 'google' ? finishGoogleLogin(csrfToken, passwords) : fortyTwoRequest('finish', {
-    method: 'POST', headers: { 'X-42-CSRF': csrfToken, 'Content-Type': 'application/json' },
+  return oauthRequest(provider, 'finish', {
+    method: 'POST', headers: { [oauthProviders[provider].csrfHeader]: csrfToken, 'Content-Type': 'application/json' },
     body: passwords ? JSON.stringify(passwords) : undefined,
   });
 }
 
-export function fortyTwoStartUrl(source: 'login' | 'register'): string {
-  return apiUrl(`${API_BASE}/42/start?source=${source}`);
+export function oauthStartUrl(provider: OAuthProvider, source: 'login' | 'register'): string {
+  return apiUrl(`${API_BASE}/${provider}/start?source=${source}`);
 }

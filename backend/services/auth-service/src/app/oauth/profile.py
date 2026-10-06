@@ -1,8 +1,9 @@
-"""One-time OAuth profile defaults; Google remains the default caller."""
+"""One-time profile defaults and bounded imports for all OAuth providers."""
 import asyncio
 import re
 import secrets
 from urllib.parse import urlsplit
+from pydantic import EmailStr, TypeAdapter
 
 import httpx
 from sqlalchemy import select
@@ -24,7 +25,7 @@ def username_base(email: str) -> str:
 
 async def create_user(session: AsyncSession, *, email: str, first_name: str,
                       last_name: str, avatar: bytes | None, password_hash: str,
-                      username_seed: str | None = None, is_verified: bool = True) -> User:
+                      username_seed: str | None = None, is_verified: bool = False) -> User:
     base = username_base(username_seed if username_seed is not None else email)
     for attempt in range(10):
         suffix = "" if attempt == 0 else str(secrets.randbelow(900000) + 100000)
@@ -47,21 +48,8 @@ async def create_user(session: AsyncSession, *, email: str, first_name: str,
     raise ValueError("Could not allocate a unique username. Please try again.")
 
 
-def allowed_picture_url(value: object) -> str | None:
-    if not isinstance(value, str) or len(value) > 2048:
-        return None
-    try:
-        url = urlsplit(value)
-        host = url.hostname or ""
-        if (url.scheme == "https" and host.endswith(".googleusercontent.com")
-                and not url.username and not url.password and url.port in (None, 443)):
-            return value
-    except ValueError:
-        pass
-    return None
 
-
-async def import_avatar(picture_url: str | None, *, validate_url=allowed_picture_url) -> bytes | None:
+async def import_avatar(picture_url: str | None, *, validate_url) -> bytes | None:
     url = validate_url(picture_url)
     if url is None:
         return None
@@ -81,3 +69,37 @@ async def import_avatar(picture_url: str | None, *, validate_url=allowed_picture
     except (httpx.HTTPError, TimeoutError, ValueError):
         # Optional avatar failure never prevents registration.
         return None
+
+
+def name(value: object) -> str:
+    return "".join(c for c in value if ord(c) >= 32 and ord(c) != 127).strip()[:50] if isinstance(value, str) else ""
+
+
+def email(value: object, *, optional: bool = False) -> str | None:
+    if optional and (value is None or value == ""):
+        return None
+    result = str(TypeAdapter(EmailStr).validate_python(value))
+    if len(result) > 255:
+        raise ValueError("Email too long")
+    return result
+
+
+def picture_url(value: object, *, hosts: tuple[str, ...] = (), suffixes: tuple[str, ...] = ()) -> str | None:
+    if not isinstance(value, str) or len(value) > 2048:
+        return None
+    try:
+        url = urlsplit(value)
+        host = url.hostname or ""
+        if (url.scheme == "https" and (host in hosts or any(host.endswith(s) for s in suffixes))
+                and not url.username and not url.password and url.port in (None, 443)):
+            return value
+    except ValueError:
+        pass
+    return None
+
+
+def access_token(value: object) -> str:
+    if (not isinstance(value, str) or not 1 <= len(value) <= 8192
+            or any(ord(c) < 33 or ord(c) > 126 for c in value)):
+        raise ValueError("Invalid provider access token")
+    return value

@@ -6,12 +6,13 @@ import { Alert } from '../../../components/auth/Alert';
 import { Input } from '../../../components/auth/Input';
 import { Button } from '../../../components/auth/Button';
 import { validatePassword, validatePasswordConfirm } from '../../../lib/validation';
+import { oauthProviders } from '../providers';
 import { finishOAuthLogin, getOAuthSession, type OAuthProvider, type OAuthSession, type TokenResponse } from '../api';
 
 type Completion = { session: OAuthSession; tokens?: TokenResponse };
 
 export function OAuthComplete({ provider }: { provider: OAuthProvider }) {
-  const providerName = provider === 'google' ? 'Google' : '42 Intra';
+  const providerName = oauthProviders[provider].label;
   const { isAuthenticated, acceptOAuthSession } = useAuth();
   const [session, setSession] = useState<OAuthSession | null>(null);
   const [error, setError] = useState<string | null>(null);

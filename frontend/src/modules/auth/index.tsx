@@ -3,7 +3,7 @@ import { Register } from './pages/Register';
 import { ForgotPassword } from './pages/ForgotPassword';
 import { ResetPassword } from './pages/ResetPassword';
 import { OAuthComplete } from './pages/OAuthComplete';
-import { GoogleComplete } from './pages/GoogleComplete';
+import { oauthProviderOrder } from './providers';
 import type { AppModule } from '../../registry';
 
 const authModule: AppModule = {
@@ -13,8 +13,9 @@ const authModule: AppModule = {
     { path: '/register', element: <Register /> },
     { path: '/forgot-password', element: <ForgotPassword /> },
     { path: '/reset-password', element: <ResetPassword /> },
-    { path: '/auth/google/complete', element: <GoogleComplete /> },
-    { path: '/auth/42/complete', element: <OAuthComplete key="42" provider="42" /> },
+    ...oauthProviderOrder.map((provider) => ({
+      path: `/auth/${provider}/complete`, element: <OAuthComplete key={provider} provider={provider} />,
+    })),
   ],
   navItems: [
     { label: 'Login', path: '/login', requiresAuth: false },

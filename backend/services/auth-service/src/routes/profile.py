@@ -9,11 +9,10 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.app.avatar import MAX_AVATAR_BYTES, process_avatar
+from src.app.avatar import MAX_AVATAR_BYTES, avatar_url, process_avatar
 from src.core.database import get_db
 from src.core.security import (
     decode_access_token,
-    sign_avatar_url,
     verify_avatar_signature,
     verify_password,
 )
@@ -24,8 +23,6 @@ from src.schemas.profile import ProfileUpdateRequest
 router = APIRouter(prefix="/api/v1/profile", tags=["profile"])
 
 bearer_scheme = HTTPBearer(auto_error=False)
-
-AVATAR_TTL_SECONDS = 7 * 24 * 60 * 60
 
 
 async def get_current_user(
@@ -69,9 +66,7 @@ async def get_current_user(
 
 def to_user_response(user: User) -> UserResponse:
     data = UserResponse.model_validate(user)
-    if user.has_avatar:
-        expires = int(datetime.now(timezone.utc).timestamp()) + AVATAR_TTL_SECONDS
-        data.avatar_url = sign_avatar_url(str(user.id), expires)
+    data.avatar_url = avatar_url(user.id, user.has_avatar)
     return data
 
 
@@ -143,7 +138,7 @@ async def update_profile(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="current password required to change email",
             )
-        if current_user.password_hash is None or not verify_password(
+        if not verify_password(
             password, current_user.password_hash
         ):
             raise HTTPException(

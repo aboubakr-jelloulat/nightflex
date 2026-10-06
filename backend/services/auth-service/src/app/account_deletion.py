@@ -11,12 +11,10 @@ from sqlalchemy import delete, func, or_, select
 
 from src.core.config import settings
 from src.core.security import hash_token
-from src.models.deleted_google_identity import DeletedGoogleIdentity
 from src.models.account_deletion import AccountDeletion
-from src.models.google_login_attempt import GoogleLoginAttempt
-from src.models.fortytwo_login_attempt import FortyTwoLoginAttempt
-from src.models.deleted_fortytwo_identity import DeletedFortyTwoIdentity
 from src.models.oauth_link import OAuthLink
+from src.models.oauth_login_attempt import OAuthLoginAttempt
+from src.models.deleted_oauth_identity import DeletedOAuthIdentity
 from src.models.user import User
 from src.models.refresh_token import RefreshToken
 from src.models.password_reset_token import PasswordResetToken
@@ -108,43 +106,26 @@ async def finalize(session, user, job):
     except httpx.HTTPError:
         await session.rollback()
         raise HTTPException(503, "Account cleanup is incomplete. Please retry deletion; your account has not been fully deleted.") from None
-    subjects = (await session.execute(select(OAuthLink.provider_user_id).where(
-        OAuthLink.user_id == user.id, OAuthLink.provider == "google"))).scalars().all()
-    for subject in subjects:
-        marker = await session.get(DeletedGoogleIdentity, hash_token(subject))
+    links = (await session.execute(select(OAuthLink).where(OAuthLink.user_id == user.id))).scalars().all()
+    conditions = [func.lower(OAuthLoginAttempt.email) == user.email.lower()]
+    for link in links:
+        key = {"provider": link.provider, "subject_hash": hash_token(link.provider_user_id)}
+        marker = await session.get(DeletedOAuthIdentity, key)
         if marker is None:
-            marker = DeletedGoogleIdentity(subject_hash=hash_token(subject))
+            marker = DeletedOAuthIdentity(**key)
             session.add(marker)
         marker.deleted_at = now()
         marker.expires_at = now() + timedelta(minutes=20)
-    # Remove attempts by email and linked Google subject so stale handoffs cannot recreate this account.
-    subs = select(OAuthLink.provider_user_id).where(OAuthLink.user_id == user.id, OAuthLink.provider == "google")
-    await session.execute(delete(GoogleLoginAttempt).where(or_(
-        func.lower(GoogleLoginAttempt.email) == user.email.lower(), GoogleLoginAttempt.google_sub.in_(subs))))
-    subjects42 = (await session.execute(select(OAuthLink.provider_user_id).where(
-        OAuthLink.user_id == user.id, OAuthLink.provider == "42"))).scalars().all()
-    for subject in subjects42:
-        marker = await session.get(DeletedFortyTwoIdentity, hash_token(subject))
-        if marker is None:
-            marker = DeletedFortyTwoIdentity(subject_hash=hash_token(subject))
-            session.add(marker)
-        marker.deleted_at = now()
-        marker.expires_at = now() + timedelta(minutes=20)
-    await session.execute(delete(FortyTwoLoginAttempt).where(or_(
-        func.lower(FortyTwoLoginAttempt.email) == user.email.lower(), FortyTwoLoginAttempt.subject.in_(subjects42))))
+        conditions.append((OAuthLoginAttempt.provider == link.provider) &
+                          (OAuthLoginAttempt.subject == link.provider_user_id))
+    await session.execute(delete(OAuthLoginAttempt).where(or_(*conditions)))
     for model in (RefreshToken, PasswordResetToken, TwoFactorRecoveryCode, OAuthLink, AccountDeletion):
         await session.execute(delete(model).where(model.user_id == user.id))
     await session.execute(delete(User).where(User.id == user.id))
     await session.commit()
 
 
-async def invalidated_google_attempt(session, subject, started_at):
-    marker = await session.get(DeletedGoogleIdentity, hash_token(subject))
-    return bool(marker and marker.expires_at.replace(tzinfo=timezone.utc) > now()
-                and started_at.replace(tzinfo=timezone.utc) <= marker.deleted_at.replace(tzinfo=timezone.utc))
-
-
-async def invalidated_fortytwo_attempt(session, subject, started_at):
-    marker = await session.get(DeletedFortyTwoIdentity, hash_token(subject))
+async def invalidated_oauth_attempt(session, provider, subject, started_at):
+    marker = await session.get(DeletedOAuthIdentity, {"provider": provider, "subject_hash": hash_token(subject)})
     return bool(marker and marker.expires_at.replace(tzinfo=timezone.utc) > now()
                 and started_at.replace(tzinfo=timezone.utc) <= marker.deleted_at.replace(tzinfo=timezone.utc))

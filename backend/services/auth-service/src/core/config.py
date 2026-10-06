@@ -57,6 +57,8 @@ class Settings(BaseSettings):
     FACEBOOK_CLIENT_ID: str = ""
     FACEBOOK_CLIENT_SECRET: str = ""
     FACEBOOK_REDIRECT_URI: str = ""
+    FACEBOOK_GRAPH_API_VERSION: str = ""
+    FACEBOOK_PROXY_ORIGIN: str = ""
 
     INTRA42_CLIENT_ID: str = ""
     INTRA42_CLIENT_SECRET: str = ""

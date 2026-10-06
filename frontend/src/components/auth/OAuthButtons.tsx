@@ -2,69 +2,61 @@ import { useEffect, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { Button } from './Button';
 import { Alert } from './Alert';
-import { googleStartUrl, fortyTwoStartUrl } from '../../modules/auth/api';
+import { oauthStartUrl } from '../../modules/auth/api';
+import { oauthProviders, oauthProviderOrder, type OAuthProvider } from '../../modules/auth/providers';
 
-const googleErrors: Record<string, string> = {
-  credential_missing: 'Google did not provide the connection credential. Please restart sign-in and allow the requested access.',
-  deletion_pending: 'Account deletion is in progress. Sign in with your Nightflex password to retry cleanup from your profile.',
-  unavailable: 'Google sign-in is currently unavailable. Please try again later.',
-  cancelled: 'Google sign-in was cancelled. You can try again.',
-  expired: 'Google sign-in expired or was already completed. Please start again.',
-  failed: 'Google sign-in could not be completed. Please try again.',
-  account_exists: 'An account already uses this email. Sign in using your existing login method. Connecting Google is not available yet.',
-  verification_required: 'This account needs additional verification. Use your existing sign-in method.',
-};
+function errorMessage(provider: OAuthProvider, code: string): string {
+  const label = oauthProviders[provider].label;
+  const errors: Record<string, string> = {
+    credential_missing: `${label} did not provide the connection credential. Please restart sign-in and allow the requested access.`,
+    deletion_pending: 'Account deletion is in progress. Sign in with your Nightflex password to retry cleanup from your profile.',
+    unavailable: `${label} sign-in is currently unavailable. Please try again later.`,
+    cancelled: `${label} sign-in was cancelled. You can try again.`,
+    expired: `${label} sign-in expired or was already completed. Please start again.`,
+    failed: `${label} sign-in could not be completed. Please try again.`,
+    account_exists: 'An account already uses this email. Sign in using your existing login method. Connecting accounts is not available yet.',
+    email_required: `${label} did not provide an email address. An email is required to create your Nightflex account. Please use another sign-in method.`,
+    verification_required: 'This account needs additional verification. Use your existing sign-in method.',
+  };
+  return errors[code] ?? errors.failed;
+}
 
 export function OAuthError() {
   const { search } = useLocation();
   const params = new URLSearchParams(search);
-  const is42 = params.has('intra42_error');
-  const errorCode = params.get(is42 ? 'intra42_error' : 'google_error');
-  if (!errorCode) return null;
-  return <div className="mb-4"><Alert variant="error">{is42 ? (googleErrors[errorCode] ?? googleErrors.failed).replaceAll('Google', '42 Intra') : (googleErrors[errorCode] ?? googleErrors.failed)}</Alert></div>;
+  const provider = oauthProviderOrder.find((key) => params.has(oauthProviders[key].errorKey));
+  if (!provider) return null;
+  return <div className="mb-4"><Alert variant="error">{errorMessage(provider, params.get(oauthProviders[provider].errorKey) ?? '')}</Alert></div>;
 }
 
 export function OAuthButtons() {
   const { pathname } = useLocation();
-  const [starting, setStarting] = useState<'google' | '42' | null>(null);
+  const [starting, setStarting] = useState<OAuthProvider | null>(null);
 
-  // Back navigation from Google's page must not leave the button stuck loading.
   useEffect(() => {
     const reset = () => setStarting(null);
     window.addEventListener('pageshow', reset);
     return () => window.removeEventListener('pageshow', reset);
   }, []);
 
-  return (
-    <div className="mt-6">
-      <div className="mb-6 flex items-center gap-3 text-xs text-[#9A9AA0]">
-        <span aria-hidden="true" className="h-px flex-1 bg-[#343438]" />
-        <span>or continue with</span>
-        <span aria-hidden="true" className="h-px flex-1 bg-[#343438]" />
-      </div>
-      <div role="group" aria-label="Social sign-in" className="grid grid-cols-1 gap-3">
-        <Button type="button" variant="secondary" isLoading={starting === 'google'} disabled={starting !== null}
-          className="w-full flex items-center justify-center gap-3 px-3"
-          onClick={() => {
-            setStarting('google');
-            window.location.assign(googleStartUrl(pathname === '/register' ? 'register' : 'login'));
-          }}>
-          <ProviderLogo provider="google" />Continue with Google
-        </Button>
-        <Button type="button" variant="secondary" className="w-full flex items-center justify-center gap-3 px-3">
-          <ProviderLogo provider="facebook" />Continue with Facebook
-        </Button>
-        <Button type="button" variant="secondary" isLoading={starting === '42'} disabled={starting !== null}
-          className="w-full flex items-center justify-center gap-3 px-3"
-          onClick={() => {
-            setStarting('42');
-            window.location.assign(fortyTwoStartUrl(pathname === '/register' ? 'register' : 'login'));
-          }}>
-          <ProviderLogo provider="42" />Continue with 42 Intra
-        </Button>
-      </div>
+  return <div className="mt-6">
+    <div className="mb-6 flex items-center gap-3 text-xs text-[#9A9AA0]">
+      <span aria-hidden="true" className="h-px flex-1 bg-[#343438]" />
+      <span>or continue with</span>
+      <span aria-hidden="true" className="h-px flex-1 bg-[#343438]" />
     </div>
-  );
+    <div role="group" aria-label="Social sign-in" className="grid grid-cols-1 gap-3">
+      {oauthProviderOrder.map((provider) => <Button key={provider} type="button" variant="secondary"
+        isLoading={starting === provider} disabled={starting !== null}
+        className="w-full flex items-center justify-center gap-3 px-3"
+        onClick={() => {
+          setStarting(provider);
+          window.location.assign(oauthStartUrl(provider, pathname === '/register' ? 'register' : 'login'));
+        }}>
+        <ProviderLogo provider={provider} />Continue with {oauthProviders[provider].label}
+      </Button>)}
+    </div>
+  </div>;
 }
 
 function ProviderLogo({ provider }: { provider: 'google' | 'facebook' | '42' }) {

@@ -11,9 +11,6 @@ email-validator
 aiosmtplib
 Pillow
 python-multipart
-pytest
-pytest-asyncio
-aiosqlite
 google-auth[requests]>=2.38,<3
 
 cryptography>=42

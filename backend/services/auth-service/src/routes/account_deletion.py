@@ -11,7 +11,9 @@ from pydantic import BaseModel, Field, ConfigDict
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.app import google_auth as google, account_deletion as deletion, google_credentials
+from src.app import account_deletion as deletion, google_credentials
+from src.app.oauth import security
+from src.app.oauth.providers import PROVIDERS
 from src.core.config import settings
 from src.core.database import get_db
 from src.core.security import generate_opaque_token, hash_token, verify_password
@@ -31,18 +33,18 @@ class Confirmation(BaseModel):
 
 
 def origin_check(request):
-    if not google.allowed_request_origin(request.headers.get("origin")):
+    if not any(provider.allowed_origin(request.headers.get("origin")) for provider in PROVIDERS.values()):
         raise HTTPException(403, "Invalid deletion request.")
 
 
 def set_cookie(response, browser):
     response.set_cookie(COOKIE, browser, max_age=600, path=PATH, httponly=True,
-                        secure=google.frontend_origin().startswith("https:"), samesite="lax")
+                        secure=security.frontend_origin().startswith("https:"), samesite="lax")
 
 
 def clear_cookie(response):
     response.delete_cookie(COOKIE, path=PATH, httponly=True,
-                          secure=google.frontend_origin().startswith("https:"), samesite="lax")
+                          secure=security.frontend_origin().startswith("https:"), samesite="lax")
 
 
 def matches_browser(request, job):
@@ -75,7 +77,7 @@ async def status(request: Request, user: User = Depends(get_current_user), sessi
               "can_finish": False, "csrf_token": None,
               "cleanup_pending": bool(job and job.phase in ACTIVE_DELETION_PHASES)}
     if job and not expired(job) and matches_browser(request, job) and job.phase in ACTIVE_DELETION_PHASES:
-        result.update(can_finish=True, csrf_token=google.csrf_token("delete:" + request.cookies[COOKIE]))
+        result.update(can_finish=True, csrf_token=security.csrf_token("google", "delete:" + request.cookies[COOKIE]))
     return result
 
 
@@ -93,7 +95,7 @@ async def start(payload: Confirmation, request: Request, response: Response,
     if user.is_2fa_enabled:
         raise HTTPException(403, "Account deletion requires additional verification, which is not available yet.")
     if user.password_hash is None:
-        raise HTTPException(409, "Set your Nightflex password by signing in with Google before deleting your account.")
+        raise HTTPException(409, "Set your Nightflex password by signing in with your connected provider before deleting your account.")
     if not payload.password or not await asyncio.to_thread(verify_password, payload.password, user.password_hash):
         raise HTTPException(400, "Your current password is incorrect.")
     if link and not (job and job.phase in REVOCATION_COMPLETE_PHASES):
@@ -113,7 +115,7 @@ async def start(payload: Confirmation, request: Request, response: Response,
         job.phase = "ready"
     await session.commit()
     set_cookie(response, browser)
-    return {"csrf_token": google.csrf_token("delete:" + browser)}
+    return {"csrf_token": security.csrf_token("google", "delete:" + browser)}
 
 
 @router.post("/api/v1/profile/deletion/finish", status_code=204)
@@ -123,7 +125,7 @@ async def finish(request: Request, response: Response, user: User = Depends(get_
     if job is None or expired(job) or not matches_browser(request, job) or job.phase not in ACTIVE_DELETION_PHASES:
         raise HTTPException(400, "Deletion verification expired or was not completed. Please start again.")
     supplied = request.headers.get("x-deletion-csrf", "")
-    expected = google.csrf_token("delete:" + request.cookies[COOKIE])
+    expected = security.csrf_token("google", "delete:" + request.cookies[COOKIE])
     if not supplied.isascii() or not hmac.compare_digest(supplied, expected):
         raise HTTPException(403, "Invalid deletion request.")
     await deletion.finalize(session, user, job)

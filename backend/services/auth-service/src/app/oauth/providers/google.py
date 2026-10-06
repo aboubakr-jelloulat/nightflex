@@ -4,59 +4,21 @@ import base64
 import hashlib
 import hmac
 from functools import partial
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import urlencode
 
 import httpx
 from google.auth.transport.requests import Request as GoogleRequest
+from google.auth.exceptions import GoogleAuthError
 from google.oauth2 import id_token
-from pydantic import EmailStr, TypeAdapter
 
-from src.app.google_profile import allowed_picture_url
+from src.app.oauth import profile
+from src.app.oauth.providers.base import Provider, Exchange
+from src.app import google_credentials
 from src.core.config import settings
 from src.core.security import hash_token
 
-CALLBACK_PATH = "/api/v1/auth/google/callback"
 AUTHORIZATION_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 TOKEN_URL = "https://oauth2.googleapis.com/token"
-FLOW_TTL_SECONDS = 600
-
-
-def frontend_origin() -> str:
-    url = urlsplit(settings.FRONTEND_URL)
-    local = url.hostname in {"localhost", "127.0.0.1", "[::1]", "::1"}
-    if (
-        not url.netloc or url.username or url.password or url.query or url.fragment
-        or url.path not in {"", "/"}
-        or (url.scheme != "https" and not (url.scheme == "http" and local))
-    ):
-        raise ValueError("Invalid frontend origin")
-    return f"{url.scheme}://{url.netloc}"
-
-
-def allowed_request_origin(origin: str | None) -> bool:
-    if origin == frontend_origin():
-        return True
-    proxy = settings.GOOGLE_PROXY_ORIGIN
-    if not proxy or origin != proxy:
-        return False
-    # Explicit local tunnel compatibility only; never accept arbitrary origins.
-    try:
-        url = urlsplit(proxy)
-        return (url.scheme == "http" and url.hostname in {"localhost", "127.0.0.1", "::1"}
-                and url.port is not None and not url.username and not url.password
-                and not url.path and not url.query and not url.fragment)
-    except ValueError:
-        return False
-
-
-def configured() -> bool:
-    try:
-        return bool(
-            settings.GOOGLE_CLIENT_ID.strip() and settings.GOOGLE_CLIENT_SECRET.strip()
-            and settings.GOOGLE_REDIRECT_URI == frontend_origin() + CALLBACK_PATH
-        )
-    except ValueError:
-        return False
 
 
 def authorization_url(state: str, nonce: str, verifier: str, *, consent: bool = False) -> str:
@@ -73,18 +35,14 @@ def authorization_url(state: str, nonce: str, verifier: str, *, consent: bool = 
     })
 
 
-def csrf_token(browser_token: str) -> str:
-    return hmac.new(settings.JWT_SECRET_KEY.encode(), ("google-csrf:" + browser_token).encode(), hashlib.sha256).hexdigest()
-
-
 def _verify_id_token(token: str) -> dict:
     # Run Google's signature/audience/issuer/expiry verification off the event loop.
     request = partial(GoogleRequest(), timeout=10)
     return id_token.verify_oauth2_token(token, request, settings.GOOGLE_CLIENT_ID)
 
 
-async def exchange_identity(code: str, verifier: str, nonce_hash: str) -> dict:
-    async with httpx.AsyncClient(timeout=15) as client:
+async def exchange_identity(code: str, verifier: str, nonce_hash: str) -> Exchange:
+    async with httpx.AsyncClient(timeout=15, follow_redirects=False) as client:
         response = await client.post(TOKEN_URL, data={
             "code": code,
             "client_id": settings.GOOGLE_CLIENT_ID,
@@ -109,21 +67,46 @@ async def exchange_identity(code: str, verifier: str, nonce_hash: str) -> dict:
         raise ValueError("Invalid authorized party")
     if claims.get("email_verified") is not True:
         raise ValueError("Email not verified")
-    email = str(TypeAdapter(EmailStr).validate_python(claims.get("email")))
-    if len(email) > 255:
-        raise ValueError("Email too long")
-
-    def name(key: str) -> str:
-        value = claims.get(key)
-        if not isinstance(value, str):
-            return ""
-        return "".join(c for c in value if ord(c) >= 32 and ord(c) != 127).strip()[:50]
-
-    identity = {"google_sub": sub, "email": email, "first_name": name("given_name"), "last_name": name("family_name"),
-            "picture_url": allowed_picture_url(claims.get("picture"))}
+    email = profile.email(claims.get("email"))
+    identity = {"subject": sub, "email": email, "email_verified": True, "username_seed": email,
+                "first_name": profile.name(claims.get("given_name")), "last_name": profile.name(claims.get("family_name")),
+                "picture_url": profile.picture_url(claims.get("picture"), suffixes=(".googleusercontent.com",))}
 
     refresh_token = data.get("refresh_token")
     if isinstance(refresh_token, str) and 0 < len(refresh_token) <= 8192:
         # Returned only to backend callers after identity validation.
-        identity["refresh_token"] = refresh_token
-    return identity
+        return Exchange(identity, refresh_token)
+    return Exchange(identity)
+
+
+class Google(Provider):
+    key = "google"
+    label = "Google"
+    setting_prefix = "GOOGLE"
+    oidc = True
+    retains_credential = True
+
+    def prepare(self):
+        google_credentials.cipher()
+
+    def authorization_url(self, state, nonce, verifier, *, consent=False):
+        return authorization_url(state, nonce, verifier, consent=consent)
+
+    async def exchange(self, code, attempt):
+        try:
+            return await exchange_identity(code, attempt.code_verifier, attempt.nonce_hash)
+        except GoogleAuthError as exc:
+            raise ValueError("Google identity verification failed") from exc
+
+    def allowed_picture_url(self, value):
+        return profile.picture_url(value, suffixes=(".googleusercontent.com",))
+
+    def stored_credential(self, link):
+        return link.google_refresh_token if link else None
+
+    def encrypt_credential(self, credential):
+        return google_credentials.encrypt(credential) if credential else None
+
+    def store_credential(self, link, credential):
+        if credential:
+            link.google_refresh_token = credential
