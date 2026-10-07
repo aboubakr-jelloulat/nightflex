@@ -3,7 +3,7 @@ from src.infrastructure.external_apis.torrent_searcher import TorrentSearcher
 from src.infrastructure.cache.decorator import cache
 
 
-SEARCH_CACHE_TTL_SECONDS = 300
+SEARCH_CACHE_TTL_SECONDS = 3600 # 1 hour
 MAX_SEARCH_CANDIDATES = 10
 
 class SearchMoviesHandler:

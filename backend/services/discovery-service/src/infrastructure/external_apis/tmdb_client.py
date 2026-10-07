@@ -8,11 +8,10 @@ from src.infrastructure.cache.decorator import cache
 
 load_dotenv()
 
-CACHE_TTL_POPULAR: int = 3600 * 6
-CACHE_TTL_TOP_RATED: int = 3600 * 12
-CACHE_TTL_LATEST: int = 3600
-CACHE_TTL_TRENDING: int = 3600 * 2
-
+CACHE_TTL_POPULAR: int = 3600 * 2 # 2 h
+CACHE_TTL_TOP_RATED: int = 3600 * 2 # 2 h
+CACHE_TTL_LATEST: int = 3600 # 1 h
+CACHE_TTL_TRENDING: int = 3600 * 2 # 2 h
 
 class TMDBClient:
     def __init__(self):

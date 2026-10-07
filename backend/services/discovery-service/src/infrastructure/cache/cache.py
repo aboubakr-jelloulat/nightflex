@@ -71,20 +71,3 @@ async def delete_cache(key: str) -> int:
         return 0
     return await redis.delete(key)
 
-def cache(ttl: int, key_prefix: str):
-    """Cache an async function's JSON result in Redis."""
-    def decorator(func):
-        @wraps(func)
-        async def wrapper(*args, **kwargs):
-            key = f"{key_prefix}:{args[1:]}:{sorted(kwargs.items())}"
-
-            cached = await get_cache(key)
-            if cached is not None:
-                return json.loads(cached)
-
-            result = await func(*args, **kwargs)
-            await set_cache(key, json.dumps(result, default=str), ttl)
-            return result
-
-        return wrapper
-    return decorator
