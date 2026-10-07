@@ -1,8 +1,3 @@
-x-service-defaults: &service-defaults
-  restart: unless-stopped
-  networks:
-    - nightflex-network
-
 services:
 
   frontend:
@@ -10,7 +5,9 @@ services:
       context: ../../frontend
       dockerfile: Dockerfile
     container_name: frontend
-    <<: *service-defaults
+    restart: unless-stopped
+    networks:
+      - nightflex-network
     labels:
       - "traefik.enable=true"
       - "traefik.http.routers.frontend.rule=PathPrefix(`/`)"
@@ -35,7 +32,9 @@ services:
     depends_on:
       auth-db:
         condition: service_healthy
-    <<: *service-defaults
+    restart: unless-stopped
+    networks:
+      - nightflex-network
     labels:
       - "traefik.enable=true"
       - "traefik.http.routers.auth.rule=PathPrefix(`/api/v1/auth`) || PathPrefix(`/api/v1/profile`) || PathPrefix(`/api/v1/users`)"
@@ -62,7 +61,9 @@ services:
       interval: 5s
       timeout: 5s
       retries: 5
-    <<: *service-defaults
+    restart: unless-stopped
+    networks:
+      - nightflex-network
 
   traefik:
     image: traefik:v3.7
@@ -77,10 +78,12 @@ services:
 
     ports:
       - "8008:80"
-      - "8080:8080" 
+      - "8080:8080"
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
-    <<: *service-defaults
+    restart: unless-stopped
+    networks:
+      - nightflex-network
     labels:
       - "traefik.enable=true"
       - "traefik.http.middlewares.frontend-cors.headers.accesscontrolallowmethods=GET,POST,PUT,PATCH,DELETE,OPTIONS,HEAD"
@@ -92,10 +95,6 @@ services:
       - "traefik.http.middlewares.auth-forward.forwardauth.address=http://auth-service:8000/internal/validate"
       - "traefik.http.middlewares.auth-forward.forwardauth.authResponseHeaders=X-User-Id,X-Username"
 
-
-
-
-
   discovery-cache:
     image: redis:7.2-alpine
     container_name: discovery-cache
@@ -103,8 +102,6 @@ services:
       - sh
       - -c
       - 'redis-server --requirepass "$$(cat /run/secrets/redis_password)"'
-    ports:
-      - "6379:6379"
     volumes:
       - discovery-cache-data:/data
     secrets:
@@ -114,7 +111,9 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
-    <<: *service-defaults
+    restart: unless-stopped
+    networks:
+      - nightflex-network
 
   discovery-service:
     build:
@@ -127,14 +126,17 @@ services:
       - REDIS_HOST=discovery-cache
       - REDIS_PORT=6379
       - REDIS_DB=0
+      - REDIS_PASSWORD_FILE=/run/secrets/redis_password
+      - TMDB_ACCESS_TOKEN_FILE=/run/secrets/tmdb_access_token   # ADDED
     secrets:
       - redis_password
-    volumes:
-      - ../../backend/services/discovery-service:/app
+      - tmdb_access_token
     depends_on:
       discovery-cache:
         condition: service_healthy
-    <<: *service-defaults
+    restart: unless-stopped
+    networks:
+      - nightflex-network
     labels:
       - "traefik.enable=true"
 
@@ -150,7 +152,6 @@ services:
       - "traefik.http.routers.discovery-search.middlewares=frontend-cors@docker,auth-forward@docker"
 
       - "traefik.http.services.discovery.loadbalancer.server.port=8000"
-
 
   postgres:
     image: postgres:16-alpine
@@ -172,8 +173,8 @@ services:
       retries: 5
     secrets:
       - postgres_password
-    <<: *service-defaults
-
+    networks:
+      - nightflex-network
 
   torrent-service:
     build:
@@ -185,26 +186,28 @@ services:
     environment:
       - DOWNLOAD_PATH=/app/downloads
       - POSTGRES_HOST=postgres
+      - POSTGRES_PASSWORD_FILE=/run/secrets/postgres_password
+    secrets:
+      - postgres_password
     volumes:
-      - ../../backend/services/torrent-service:/app
-      - ./../downloads:/app/downloads
+      - torrent-downloads:/app/downloads
     depends_on:
       postgres:
         condition: service_healthy
-    <<: *service-defaults
+    restart: unless-stopped
+    networks:
+      - nightflex-network
     labels:
       - "traefik.enable=true"
       - "traefik.http.routers.torrent.rule=PathPrefix(`/api/v1/stream`)"
       - "traefik.http.routers.torrent.entrypoints=web"
       - "traefik.http.routers.torrent.service=torrent"
-      - "traefik.http.routers.torrent.middlewares=frontend-cors@docker,auth-forward@docker" # Before forwarding, run these middlewares in order
+      - "traefik.http.routers.torrent.middlewares=frontend-cors@docker,auth-forward@docker"
       - "traefik.http.services.torrent.loadbalancer.server.port=8001"
 
   social-db:
     image: postgres:16-alpine
     container_name: social-db
-    ports:
-      - "127.0.0.1:5433:5432"
     environment:
       POSTGRES_DB: social_db
       POSTGRES_USER: postgres
@@ -221,9 +224,9 @@ services:
       timeout: 5s
       retries: 5
       start_period: 10s
-
     restart: unless-stopped
-    <<: *service-defaults
+    networks:
+      - nightflex-network
 
   social-service:
     build:
@@ -245,116 +248,25 @@ services:
     secrets:
       - social_app_password
       - redis_password
-    volumes:
-      - ../../backend/services/social-service:/app
     depends_on:
       social-db:
         condition: service_healthy
       discovery-cache:
         condition: service_healthy
-    <<: *service-defaults
+    restart: unless-stopped
+    networks:
+      - nightflex-network
     labels:
       - "traefik.enable=true"
-
       - "traefik.http.routers.social.rule=PathPrefix(`/api/v1/comments`) || PathPrefix(`/api/v1/watch-history`) || PathPrefix(`/api/v1/saved-movies`)"
       - "traefik.http.routers.social.entrypoints=web"
       - "traefik.http.routers.social.service=social"
       - "traefik.http.routers.social.middlewares=frontend-cors@docker,auth-forward@docker"
       - "traefik.http.services.social.loadbalancer.server.port=8003"
 
-  # vault:
-  #   image: hashicorp/vault:latest
-  #   container_name: vault
-  #   cap_add:
-  #     - IPC_LOCK
-  #   ulimits:
-  #     memlock:
-  #       soft: -1
-  #       hard: -1
-  #   ports:
-  #     - "8200:8200"
-  #   volumes:
-  #     - ../vault/config:/vault/config
-  #     - ../vault/data:/vault/file
-  #     - ../vault/policies:/vault/policies
-  #     - ../vault/init:/vault/init
-  #   command: server -config=/vault/config/vault.hcl
-  #   <<: *service-defaults
-
-
-  # vault-init:
-  #   image: hashicorp/vault:latest
-  #   container_name: vault-init
-  #   depends_on:
-  #     - vault
-  #   volumes:
-  #     - ../vault/init:/vault/init
-  #     - ../vault/policies:/vault/policies
-  #   environment:
-  #     - HOME=/tmp
-  #   entrypoint: >
-  #     /bin/sh -c "
-  #     apk add --no-cache jq curl >/dev/null &&
-  #     until curl -s http://vault:8200/v1/sys/health >/dev/null; do sleep 1; done &&
-  #     sh /vault/init/bootstrap.sh
-  #     "
-  #   networks:
-  #     - nightflex-network
-  #   <<: *service-defaults
-
-
-  # node-exporter:
-  #   image: prom/node-exporter:v1.8.1
-  #   container_name: nightflex-node-exporter
-  #   volumes:
-  #     - /proc:/host/proc:ro
-  #     - /sys:/host/sys:ro
-  #     - /:/rootfs:ro
-  #   command:
-  #     - '--path.procfs=/host/proc'
-  #     - '--path.rootfs=/rootfs'
-  #     - '--path.sysfs=/host/sys'
-  #     - '--collector.filesystem.mount-points-exclude=^/(sys|proc|dev|host|etc)($$|/)'
-  #   <<: *service-defaults
-
-
-
-  # prometheus:
-  #   image: prom/prometheus:v2.53.1
-  #   container_name: nightflex-prometheus
-  #   restart: unless-stopped
-  #   command:
-  #     - --config.file=/etc/prometheus/prometheus.yml
-  #     - --storage.tsdb.path=/prometheus
-  #     - --storage.tsdb.retention.time=15d
-  #     - --web.enable-lifecycle
-  #   volumes:
-  #     - ../monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
-  #     - ../monitoring/prometheus/rules:/etc/prometheus/rules:ro
-  #     - prometheus-data:/prometheus
-
-
-
-  # cadvisor:
-  #   image: gcr.io/cadvisor/cadvisor:v0.49.1
-  #   container_name: nightflex-cadvisor
-  #   volumes:
-  #     - /:/rootfs:ro
-  #     - /var/run:/var/run:ro
-  #     - /sys:/sys:ro
-  #     - /var/lib/docker/:/var/lib/docker:ro
-  #     - /dev/disk/:/dev/disk:ro
-  #   devices:
-  #     - /dev/kmsg:/dev/kmsg
-  #     - /Users/ajelloul/Desktop/nightflex/movies:/Users/ajelloul/Desktop/nightflex/movies
-
-  #   <<: *service-defaults
-
-
 networks:
   nightflex-network:
     driver: bridge
-    # internal: true
 
 volumes:
   auth-db-data:
@@ -366,8 +278,9 @@ volumes:
   torrent-downloads:
   social-db-data:
 
-
 secrets:
+  tmdb_access_token:
+    file: ../secrets/tmdb_access_token.txt
   social_db_root_password:
     file: ../secrets/social_db_root_password.txt
   social_app_password:
