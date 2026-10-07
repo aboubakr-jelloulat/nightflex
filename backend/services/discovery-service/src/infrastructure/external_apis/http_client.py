@@ -1,6 +1,5 @@
 """Shared HTTP client for external movie providers."""
 
-import json
 import logging
 from typing import Any
 
