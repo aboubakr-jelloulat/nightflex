@@ -1,7 +1,6 @@
-import os
-
 from dotenv import load_dotenv
 
+from src.core.secrets import get_secret
 from src.infrastructure.external_apis.http_client import get_json
 from src.infrastructure.cache.decorator import cache
 
@@ -15,7 +14,7 @@ CACHE_TTL_TRENDING: int = 3600 * 2 # 2 h
 
 class TMDBClient:
     def __init__(self):
-        self.access_token = os.getenv("TMDB_ACCESS_TOKEN")
+        self.access_token = get_secret("TMDB_ACCESS_TOKEN")
         self.base_url = "https://api.themoviedb.org/3"
 
         if not self.access_token:

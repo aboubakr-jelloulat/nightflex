@@ -1,9 +1,9 @@
-import os
 from typing import Optional
 from urllib.parse import quote
 
 from dotenv import load_dotenv
 
+from src.core.secrets import get_secret
 from src.core.entities.torrent import Torrent
 from src.infrastructure.external_apis.http_client import get_json
 
@@ -26,7 +26,7 @@ class PirateBaySource:
     MIN_SEEDS = 10
 
     def __init__(self):
-        self.access_token = os.getenv("TMDB_ACCESS_TOKEN")
+        self.access_token = get_secret("TMDB_ACCESS_TOKEN")
         if not self.access_token:
             raise RuntimeError("TMDB_ACCESS_TOKEN is not configured")
 

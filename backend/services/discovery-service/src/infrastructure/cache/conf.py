@@ -1,12 +1,6 @@
 import os
 
-
-def read_secret_file(path: str) -> str | None:
-    try:
-        with open(path, "r", encoding="utf-8") as file:
-            return file.read().strip()
-    except (FileNotFoundError, PermissionError, OSError):
-        return None
+from src.core.secrets import get_secret
 
 
 class RedisConfig:
@@ -16,12 +10,4 @@ class RedisConfig:
     
     @classmethod
     def get_redis_password(cls) -> str | None:
-        secret = read_secret_file("/run/secrets/redis_password")
-        if secret:
-            return secret
-        
-        local_redis_pass = os.getenv("REDIS_PASSWORD")
-        if local_redis_pass:
-            return local_redis_pass
-        
-        return None
+        return get_secret("REDIS_PASSWORD")
