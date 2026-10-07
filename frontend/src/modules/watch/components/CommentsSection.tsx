@@ -224,7 +224,7 @@ export function CommentsSection({ tmdbId, viewer }: CommentsSectionProps) {
       <div className="watch-section-heading">
         <h2 id="comments-heading">Comments {!isLoading && <span className="watch-comment-count">{comments.length}</span>}</h2>
       </div>
-      {isLoading ? <div className="watch-comments__loading">Loading comments...</div> : comments.length === 0 ? (
+      {isLoading ? <div className="watch-comments__loading" role="status">Loading comments...</div> : comments.length === 0 ? (
         <p className="watch-comments__notice">Be the first to share your thoughts.</p>
       ) : (
         <div className="watch-comment-list">
@@ -262,12 +262,12 @@ export function CommentsSection({ tmdbId, viewer }: CommentsSectionProps) {
                     {deleteConfirmingId === comment.id ? (
                       <div className="watch-comment__delete-confirm" role="alert">
                         <span>Are you sure you want to delete this comment?</span>
-                        <button type="button" onClick={() => setDeleteConfirmingId(null)}>Cancel</button>
-                        <button className="watch-comment__delete-button" type="button" onClick={() => void removeComment(comment.id)}>Delete</button>
+                        <button className="watch-comment-button watch-comment-button--secondary watch-comment-button--compact" type="button" onClick={() => setDeleteConfirmingId(null)}>Cancel</button>
+                        <button className="watch-comment-button watch-comment-button--primary watch-comment-button--compact" type="button" onClick={() => void removeComment(comment.id)}>Delete</button>
                       </div>
                     ) : <>
-                      <button type="button" onClick={() => { setEditingId(comment.id); setEditingContent(comment.content); }}>Edit</button>
-                      <button type="button" onClick={() => setDeleteConfirmingId(comment.id)}>Delete</button>
+                      <button className="watch-comment-button watch-comment-button--dark watch-comment-button--compact" type="button" onClick={() => { setEditingId(comment.id); setEditingContent(comment.content); }}>Edit</button>
+                      <button className="watch-comment-button watch-comment-button--primary watch-comment-button--compact" type="button" onClick={() => setDeleteConfirmingId(comment.id)}>Delete</button>
                     </>}
                   </div>
                 )}

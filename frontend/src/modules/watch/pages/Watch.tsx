@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type SyntheticEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type SyntheticEvent } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import { useAuth } from '../../../hooks/auth/useAuth';
 import { authorizeStreamWorker, setStreamAccessToken } from '../../../lib/client';
@@ -6,6 +6,7 @@ import { getProfile, type Profile } from '../../profile/api';
 import type { BrowseMovie } from '../../browse/api';
 import { getSavedMovies, removeSavedMovie, saveMovie } from '../../browse/api';
 import { CommentsSection } from '../components/CommentsSection';
+import { AlertIcon, ArrowLeftIcon, BookmarkIcon, PlayIcon } from '../components/WatchIcons';
 import {
   createWatchHistory,
   getExistingWatchHistory,
@@ -77,9 +78,7 @@ function SaveMovieButton({ movie }: { movie: BrowseMovie }) {
   return (
     <div>
       <button className="watch-save-action" type="button" onClick={() => void handleSave()} disabled={isSaving} aria-pressed={Boolean(savedId)}>
-        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-          <path d="M6.5 4.75A1.75 1.75 0 0 1 8.25 3h7.5a1.75 1.75 0 0 1 1.75 1.75v15.07a.75.75 0 0 1-1.19.61L12 17.2l-4.31 3.23a.75.75 0 0 1-1.19-.6V4.75Z" />
-        </svg>
+        <BookmarkIcon className="h-4 w-4" />
         {isSaving ? 'Saving...' : savedId ? 'Saved' : 'Save'}
       </button>
       {error && <p className="watch-save-error" role="alert">{error}</p>}
@@ -92,10 +91,11 @@ export function Watch() {
   const location = useLocation();
   const { accessToken, isAuthenticated } = useAuth();
   const videoRef = useRef<HTMLVideoElement>(null);
-  const lastPersistedSecondRef = useRef(0);
   const startKeyRef = useRef<string | null>(null);
   const isPersistingProgressRef = useRef(false);
   const resumeAppliedForHistoryRef = useRef<string | null>(null);
+  const hasPlaybackStartedRef = useRef(false);
+  const persistProgressRef = useRef<(completed: boolean) => Promise<void>>(async () => undefined);
   const [jobId, setJobId] = useState<string | null>(null);
   const [streamState, setStreamState] = useState<StreamState>('starting');
   const [streamError, setStreamError] = useState<string | null>(null);
@@ -141,7 +141,7 @@ export function Watch() {
 
   useEffect(() => {
     resumeAppliedForHistoryRef.current = null;
-    lastPersistedSecondRef.current = 0;
+    hasPlaybackStartedRef.current = false;
     return undefined;
   }, [validTmdbId]);
 
@@ -212,7 +212,7 @@ export function Watch() {
     if (videoRef.current) resumeFromHistory(videoRef.current);
   }, [history, videoDuration]);
 
-  const persistProgress = async (completed: boolean) => {
+  const persistProgress = useCallback(async (completed: boolean) => {
     const video = videoRef.current;
     if (!video || !isAuthenticated || !validTmdbId || !movie || !Number.isFinite(video.duration) || video.duration <= 0) return;
     if (isPersistingProgressRef.current) return;
@@ -241,19 +241,27 @@ export function Watch() {
     } finally {
       isPersistingProgressRef.current = false;
     }
-  };
+  }, [history, isAuthenticated, movie, validTmdbId]);
+
+  useEffect(() => {
+    persistProgressRef.current = persistProgress;
+  }, [persistProgress]);
+
+  useEffect(() => {
+    const saveProgressWhenLeaving = () => {
+      if (hasPlaybackStartedRef.current) void persistProgressRef.current(false);
+    };
+
+    window.addEventListener('pagehide', saveProgressWhenLeaving);
+    return () => {
+      window.removeEventListener('pagehide', saveProgressWhenLeaving);
+      saveProgressWhenLeaving();
+    };
+  }, []);
 
   const onLoadedMetadata = (event: SyntheticEvent<HTMLVideoElement>) => {
     setVideoDuration(event.currentTarget.duration);
     resumeFromHistory(event.currentTarget);
-  };
-
-  const onTimeUpdate = () => {
-    const currentTime = videoRef.current?.currentTime ?? 0;
-    if (currentTime - lastPersistedSecondRef.current >= 5) {
-      lastPersistedSecondRef.current = currentTime;
-      void persistProgress(false);
-    }
   };
 
   const attemptPlayback = () => {
@@ -300,18 +308,18 @@ export function Watch() {
       <header className="watch-hero">
         {movie.posterUrl && <div className="watch-hero__art" style={{ backgroundImage: `url(${movie.posterUrl})` }} aria-hidden="true" />}
         <div className="watch-hero__content">
-          <Link className="watch-back" to="/browse">← Back to Browse</Link>
+          <Link className="watch-back" to="/browse"><ArrowLeftIcon className="h-4 w-4" />Back to Browse</Link>
           <div className="watch-title-row">
             {movie.posterUrl && <img className="watch-title-row__poster" src={movie.posterUrl} alt="" />}
             <div>
               <span className="watch-movie-info__eyebrow">Now streaming</span>
               <h1>{movie.title}</h1>
-              {heroDetails.length > 0 && <div className="watch-hero__details">{heroDetails.map((detail) => <span key={detail}>{detail}</span>)}</div>}
+              {heroDetails.length > 0 && <div className="watch-hero__details">{heroDetails.map((detail, index) => <span key={`${detail}-${index}`}>{detail}</span>)}</div>}
             </div>
           </div>
           <div className="watch-hero-actions">
             <button className="watch-primary-action" type="button" onClick={attemptPlayback} disabled={!jobId || streamState === 'starting' || streamState === 'waiting'}>
-              <span aria-hidden="true">▶</span>
+              <PlayIcon className="h-4 w-4" />
               {streamState === 'playing' ? 'Playing now' : streamState === 'ready' ? 'Start watching' : 'Getting ready'}
             </button>
             <SaveMovieButton key={movie.tmdbId ?? movie.id} movie={movie} />
@@ -320,7 +328,7 @@ export function Watch() {
       </header>
 
       <div className="watch-layout">
-        <main className="watch-main">
+        <main className="watch-main" aria-label={`${movie.title} playback`}>
           <div className={`watch-player-shell watch-player-shell--${streamState}`}>
             {movie.posterUrl && <div className="watch-player-shell__backdrop" style={{ backgroundImage: `url(${movie.posterUrl})` }} aria-hidden="true" />}
             {jobId && shouldMountVideo && (
@@ -335,10 +343,9 @@ export function Watch() {
                 src={streamUrl(jobId)}
                 onLoadedMetadata={onLoadedMetadata}
                 onCanPlay={attemptPlayback}
-                onTimeUpdate={onTimeUpdate}
                 onPause={() => void persistProgress(false)}
                 onWaiting={() => setStreamState('waiting')}
-                onPlaying={() => setStreamState('playing')}
+                onPlaying={() => { hasPlaybackStartedRef.current = true; setStreamState('playing'); }}
                 onEnded={() => void persistProgress(true)}
                 onError={handleVideoError}
               >
@@ -354,10 +361,10 @@ export function Watch() {
                 </div>
               </div>
             )}
-            {streamState === 'error' && <div className="watch-player-error"><span aria-hidden="true">!</span><div><strong>Playback is unavailable</strong><p>{streamError ?? 'This stream could not be started right now.'}</p><div className="watch-player-error__actions"><button type="button" onClick={retryStream}>Try again</button><Link to="/browse">Back to Browse</Link></div></div></div>}
+            {streamState === 'error' && <div className="watch-player-error" role="alert"><AlertIcon className="watch-error-icon" /><div><strong>Playback is unavailable</strong><p>{streamError ?? 'This stream could not be started right now.'}</p><div className="watch-player-error__actions"><button type="button" onClick={retryStream}>Try again</button><Link to="/browse">Back to Browse</Link></div></div></div>}
           </div>
 
-          {movie.summary && <section className="watch-overview"><div className="watch-overview__heading"><span>Overview</span></div><p>{movie.summary}</p></section>}
+          {movie.summary && <section className="watch-overview" aria-labelledby="overview-heading"><h2 id="overview-heading" className="watch-overview__heading">Overview</h2><p>{movie.summary}</p></section>}
           <CommentsSection tmdbId={validTmdbId} viewer={profile ? { id: profile.id, username: profile.username } : null} />
         </main>
 
