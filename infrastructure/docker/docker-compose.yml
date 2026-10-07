@@ -27,8 +27,6 @@ services:
       - auth_db_password
       - auth_jwt_secret
       - auth_smtp_password
-    # ports:
-    #   - "8002:8000"
     depends_on:
       auth-db:
         condition: service_healthy
@@ -73,12 +71,9 @@ services:
       - "--providers.docker.exposedbydefault=false"
       - "--providers.docker.network=nightflex-network"
       - "--entrypoints.web.address=:80"
-      - "--api.dashboard=true"
-      - "--api.insecure=true"
 
     ports:
       - "8008:80"
-      - "8080:8080"
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
     restart: unless-stopped
@@ -101,13 +96,15 @@ services:
     command:
       - sh
       - -c
-      - 'redis-server --requirepass "$$(cat /run/secrets/redis_password)"'
+      - 'redis-server --requirepass "$$(cat "$$REDIS_PASSWORD_FILE")"'
+    environment:
+      - REDIS_PASSWORD_FILE=/run/secrets/redis_password
     volumes:
       - discovery-cache-data:/data
     secrets:
       - redis_password
     healthcheck:
-      test: ["CMD", "redis-cli", "-a", "$$(cat /run/secrets/redis_password)", "ping"]
+      test: ["CMD-SHELL", 'REDISCLI_AUTH="$$(cat "$$REDIS_PASSWORD_FILE")" redis-cli ping | grep -q PONG']
       interval: 10s
       timeout: 5s
       retries: 5
@@ -120,14 +117,12 @@ services:
       context: ../../backend/services/discovery-service
       dockerfile: Dockerfile
     container_name: discovery-service
-    env_file:
-      - ../../backend/services/discovery-service/.env
     environment:
       - REDIS_HOST=discovery-cache
       - REDIS_PORT=6379
       - REDIS_DB=0
       - REDIS_PASSWORD_FILE=/run/secrets/redis_password
-      - TMDB_ACCESS_TOKEN_FILE=/run/secrets/tmdb_access_token   # ADDED
+      - TMDB_ACCESS_TOKEN_FILE=/run/secrets/tmdb_access_token
     secrets:
       - redis_password
       - tmdb_access_token
@@ -158,9 +153,9 @@ services:
     container_name: nightflex-postgres
     restart: unless-stopped
     environment:
-      POSTGRES_USER: ${POSTGRES_USER:-nightflex}
+      POSTGRES_USER: nightflex
       POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
-      POSTGRES_DB: ${POSTGRES_DB:-nightflex_torrent}
+      POSTGRES_DB: nightflex_torrent
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ../../backend/services/torrent-service/infrastructure/bootstrap/init.sql:/docker-entrypoint-initdb.d/00-init.sql:ro
@@ -181,10 +176,10 @@ services:
       context: ../../backend/services/torrent-service
       dockerfile: Dockerfile
     container_name: torrent-service
-    env_file:
-      - ../../backend/services/torrent-service/.env
     environment:
       - DOWNLOAD_PATH=/app/downloads
+      - POSTGRES_USER=nightflex
+      - POSTGRES_DB=nightflex_torrent
       - POSTGRES_HOST=postgres
       - POSTGRES_PASSWORD_FILE=/run/secrets/postgres_password
     secrets:
@@ -212,6 +207,7 @@ services:
       POSTGRES_DB: social_db
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD_FILE: /run/secrets/social_db_root_password
+      SOCIAL_APP_PASSWORD_FILE: /run/secrets/social_app_password
     secrets:
       - social_db_root_password
       - social_app_password
@@ -233,25 +229,16 @@ services:
       context: ../../backend/services/social-service
       dockerfile: Dockerfile
     container_name: social-service
-    env_file:
-      - ../../backend/services/social-service/src/.env
     environment:
       - POSTGRES_USER=social_app
       - POSTGRES_HOST=social-db
       - POSTGRES_PORT=5432
       - POSTGRES_DB=social_db
       - POSTGRES_PASSWORD_FILE=/run/secrets/social_app_password
-      - REDIS_HOST=discovery-cache
-      - REDIS_PORT=6379
-      - REDIS_DB=1
-      - REDIS_PASSWORD_FILE=/run/secrets/redis_password
     secrets:
       - social_app_password
-      - redis_password
     depends_on:
       social-db:
-        condition: service_healthy
-      discovery-cache:
         condition: service_healthy
     restart: unless-stopped
     networks:
@@ -270,11 +257,8 @@ networks:
 
 volumes:
   auth-db-data:
-  cloudbeaver-data:
-  cloudbeaver-logs:
   discovery-cache-data:
   pgdata:
-  prometheus-data:
   torrent-downloads:
   social-db-data:
 

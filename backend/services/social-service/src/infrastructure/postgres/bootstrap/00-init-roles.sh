@@ -1,8 +1,22 @@
 #!/bin/sh
 set -eu 
 
+get_secret() {
+    secret_file=$1 # The file path to read the docker secret 
+    fallback=${2:-} # fallback environment variable
+
+    # -n : Checks if the path is not empty.
+    # -n : Checks if the path is readable.
+
+    if [ -n "$secret_file" ] && [ -r "$secret_file" ]; then
+        cat "$secret_file"
+    else
+        printf '%s' "$fallback"
+    fi
+}
+
 psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" \
-    --set=app_password="$(cat /run/secrets/social_app_password)" <<'SQL'
+    --set=app_password="$(get_secret "${SOCIAL_APP_PASSWORD_FILE:-}" "${SOCIAL_APP_PASSWORD:-}")" <<'SQL'
 SELECT format(
     'CREATE ROLE %I LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION PASSWORD %L',
     'social_app',
