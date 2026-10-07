@@ -185,7 +185,7 @@ services:
     secrets:
       - postgres_password
     volumes:
-      - torrent-downloads:/app/downloads
+      - ../../downloads:/app/downloads
     depends_on:
       postgres:
         condition: service_healthy
@@ -259,7 +259,6 @@ volumes:
   auth-db-data:
   discovery-cache-data:
   pgdata:
-  torrent-downloads:
   social-db-data:
 
 secrets:
