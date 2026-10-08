@@ -1,32 +1,38 @@
+from src.app.deletion_state import has_active_deletion
+from src.models.oauth_link import OAuthLink
 from datetime import datetime, timezone
 from uuid import UUID
 
 import jwt
-from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Response, status
+from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Request, Response, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.app.avatar import process_avatar
+from src.app.avatar import MAX_AVATAR_BYTES, avatar_url, process_avatar
 from src.core.database import get_db
 from src.core.security import (
     decode_access_token,
-    sign_avatar_url,
+    current_authentication,
     verify_avatar_signature,
-    verify_password,
 )
 from src.models.user import User
 from src.schemas.auth import ErrorResponse, UserResponse
 from src.schemas.profile import ProfileUpdateRequest
+from src.app import two_factor
+from src.core.config import settings
+from src.app import email_codes
+from src.schemas.two_factor import EmailChangeRequest, EmailChangeConfirm, EmailChallengeResponse
+from src.core.two_factor_browser import allowed_origin
+from sqlalchemy.exc import IntegrityError
 
 router = APIRouter(prefix="/api/v1/profile", tags=["profile"])
 
 bearer_scheme = HTTPBearer(auto_error=False)
 
-AVATAR_TTL_SECONDS = 7 * 24 * 60 * 60
-
 
 async def get_current_user(
+    request: Request,
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
     session: AsyncSession = Depends(get_db),
 ) -> User:
@@ -51,21 +57,27 @@ async def get_current_user(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="invalid token subject",
         )
-    result = await session.execute(select(User).where(User.id == user_id))
+    query = select(User).where(User.id == user_id)
+    if request.method not in {"GET", "HEAD"}:
+        query = query.with_for_update().execution_options(populate_existing=True)
+    result = await session.execute(query)
     user = result.scalar_one_or_none()
     if user is None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="invalid or expired access token",
         )
+    if request.method not in {"GET", "HEAD"} and not request.url.path.startswith(("/api/v1/profile/deletion", "/api/v1/auth/google/connection/")):
+        if await has_active_deletion(session, user.id):
+            raise HTTPException(403, "Account deletion is in progress. Retry cleanup from your profile.")
+    if not current_authentication(user, payload):
+        raise HTTPException(401, "Please sign in again.")
     return user
 
 
 def to_user_response(user: User) -> UserResponse:
     data = UserResponse.model_validate(user)
-    if user.has_avatar:
-        expires = int(datetime.now(timezone.utc).timestamp()) + AVATAR_TTL_SECONDS
-        data.avatar_url = sign_avatar_url(str(user.id), expires)
+    data.avatar_url = avatar_url(user.id, user.has_avatar)
     return data
 
 
@@ -105,13 +117,18 @@ async def get_profile(
 )
 async def update_profile(
     payload: ProfileUpdateRequest,
+    request: Request,
     session: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ) -> UserResponse:
     updates = payload.model_dump(exclude_unset=True)
 
     new_email = updates.pop("email", None)
-    password = updates.pop("password", None)
+    updates.pop("password", None)
+    updates.pop("second_factor", None)
+    email_changed = new_email is not None and str(new_email) != current_user.email
+    if email_changed:
+        raise HTTPException(400, "Use the email verification flow to change your email address.")
     new_username = updates.pop("username", None)
     if new_username is not None and new_username != current_user.username:
         result = await session.execute(
@@ -124,40 +141,58 @@ async def update_profile(
             )
         current_user.username = new_username
 
-    if new_email is not None and str(new_email) != current_user.email:
-        if current_user.password_hash is None:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Email changes are not available for accounts that sign in with Google.",
-            )
-        if password is None:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="current password required to change email",
-            )
-        if current_user.password_hash is None or not verify_password(
-            password, current_user.password_hash
-        ):
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="current password is incorrect",
-            )
-        result = await session.execute(
-            select(User).where(User.email == str(new_email))
-        )
-        if result.scalar_one_or_none() is not None:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail="email is already in use",
-            )
-        current_user.email = str(new_email)
-
     for field, value in updates.items():
         setattr(current_user, field, value)
     session.add(current_user)
-    await session.commit()
+    await two_factor.commit(session)
     await session.refresh(current_user)
     return to_user_response(current_user)
+
+
+@router.post("/email-change/start", response_model=EmailChallengeResponse)
+async def start_email_change(payload: EmailChangeRequest, request: Request,
+                            session: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    if not allowed_origin(request):
+        raise HTTPException(403, "Invalid email change request.")
+    await two_factor.quota(session, "source:" + (request.client.host if request.client else "unknown"), settings.TWO_FACTOR_SOURCE_LIMIT)
+    if user.password_hash is None or await session.scalar(select(OAuthLink.id).where(
+            OAuthLink.user_id == user.id, OAuthLink.provider == "google")):
+        raise HTTPException(400, "Email changes are not available for accounts that sign in with Google.")
+    destination = str(payload.email)
+    if destination == user.email:
+        raise HTTPException(409, "This is already your account email.")
+    if await session.scalar(select(User.id).where(User.email == destination)):
+        raise HTTPException(409, "Email is already in use.")
+    methods = await two_factor.verify_sensitive(session, user, payload.password, payload.second_factor,
+                                               purpose="email_change", target_email=destination)
+    token, operation = await email_codes.create(session, user, "email_new", methods, destination=destination)
+    await two_factor.commit(session)
+    return email_codes.result(token, operation)
+
+
+@router.post("/email-change/confirm", response_model=UserResponse)
+async def confirm_email_change(payload: EmailChangeConfirm, request: Request,
+                              session: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    if not allowed_origin(request):
+        raise HTTPException(403, "Invalid email change request.")
+    await two_factor.quota(session, "source:" + (request.client.host if request.client else "unknown"), settings.TWO_FACTOR_SOURCE_LIMIT)
+    _, operation = await two_factor.get_operation(session, payload.challenge_token, "email_new", user)
+    destination = operation.email_destination
+    if await session.scalar(select(User.id).where(User.email == destination, User.id != user.id)):
+        raise HTTPException(409, "Email is already in use.")
+    await email_codes.verify(session, user, operation, payload.code)
+    two_factor.event(session, user, "email_changed")  # Notify the previous address.
+    user.email = destination
+    user.is_verified = True
+    two_factor.event(session, user, "email_changed")  # Notify the new address too.
+    try:
+        await two_factor.invalidate(session, user)
+        await two_factor.commit(session)
+    except IntegrityError:
+        await session.rollback()
+        raise HTTPException(409, "Email is already in use.") from None
+    await session.refresh(user)
+    return to_user_response(user)
 
 
 @router.post(
@@ -179,7 +214,7 @@ async def upload_avatar(
     current_user: User = Depends(get_current_user),
     file: UploadFile = File(...),
 ) -> UserResponse:
-    data = await file.read()
+    data = await file.read(MAX_AVATAR_BYTES + 1)
     try:
         processed = process_avatar(data, file.content_type or "")
     except ValueError as exc:

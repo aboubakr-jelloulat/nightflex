@@ -68,13 +68,20 @@ async def reset_password(session: AsyncSession, token_plain: str, new_password: 
     if token.expires_at.replace(tzinfo=timezone.utc) < datetime.now(timezone.utc):
         return False
 
-    user_result = await session.execute(select(User).where(User.id == token.user_id))
+    user_result = await session.execute(select(User).where(User.id == token.user_id).with_for_update()
+                                        .execution_options(populate_existing=True))
     user = user_result.scalar_one_or_none()
     if user is None or user.password_hash is None:
         return False
 
+    token = (await session.execute(select(PasswordResetToken).where(PasswordResetToken.id == token.id)
+             .with_for_update().execution_options(populate_existing=True))).scalar_one_or_none()
+    if token is None or token.used or token.expires_at.replace(tzinfo=timezone.utc) <= datetime.now(timezone.utc):
+        return False
+
     user.password_hash = hash_password(new_password)
     token.used = True
-    await revoke_all_refresh_tokens(session, user.id)
+    from src.app.two_factor import invalidate
+    await invalidate(session, user)
     await session.commit()
     return True

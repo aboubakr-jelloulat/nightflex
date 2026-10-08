@@ -1,6 +1,7 @@
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from src.api.routes.account_deletion import router as account_deletion_router
 from src.api.routes.history import router as history_router
 from src.api.routes.comments import router as comments_router
 from src.api.routes.saved_movie import router as saved_movie_router
@@ -29,3 +30,5 @@ app = FastAPI(
 app.include_router(history_router, prefix="/api/v1")
 app.include_router(comments_router, prefix="/api/v1")
 app.include_router(saved_movie_router, prefix="/api/v1")
+
+app.include_router(account_deletion_router)

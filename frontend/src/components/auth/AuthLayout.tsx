@@ -1,11 +1,14 @@
 import type { ReactNode } from 'react';
+import './auth.css';
 
-export function AuthLayout({ children }: { children: ReactNode }) {
+export function AuthLayout({ children, account = false, pending = false }: {
+  children?: ReactNode; account?: boolean; pending?: boolean;
+}) {
   return (
-    <section className="flex flex-1 flex-col px-4 py-10 sm:px-6 sm:py-12">
-      <div className="w-full max-w-[520px] mx-auto my-auto">
+    <section className="auth-page" aria-busy={pending || undefined}>
+      {pending ? <span role="status" className="sr-only">Signing you in…</span> : <div className={`auth-panel${account ? ' auth-panel--account' : ''}`}>
         {children}
-      </div>
+      </div>}
     </section>
   );
 }

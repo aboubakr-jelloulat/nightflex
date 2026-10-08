@@ -1,16 +1,18 @@
 import { createContext, useState, useCallback, useEffect, useRef, type ReactNode } from 'react';
 import * as api from '../../modules/auth/api';
-import { setAuthClientHandlers, setStreamAccessToken, RefreshError } from '../../lib/client';
+import { setAuthClientHandlers, setStreamAccessToken, ApiError, RefreshError } from '../../lib/client';
 
 interface AuthContextType {
   accessToken: string | null;
   refreshToken: string | null;
   isAuthenticated: boolean;
   isRestoring: boolean;
-  login: (username: string, password: string) => Promise<void>;
+  login: (username: string, password: string) => Promise<api.TwoFactorChallenge | null>;
   register: (data: api.RegisterRequest) => Promise<void>;
   logout: () => Promise<void>;
-  acceptGoogleSession: (tokens: api.TokenResponse) => void;
+  clearSession: () => void;
+  acceptOAuthSession: (tokens: api.TokenResponse) => void;
+  acceptSession: (tokens: api.TokenResponse) => void;
 }
 
 export const AuthContext = createContext<AuthContextType | null>(null);
@@ -60,14 +62,22 @@ export function AuthProvider({ children }: AuthProviderProps) {
   const [refreshToken, setRefreshToken] = useState<string | null>(() =>
     getStoredRefreshToken()
   );
-  const [isRestoring, setIsRestoring] = useState<boolean>(() =>
-    !!getStoredRefreshToken()
-  );
+  const [isRestoring, setIsRestoring] = useState<boolean>(!!refreshToken);
   const restoreRef = useRef(false);
 
   const isAuthenticated = !!accessToken;
 
-  const handleAuth = useCallback((tokens: api.TokenResponse) => {
+  const clearSession = useCallback(() => {
+    setAccessToken(null);
+    setRefreshToken(null);
+    setIsRestoring(false);
+    clearStoredRefreshToken();
+    setStreamAccessToken(null);
+    setAuthClientHandlers({ getTokens: () => ({ accessToken: null, refreshToken: null }),
+      onTokensRefreshed: () => {}, onAuthenticationInvalid: () => {} });
+  }, []);
+
+  const handleAuth = useCallback(function acceptSession(tokens: api.TokenResponse) {
     if (!isValidToken(tokens.access_token) || !isValidToken(tokens.refresh_token)) {
       throw new Error('Invalid authentication response');
     }
@@ -79,18 +89,16 @@ export function AuthProvider({ children }: AuthProviderProps) {
         accessToken: tokens.access_token,
         refreshToken: tokens.refresh_token,
       }),
-      onTokensRefreshed: handleAuth,
-      onAuthenticationInvalid: () => {
-        setAccessToken(null);
-        setRefreshToken(null);
-        clearStoredRefreshToken();
-      },
+      onTokensRefreshed: acceptSession,
+      onAuthenticationInvalid: clearSession,
     });
-  }, []);
+  }, [clearSession]);
 
   const login = useCallback(async (username: string, password: string) => {
-    const tokens = await api.login({ username, password });
-    handleAuth(tokens);
+    const result = await api.login({ username, password });
+    if (api.isTwoFactorChallenge(result)) return result;
+    handleAuth(result);
+    return null;
   }, [handleAuth]);
 
   const register = useCallback(async (data: api.RegisterRequest) => {
@@ -104,11 +112,9 @@ export function AuthProvider({ children }: AuthProviderProps) {
         await api.logout(refreshToken);
       }
     } finally {
-      setAccessToken(null);
-      setRefreshToken(null);
-      clearStoredRefreshToken();
+      clearSession();
     }
-  }, [refreshToken]);
+  }, [refreshToken, clearSession]);
 
   useEffect(() => {
     if (restoreRef.current) {
@@ -128,10 +134,8 @@ export function AuthProvider({ children }: AuthProviderProps) {
         handleAuth(tokens);
         return true;
       } catch (err) {
-        if (err instanceof RefreshError && err.status === 401) {
-          setAccessToken(null);
-          setRefreshToken(null);
-          clearStoredRefreshToken();
+        if ((err instanceof RefreshError || err instanceof ApiError) && err.status === 401) {
+          clearSession();
           return false;
         }
         return false;
@@ -144,24 +148,20 @@ export function AuthProvider({ children }: AuthProviderProps) {
       }
       setIsRestoring(false);
     })();
-  }, [handleAuth]);
+  }, [handleAuth, clearSession]);
 
   useEffect(() => {
     setStreamAccessToken(accessToken);
     setAuthClientHandlers({
       getTokens: () => ({ accessToken, refreshToken }),
       onTokensRefreshed: (tokens) => handleAuth(tokens),
-      onAuthenticationInvalid: () => {
-        setAccessToken(null);
-        setRefreshToken(null);
-        clearStoredRefreshToken();
-      },
+      onAuthenticationInvalid: clearSession,
     });
-  }, [accessToken, refreshToken, handleAuth]);
+  }, [accessToken, refreshToken, handleAuth, clearSession]);
 
   return (
     <AuthContext.Provider
-      value={{ accessToken, refreshToken, isAuthenticated, isRestoring, login, register, logout, acceptGoogleSession: handleAuth }}
+      value={{ accessToken, refreshToken, isAuthenticated, isRestoring, login, register, logout, clearSession, acceptOAuthSession: handleAuth, acceptSession: handleAuth }}
     >
       {children}
     </AuthContext.Provider>

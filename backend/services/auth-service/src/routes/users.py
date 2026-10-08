@@ -1,13 +1,12 @@
-from datetime import datetime, timezone
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.database import get_db
-from src.core.security import sign_avatar_url
+from src.app.avatar import avatar_url
 from src.models.user import User
-from src.routes.profile import AVATAR_TTL_SECONDS, get_current_user
+from src.routes.profile import get_current_user
 from src.schemas.auth import PublicProfileResponse
 
 router = APIRouter(prefix="/api/v1/users", tags=["users"])
@@ -15,9 +14,7 @@ router = APIRouter(prefix="/api/v1/users", tags=["users"])
 
 def to_public_profile_response(user: User) -> PublicProfileResponse:
     data = PublicProfileResponse.model_validate(user)
-    if user.has_avatar:
-        expires = int(datetime.now(timezone.utc).timestamp()) + AVATAR_TTL_SECONDS
-        data.avatar_url = sign_avatar_url(str(user.id), expires)
+    data.avatar_url = avatar_url(user.id, user.has_avatar)
     return data
 
 

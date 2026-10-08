@@ -1,10 +1,9 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status, Request, Response
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.app.auth import (
     authenticate,
-    issue_token_pair,
     register,
     revoke_refresh_token,
     rotate_refresh_token,
@@ -12,6 +11,9 @@ from src.app.auth import (
 from src.app.password_reset import create_password_reset_token, reset_password
 from src.core.database import get_db
 from src.models.user import User
+from src.app import two_factor
+from src.schemas.two_factor import ChallengeResponse
+from src.routes.two_factor import source_limit
 from src.schemas.auth import (
     ErrorResponse,
     ForgotPasswordRequest,
@@ -101,7 +103,8 @@ async def refresh_endpoint(
 
 @router.post(
     "/login",
-    response_model=TokenResponse,
+    response_model=TokenResponse | ChallengeResponse,
+    dependencies=[Depends(source_limit)],
     responses={
         401: {
             "model": ErrorResponse,
@@ -111,15 +114,21 @@ async def refresh_endpoint(
 )
 async def login_endpoint(
     payload: LoginRequest,
+    request: Request,
+    response: Response,
     session: AsyncSession = Depends(get_db),
-) -> TokenResponse:
+) -> TokenResponse | ChallengeResponse:
+    await two_factor.quota(session, "password-login:" + payload.username, 20)
+    await session.commit()
     user = await authenticate(session, payload)
     if user is None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid username or password!",
         )
-    return await issue_token_pair(session, user)
+    result = await two_factor.complete_primary(session, user, ["pwd"], request, response)
+    await two_factor.commit(session)
+    return result
 
 
 @router.post(

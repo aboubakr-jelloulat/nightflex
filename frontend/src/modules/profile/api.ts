@@ -1,6 +1,16 @@
-import { apiFetch, apiJson, apiSend, RefreshError } from '../../lib/client';
+import { apiFetch, apiJson, apiSend, ApiError, RefreshError } from '../../lib/client';
+import type { SecondFactorProof, SensitiveRequest, EmailChallenge } from '../auth/api';
 
 const API_BASE = '/api/v1/profile';
+
+export const MAX_AVATAR_BYTES = 2 * 1024 * 1024;
+const ALLOWED_AVATAR_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
+
+export function validateAvatar(file: File): string | null {
+  if (file.size > MAX_AVATAR_BYTES) return 'Avatar image must be 2 MB or smaller.';
+  if (!ALLOWED_AVATAR_TYPES.has(file.type)) return 'Choose a JPEG, PNG, or WebP image.';
+  return null;
+}
 
 export interface Profile {
   id: string;
@@ -23,6 +33,7 @@ export interface ProfileUpdateRequest {
   bio?: string | null;
   email?: string;
   password?: string;
+  second_factor?: SecondFactorProof;
 }
 
 export interface PublicProfile {
@@ -46,10 +57,19 @@ export function updateProfile(data: ProfileUpdateRequest): Promise<Profile> {
   });
 }
 
-export function uploadAvatar(file: File): Promise<Profile> {
+export async function uploadAvatar(file: File): Promise<Profile> {
+  const error = validateAvatar(file);
+  if (error) throw new Error(error);
   const formData = new FormData();
   formData.append('file', file);
-  return apiSend<Profile>(`${API_BASE}/avatar`, { method: 'POST', body: formData });
+  try {
+    return await apiSend<Profile>(`${API_BASE}/avatar`, { method: 'POST', body: formData });
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 413) {
+      throw new ApiError(413, 'The upload is too large for the server. Please choose a smaller image.');
+    }
+    throw error;
+  }
 }
 
 export function deleteAvatar(): Promise<void> {
@@ -73,4 +93,40 @@ export async function getPublicProfileById(userId: string): Promise<PublicProfil
     if (error instanceof RefreshError) throw new PublicProfileError(error.status);
     throw error;
   }
+}
+
+
+export interface DeletionStatus {
+  password_setup_required: boolean;
+  google_connection_required: boolean;
+  can_finish: boolean;
+  csrf_token: string | null;
+  cleanup_pending: boolean;
+}
+
+export function getDeletionStatus(): Promise<DeletionStatus> {
+  return apiJson(`${API_BASE}/deletion`, { method: 'GET', cache: 'no-store' });
+}
+
+export function startDeletion(password?: string, secondFactor?: SecondFactorProof): Promise<{ csrf_token: string }> {
+  return apiJson(`${API_BASE}/deletion/start`, { method: 'POST', body: JSON.stringify({ password, second_factor: secondFactor }) });
+}
+
+export function finishDeletion(csrf: string): Promise<void> {
+  return apiJson(`${API_BASE}/deletion/finish`, { method: 'POST', headers: { 'X-Deletion-CSRF': csrf } });
+}
+
+
+export function updateGoogleConnection(verification: SensitiveRequest): Promise<{ authorization_url: string }> {
+  return apiJson('/api/v1/auth/google/connection/start', { method: 'POST', body: JSON.stringify(verification) });
+}
+
+export function startEmailChange(email: string, request: SensitiveRequest): Promise<EmailChallenge> {
+  return apiJson(`${API_BASE}/email-change/start`, { method: 'POST', body: JSON.stringify({ email, ...request }) });
+}
+
+export function confirmEmailChange(challenge: EmailChallenge, code: string): Promise<Profile> {
+  return apiJson(`${API_BASE}/email-change/confirm`, {
+    method: 'POST', body: JSON.stringify({ challenge_token: challenge.challenge_token, code }),
+  });
 }
