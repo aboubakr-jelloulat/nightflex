@@ -9,6 +9,7 @@ import type { AppModule } from '../../registry';
 const authModule: AppModule = {
   name: 'auth',
   routes: [
+    { path: '/', element: <Home /> },
     { path: '/login', element: <Login /> },
     { path: '/register', element: <Register /> },
     { path: '/forgot-password', element: <ForgotPassword /> },

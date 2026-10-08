@@ -9,6 +9,7 @@ import { CommentsSection } from '../components/CommentsSection';
 import {
   createWatchHistory,
   getExistingWatchHistory,
+  getStreamJobStatus,
   startStreaming,
   streamUrl,
   subtitleUrl,
@@ -23,6 +24,12 @@ interface LocationState {
 }
 
 type StreamState = 'starting' | 'waiting' | 'ready' | 'playing' | 'error';
+
+function BufferingSpinner() {
+  return (
+    <span className="watch-buffer-spinner" aria-hidden="true" />
+  );
+}
 
 function readSavedMovie(movieId: string | undefined): BrowseMovie | null {
   if (!movieId) return null;
@@ -92,7 +99,6 @@ export function Watch() {
   const [jobId, setJobId] = useState<string | null>(null);
   const [streamState, setStreamState] = useState<StreamState>('starting');
   const [streamError, setStreamError] = useState<string | null>(null);
-  const [bufferProgress, setBufferProgress] = useState(0);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [history, setHistory] = useState<WatchHistoryEntry | null>(null);
   const [videoDuration, setVideoDuration] = useState<number | null>(null);
@@ -160,17 +166,25 @@ export function Watch() {
     startKeyRef.current = streamKey;
     let cancelled = false;
     setJobId(null);
-    setBufferProgress(0);
     setStreamState('starting');
     setStreamError(null);
 
     void startStreaming(movie).then(async (job) => {
+      if (cancelled) return;
+      setStreamState('waiting');
+      while (!cancelled) {
+        const status = await getStreamJobStatus(job.job_id);
+        if (cancelled) return;
+        if (status.status === 'failed') throw new Error(status.error ?? 'Download failed');
+        if (status.streamable) break;
+        await new Promise((resolve) => window.setTimeout(resolve, 2000));
+      }
+      if (cancelled) return;
       setStreamAccessToken(accessToken);
       await waitForStreamingAuthorization();
       await authorizeStreamWorker();
       if (cancelled) return;
       setJobId(job.job_id);
-      setStreamState('waiting');
     }).catch((error: unknown) => {
       if (!cancelled) {
         setStreamState('error');
@@ -253,7 +267,6 @@ export function Watch() {
   const retryStream = () => {
     startKeyRef.current = null;
     setJobId(null);
-    setBufferProgress(0);
     setStreamError(null);
     setStreamState('starting');
     setStreamRequestAttempt((attempt) => attempt + 1);
@@ -276,14 +289,6 @@ export function Watch() {
       </section>
     );
   }
-
-  const metadata = [
-    movie.year && { label: 'Year', value: movie.year },
-    movie.rating !== null && { label: 'Rating', value: `${movie.rating.toFixed(1)} / 10` },
-    durationLabel(videoDuration) && { label: 'Duration', value: durationLabel(videoDuration) },
-    movie.genre && { label: 'Genre', value: movie.genre },
-    { label: 'Language', value: 'English' },
-  ].filter(Boolean) as Array<{ label: string; value: string }>;
 
   const heroDetails = [
     movie.year,
@@ -341,9 +346,12 @@ export function Watch() {
               </video>
             )}
             {isBuffering && (
-              <div className="watch-buffer-status">
-                <div><span>Buffering stream</span><strong>{bufferProgress.toFixed(bufferProgress < 10 ? 1 : 0)}%</strong></div>
-                <div className="watch-buffer-status__track" role="progressbar" aria-label="Buffering stream" aria-valuemin={0} aria-valuemax={100} aria-valuenow={bufferProgress}><span style={{ width: `${bufferProgress}%` }} /></div>
+              <div className="watch-buffer-status" role="status" aria-live="polite">
+                <BufferingSpinner />
+                <div>
+                  <strong>Buffering stream</strong>
+                  <span>Your movie will start when enough data is ready.</span>
+                </div>
               </div>
             )}
             {streamState === 'error' && <div className="watch-player-error"><span aria-hidden="true">!</span><div><strong>Playback is unavailable</strong><p>{streamError ?? 'This stream could not be started right now.'}</p><div className="watch-player-error__actions"><button type="button" onClick={retryStream}>Try again</button><Link to="/browse">Back to Browse</Link></div></div></div>}
@@ -353,17 +361,6 @@ export function Watch() {
           <CommentsSection tmdbId={validTmdbId} viewer={profile ? { id: profile.id, username: profile.username } : null} />
         </main>
 
-        <aside className="watch-sidebar">
-          {metadata.length > 0 && <section className="watch-info-card"><h2>Movie info</h2><dl>{metadata.map((item) => <div key={item.label}><dt>{item.label}</dt><dd>{item.value}</dd></div>)}</dl></section>}
-          <section className="watch-info-card"><h2>Subtitles</h2>
-            <div className="watch-subtitle-list"><span>EN</span></div>
-            <p className="watch-subtitle-empty">English is selected when the torrent includes an English subtitle.</p>
-          </section>
-          <section className="watch-info-card watch-stream-info"><h2>Stream Source</h2><dl>
-            <div><dt>Seeds</dt><dd>{movie.seeders?.toLocaleString() ?? '—'}</dd></div>
-            <div><dt>Peers</dt><dd>{movie.leechers?.toLocaleString() ?? '—'}</dd></div>
-          </dl><p className={streamState === 'playing' || streamState === 'ready' ? 'watch-stream-info__status watch-stream-info__status--live' : 'watch-stream-info__status'}>{streamState === 'playing' || streamState === 'ready' ? 'Live stream active' : 'Connecting stream'}</p></section>
-        </aside>
       </div>
     </section>
   );

@@ -1,6 +1,7 @@
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
 import shutil
+import subprocess
 import tempfile
 import time
 from datetime import datetime, timedelta, timezone
@@ -36,25 +37,13 @@ download_executor = ThreadPoolExecutor(max_workers=MAX_ACTIVE_DOWNLOADS, thread_
 torrent_session.listen_on(6881, 6891)
 
 STALE_AFTER_DAYS = 30
+MP4_START_BYTES = 10 * 1024 * 1024
+MP4_END_BYTES = 15 * 1024 * 1024
 
 
 def validate_magnet(magnet: str) -> None:
 	if urlparse(magnet).scheme != "magnet":
 		raise HTTPException(status_code=400, detail="magnet must start with magnet:?")
-
-
-def is_movie_too_large(movie_size: str | None) -> bool:
-	if not movie_size:
-		return False
-	s = movie_size.strip().upper()
-	multipliers = {"GB": 1024 ** 3, "MB": 1024 ** 2, "KB": 1024}
-	for suffix, mult in multipliers.items():
-		if s.endswith(suffix):
-			needed_bytes = float(s[:-2]) * mult
-			break
-	else:
-		needed_bytes = float(s)
-	return int(needed_bytes) > shutil.disk_usage(DOWNLOAD_PATH).free
 
 
 def build_existing_job_response(payload: TorrentPayload, existing) -> dict:
@@ -136,10 +125,10 @@ def _download_torrent_sync(loop, job_id: str, payload: TorrentPayload, job: dict
 		job.update(updates)
 		save_job(job_id, job)
 
-	def file_info(status) -> tuple[str, str]:
+	def file_info(status) -> tuple[str, str, int | None]:
 		# The torrent name can be a folder; store the actual largest video file.
 		if not handle.has_metadata():
-			return "", ""
+			return "", "", None
 		files = handle.torrent_file().files()
 		videos = [i for i in range(files.num_files())
 			if Path(files.file_path(i)).suffix.lower() in {".mp4", ".mkv"}]
@@ -147,7 +136,28 @@ def _download_torrent_sync(loop, job_id: str, payload: TorrentPayload, job: dict
 			raise ValueError("Torrent contains no MP4 or MKV video")
 		index = max(videos, key=lambda i: files.file_size(i))
 		path = download_path / files.file_path(index)
-		return str(path), path.name
+		return str(path), path.name, index
+
+	def prioritize_mp4_metadata(index: int) -> tuple[int, int]:
+		info = handle.torrent_file()
+		files = info.files()
+		offset, size, piece_length = files.file_offset(index), files.file_size(index), info.piece_length()
+		for start, end in ((0, min(size, MP4_START_BYTES)), (max(0, size - MP4_END_BYTES), size)):
+			if start < end:
+				for piece in range((offset + start) // piece_length, (offset + end - 1) // piece_length + 1):
+					handle.set_piece_deadline(piece, 0)
+		return offset // piece_length, (offset + min(size, MP4_START_BYTES) - 1) // piece_length
+
+	def mp4_metadata_ready(file_path: str) -> bool:
+		try:
+			probe = subprocess.run(
+				["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=codec_type",
+				 "-of", "default=noprint_wrappers=1:nokey=1", file_path],
+				stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, timeout=3, check=False,
+			)
+			return probe.returncode == 0 and probe.stdout.strip() == "video"
+		except (OSError, subprocess.TimeoutExpired):
+			return False
 
 	update_job(status="downloading", progress=0, streamable=False)
 	print(f"job {job_id}: status downloading")
@@ -158,6 +168,8 @@ def _download_torrent_sync(loop, job_id: str, payload: TorrentPayload, job: dict
 
 	last_reported_progress = -1
 	streamable_set = False
+	mp4_start_pieces = None
+	last_mp4_probe = 0.0
 	last_update_time = start_time = time.time()
 	last_received, last_progress_time = -1, start_time
 
@@ -186,12 +198,21 @@ def _download_torrent_sync(loop, job_id: str, payload: TorrentPayload, job: dict
 			last_update_time = now
 
 			if not streamable_set and progress >= STREAM_PROGRESS:
-				file_path, file_name = file_info(status)
+				file_path, file_name, file_index = file_info(status)
 				if file_name and Path(file_path).is_file():
-					update_job(streamable=True, video_path=file_path)
-					streamable_set = True
-					print(f"job {job_id}: status streamable (progress {progress}%)")
-					_mark_streamable_sync(loop, tmdb_id, file_path, file_name)
+					ready = True
+					if Path(file_path).suffix.lower() == ".mp4" and file_index is not None:
+						if mp4_start_pieces is None:
+							mp4_start_pieces = prioritize_mp4_metadata(file_index)
+						ready = False
+						if all(handle.have_piece(piece) for piece in range(mp4_start_pieces[0], mp4_start_pieces[1] + 1)) and now - last_mp4_probe >= 5:
+							last_mp4_probe = now
+							ready = mp4_metadata_ready(file_path)
+					if ready:
+						update_job(streamable=True, video_path=file_path)
+						streamable_set = True
+						print(f"job {job_id}: status streamable (progress {progress}%)")
+						_mark_streamable_sync(loop, tmdb_id, file_path, file_name)
 
 		if status.is_finished:
 			break
@@ -204,7 +225,7 @@ def _download_torrent_sync(loop, job_id: str, payload: TorrentPayload, job: dict
 	print(f"job {job_id}: status complete")
 
 	final_status = handle.status()
-	file_path, file_name = file_info(final_status)
+	file_path, file_name, _ = file_info(final_status)
 	size_bytes = getattr(final_status, "total_wanted", None)
 	_mark_completed_sync(loop, tmdb_id, file_path, file_name, size_bytes)
 

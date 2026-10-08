@@ -1,7 +1,7 @@
 import asyncio
 import logging
 import re
-import uuid
+import subprocess
 from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
@@ -10,9 +10,10 @@ from fastapi import BackgroundTasks, HTTPException, Request, Response as FastAPI
 from fastapi.responses import Response, StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from infrastructure.db.repository import get_by_tmdb_id
-from src.api.routes.torrent import DOWNLOAD_PATH, TorrentPayload, get_job, save_job, start_torrent
-from src.core.job_store import get_handle
+from src.api.routes.torrent import start_torrent
+from src.core.config import DOWNLOAD_PATH
+from src.core.job_store import get_handle, get_job
+from src.schemas.torrent import TorrentPayload
 from src.services.remux_on_fly import mkv_to_fmp4_stream
 
 WAIT_TIMEOUT = 300
@@ -24,6 +25,20 @@ MOOV_END_BYTES = 15 * 1024 * 1024
 READ_AHEAD_PIECES = 5
 PIECE_WAIT_INTERVAL = 0.5
 logger = logging.getLogger(__name__)
+
+
+async def mp4_needs_audio_conversion(path: Path) -> bool:
+    """Check whether this MP4 needs browser-compatible audio."""
+    try:
+        probe = await asyncio.to_thread(
+            subprocess.run,
+            ["ffprobe", "-v", "error", "-select_streams", "a:0",
+             "-show_entries", "stream=codec_name", "-of", "default=noprint_wrappers=1:nokey=1", str(path)],
+            capture_output=True, text=True, timeout=5, check=False,
+        )
+        return probe.returncode == 0 and probe.stdout.strip() not in {"", "aac", "mp3"}
+    except (OSError, subprocess.TimeoutExpired):
+        return False
 
 
 
@@ -316,15 +331,8 @@ async def serve_growing_mp4(job_id: str, job: dict, path: Path, request: Request
 
 async def start_stream(payload: TorrentPayload, background_tasks: BackgroundTasks,
     db: AsyncSession):
-
-    existing = await get_by_tmdb_id(db, int(payload.tmdb_id))
-    if existing and existing.status in ("complete", "streamable"):
-        job_id = str(uuid.uuid4())
-        save_job(job_id, {"job_id": job_id, "status": "ready", "streamable": True, "download_path": existing.file_path})
-        return {"job_id": job_id, "status": "ready"}
-
     job = await start_torrent(payload=payload, background_tasks=background_tasks, db=db)
-    return {"job_id": job["job_id"], "status": "downloading"}
+    return {"job_id": job["job_id"], "status": "ready" if job["streamable"] else "downloading"}
 
 
 async def english_subtitle(job_id: str):
@@ -355,9 +363,10 @@ async def watch_stream(job_id: str, request: Request,
     if not video_path or not video_path.exists():
         raise HTTPException(404, "Video file not found")
 
-    if video_path.suffix.lower() == ".mkv":
+    convert_mp4 = video_path.suffix.lower() == ".mp4" and await mp4_needs_audio_conversion(video_path)
+    if video_path.suffix.lower() == ".mkv" or convert_mp4:
         if request.method == "HEAD":
-            return FastAPIResponse(status_code=200, 
+            return FastAPIResponse(status_code=200,
                 media_type="video/mp4", headers={"Accept-Ranges": "none", "Cache-Control": "no-store"})
         return StreamingResponse(
             mkv_to_fmp4_stream(video_path),
