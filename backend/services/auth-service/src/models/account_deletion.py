@@ -1,6 +1,6 @@
 from datetime import datetime
 from uuid import uuid4
-from sqlalchemy import DateTime, ForeignKey, String, Uuid
+from sqlalchemy import DateTime, ForeignKey, String, Uuid, Integer
 from sqlalchemy.orm import Mapped, mapped_column
 from src.models.base import Base
 
@@ -12,3 +12,4 @@ class AccountDeletion(Base):
     browser_hash: Mapped[str] = mapped_column(String(64), nullable=False)
     phase: Mapped[str] = mapped_column(String(16), nullable=False)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    auth_version: Mapped[int | None] = mapped_column(Integer)

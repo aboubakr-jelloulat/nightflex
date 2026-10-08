@@ -4,7 +4,7 @@ from src.models.user import User
 from src.models.oauth_link import OAuthLink
 from src.models.refresh_token import RefreshToken
 from src.models.password_reset_token import PasswordResetToken
-from src.models.two_factor_recovery_code import TwoFactorRecoveryCode
+from src.models.two_factor_operation import TwoFactorOperation, AuthenticationThrottle
 
 __all__ = [
     "Base",
@@ -12,7 +12,6 @@ __all__ = [
     "OAuthLink",
     "RefreshToken",
     "PasswordResetToken",
-    "TwoFactorRecoveryCode",
     "OAuthLoginAttempt",
     "DeletedOAuthIdentity",
 ]

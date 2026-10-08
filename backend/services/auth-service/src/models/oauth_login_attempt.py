@@ -1,7 +1,7 @@
 from datetime import datetime
 from uuid import uuid4
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, String, Text, Uuid, func
+from sqlalchemy import Boolean, DateTime, ForeignKey, String, Text, Uuid, func, Integer
 from sqlalchemy.orm import Mapped, mapped_column
 
 from src.models.base import Base
@@ -27,6 +27,7 @@ class OAuthLoginAttempt(Base):
     first_name: Mapped[str | None] = mapped_column(String(50))
     last_name: Mapped[str | None] = mapped_column(String(50))
     target_user_id: Mapped[object | None] = mapped_column(Uuid, ForeignKey("users.id", ondelete="CASCADE"))
+    auth_version: Mapped[int | None] = mapped_column(Integer)
     consent_requested: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false", nullable=False)
     provider_credential: Mapped[str | None] = mapped_column(Text)
     picture_url: Mapped[str | None] = mapped_column(String(2048))

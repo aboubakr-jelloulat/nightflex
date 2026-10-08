@@ -1,4 +1,5 @@
 import { apiFetch, apiJson, apiSend, ApiError, RefreshError } from '../../lib/client';
+import type { SecondFactorProof, SensitiveRequest, EmailChallenge } from '../auth/api';
 
 const API_BASE = '/api/v1/profile';
 
@@ -32,6 +33,7 @@ export interface ProfileUpdateRequest {
   bio?: string | null;
   email?: string;
   password?: string;
+  second_factor?: SecondFactorProof;
 }
 
 export interface PublicProfile {
@@ -106,8 +108,8 @@ export function getDeletionStatus(): Promise<DeletionStatus> {
   return apiJson(`${API_BASE}/deletion`, { method: 'GET', cache: 'no-store' });
 }
 
-export function startDeletion(password?: string): Promise<{ csrf_token: string }> {
-  return apiJson(`${API_BASE}/deletion/start`, { method: 'POST', body: JSON.stringify({ password }) });
+export function startDeletion(password?: string, secondFactor?: SecondFactorProof): Promise<{ csrf_token: string }> {
+  return apiJson(`${API_BASE}/deletion/start`, { method: 'POST', body: JSON.stringify({ password, second_factor: secondFactor }) });
 }
 
 export function finishDeletion(csrf: string): Promise<void> {
@@ -115,6 +117,16 @@ export function finishDeletion(csrf: string): Promise<void> {
 }
 
 
-export function updateGoogleConnection(): Promise<{ authorization_url: string }> {
-  return apiJson('/api/v1/auth/google/connection/start', { method: 'POST' });
+export function updateGoogleConnection(verification: SensitiveRequest): Promise<{ authorization_url: string }> {
+  return apiJson('/api/v1/auth/google/connection/start', { method: 'POST', body: JSON.stringify(verification) });
+}
+
+export function startEmailChange(email: string, request: SensitiveRequest): Promise<EmailChallenge> {
+  return apiJson(`${API_BASE}/email-change/start`, { method: 'POST', body: JSON.stringify({ email, ...request }) });
+}
+
+export function confirmEmailChange(challenge: EmailChallenge, code: string): Promise<Profile> {
+  return apiJson(`${API_BASE}/email-change/confirm`, {
+    method: 'POST', body: JSON.stringify({ challenge_token: challenge.challenge_token, code }),
+  });
 }

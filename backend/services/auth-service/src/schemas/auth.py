@@ -30,7 +30,7 @@ class MessageResponse(BaseModel):
 
 class LoginRequest(BaseModel):
     username: str = Field(min_length=3, max_length=50)
-    password: str
+    password: str = Field(max_length=128)
 
 
 class LogoutRequest(BaseModel):

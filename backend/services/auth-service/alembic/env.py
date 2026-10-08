@@ -17,7 +17,6 @@ from src.models import (  # noqa: F401
     oauth_link,
     refresh_token,
     password_reset_token,
-    two_factor_recovery_code,
 )
 
 # this is the Alembic Config object, which provides
@@ -90,7 +89,9 @@ def run_migrations_online() -> None:
     asyncio.run(run_async_migrations())
 
 
-if context.is_offline_mode():
+if config.attributes.get("connection") is not None:
+    do_run_migrations(config.attributes["connection"])
+elif context.is_offline_mode():
     run_migrations_offline()
 else:
     run_migrations_online()

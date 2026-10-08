@@ -18,7 +18,7 @@ from src.models.deleted_oauth_identity import DeletedOAuthIdentity
 from src.models.user import User
 from src.models.refresh_token import RefreshToken
 from src.models.password_reset_token import PasswordResetToken
-from src.models.two_factor_recovery_code import TwoFactorRecoveryCode
+from src.models.two_factor_operation import TwoFactorOperation
 
 
 def now():
@@ -55,11 +55,15 @@ async def purge_social(job):
 
 async def locked_job(session, user_id):
     # Starts, callbacks and finishers use the same owner-before-job lock order.
-    owner = (await session.execute(select(User.id).where(User.id == user_id).with_for_update())).first()
+    owner = (await session.execute(select(User).where(User.id == user_id).with_for_update()
+             .execution_options(populate_existing=True))).scalar_one_or_none()
     if owner is None:
         return None
-    return (await session.execute(select(AccountDeletion).where(AccountDeletion.user_id == user_id)
+    job = (await session.execute(select(AccountDeletion).where(AccountDeletion.user_id == user_id)
             .with_for_update().execution_options(populate_existing=True))).scalar_one_or_none()
+    if job is not None and job.auth_version != owner.auth_version:
+        raise HTTPException(409, "Account security changed. Verify deletion again.")
+    return job
 
 
 async def finalize(session, user, job):
@@ -119,7 +123,7 @@ async def finalize(session, user, job):
         conditions.append((OAuthLoginAttempt.provider == link.provider) &
                           (OAuthLoginAttempt.subject == link.provider_user_id))
     await session.execute(delete(OAuthLoginAttempt).where(or_(*conditions)))
-    for model in (RefreshToken, PasswordResetToken, TwoFactorRecoveryCode, OAuthLink, AccountDeletion):
+    for model in (TwoFactorOperation, RefreshToken, PasswordResetToken, OAuthLink, AccountDeletion):
         await session.execute(delete(model).where(model.user_id == user.id))
     await session.execute(delete(User).where(User.id == user.id))
     await session.commit()

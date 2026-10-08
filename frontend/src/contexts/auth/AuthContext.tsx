@@ -7,11 +7,12 @@ interface AuthContextType {
   refreshToken: string | null;
   isAuthenticated: boolean;
   isRestoring: boolean;
-  login: (username: string, password: string) => Promise<void>;
+  login: (username: string, password: string) => Promise<api.TwoFactorChallenge | null>;
   register: (data: api.RegisterRequest) => Promise<void>;
   logout: () => Promise<void>;
   clearSession: () => void;
   acceptOAuthSession: (tokens: api.TokenResponse) => void;
+  acceptSession: (tokens: api.TokenResponse) => void;
 }
 
 export const AuthContext = createContext<AuthContextType | null>(null);
@@ -94,8 +95,10 @@ export function AuthProvider({ children }: AuthProviderProps) {
   }, [clearSession]);
 
   const login = useCallback(async (username: string, password: string) => {
-    const tokens = await api.login({ username, password });
-    handleAuth(tokens);
+    const result = await api.login({ username, password });
+    if (api.isTwoFactorChallenge(result)) return result;
+    handleAuth(result);
+    return null;
   }, [handleAuth]);
 
   const register = useCallback(async (data: api.RegisterRequest) => {
@@ -158,7 +161,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
 
   return (
     <AuthContext.Provider
-      value={{ accessToken, refreshToken, isAuthenticated, isRestoring, login, register, logout, clearSession, acceptOAuthSession: handleAuth }}
+      value={{ accessToken, refreshToken, isAuthenticated, isRestoring, login, register, logout, clearSession, acceptOAuthSession: handleAuth, acceptSession: handleAuth }}
     >
       {children}
     </AuthContext.Provider>

@@ -1,7 +1,13 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import * as api from '../api';
 import { DeleteProfile } from '../components/DeleteProfile';
-import { useSearchParams } from 'react-router-dom';
+import { TwoFactorSettings } from '../components/TwoFactorSettings';
+import { getTwoFactorStatus, type TwoFactorStatus, type EmailChallenge } from '../../auth/api';
+import { SecurityFactorInput } from '../../../components/auth/SecurityFactorInput';
+import { EmailChangeConfirmation } from '../components/EmailChangeConfirmation';
+import { emptyProof, validProof } from '../../auth/twoFactor';
+import { useAuth } from '../../../hooks/auth/useAuth';
+import { useSearchParams, useNavigate } from 'react-router-dom';
 import { AuthLayout } from '../../../components/auth/AuthLayout';
 import { Button } from '../../../components/auth/Button';
 import { Input } from '../../../components/auth/Input';
@@ -31,6 +37,24 @@ export function Profile() {
 }
 
 function ProfileForm({ profile }: { profile: api.Profile }) {
+  const { clearSession } = useAuth();
+  const navigate = useNavigate();
+  const [twoFactorStatus, setTwoFactorStatus] = useState<TwoFactorStatus | null>(null);
+  const [twoFactorError, setTwoFactorError] = useState<string | null>(null);
+  const [emailProof, setEmailProof] = useState(emptyProof);
+  const [pendingEmail, setPendingEmail] = useState<EmailChallenge | null>(null);
+  const [emailBusy, setEmailBusy] = useState(false);
+  const submitting = useRef(false);
+  const reloadTwoFactor = useCallback(async () => {
+    try { const value = await getTwoFactorStatus(); setTwoFactorStatus(value); setTwoFactorError(null); }
+    catch (err) { setTwoFactorError(err instanceof Error ? err.message : 'Could not load security settings.'); throw err; }
+  }, []);
+  useEffect(() => {
+    let active = true;
+    void getTwoFactorStatus().then((value) => { if (active) setTwoFactorStatus(value); })
+      .catch((err: unknown) => { if (active) setTwoFactorError(err instanceof Error ? err.message : 'Could not load security settings.'); });
+    return () => { active = false; };
+  }, []);
   const [searchParams, setSearchParams] = useSearchParams();
   const connectionCode = searchParams.get('google_connection_error');
   const connectionMessages: Record<string, string> = {
@@ -92,7 +116,8 @@ function ProfileForm({ profile }: { profile: api.Profile }) {
   }
 
   const handleCancel = () => {
-    if (isSaving) return;
+    if (isSaving || emailBusy) return;
+    setPendingEmail(null);
     if (profile) {
       setUsername(profile.username);
       setFirstName(profile.first_name);
@@ -100,6 +125,7 @@ function ProfileForm({ profile }: { profile: api.Profile }) {
       setBio(profile.bio ?? '');
       setEmail(profile.email);
       setEmailPassword('');
+      setEmailProof(emptyProof());
     }
     clearPreview();
     setError(null);
@@ -111,7 +137,7 @@ function ProfileForm({ profile }: { profile: api.Profile }) {
 
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (isSaving) return;
+    if (isSaving || submitting.current || pendingEmail) return;
     if (!email.trim()) return;
     const usernameResult = validateUsername(username.trim());
     if (!usernameResult.valid) {
@@ -122,9 +148,14 @@ function ProfileForm({ profile }: { profile: api.Profile }) {
       setError('Enter your current password to change email');
       return;
     }
+    if (emailChanged && (!twoFactorStatus || (twoFactorStatus.enabled && !validProof(emailProof)))) {
+      setError(twoFactorStatus ? 'Enter your verification code to change email.' : 'Load your security settings before changing email.');
+      return;
+    }
     setSaved(false);
     setError(null);
 
+    submitting.current = true; setEmailBusy(true);
     try {
       const draft: api.ProfileUpdateRequest = {
         username: username.trim(),
@@ -132,16 +163,21 @@ function ProfileForm({ profile }: { profile: api.Profile }) {
         last_name: lastName,
         bio: bio.trim() ? bio.trim() : null,
       };
-      if (emailChanged) {
-        draft.email = email.trim();
-        draft.password = emailPassword;
-      }
       if (!(await updateProfile(draft)) || !mounted.current) return;
+      if (emailChanged) {
+        const challenge = await api.startEmailChange(email.trim(), { password: emailPassword,
+          ...(twoFactorStatus?.enabled ? { second_factor: { ...emailProof, code: emailProof.code.trim() } } : {}) });
+        setPendingEmail(challenge); setEmailPassword('');
+        return;
+      }
       setEmailPassword('');
       setSaved(true);
       dirty.current = false;
     } catch (err) {
       if (mounted.current) setError(err instanceof Error ? err.message : 'Failed to update profile');
+    } finally {
+      submitting.current = false; setEmailBusy(false);
+      if (emailChanged && mounted.current) setEmailProof((current) => ({ ...current, code: '' }));
     }
   };
 
@@ -187,7 +223,7 @@ function ProfileForm({ profile }: { profile: api.Profile }) {
       </header>
 
       {connectionError && <Alert variant="error">{connectionError}</Alert>}
-      {searchParams.get('google_connection') === 'updated' && <Alert variant="success">Google connection updated. Account deletion now requires only your Nightflex password.</Alert>}
+      {searchParams.get('google_connection') === 'updated' && <Alert variant="success">Google connection updated. You can now continue account deletion.</Alert>}
       {error && <Alert variant="error">{error}</Alert>}
       {saved && <Alert variant="success">Profile updated</Alert>}
       {isSaving && <p role="status" className="text-sm text-[#9A9AA0]">Saving…</p>}
@@ -198,7 +234,7 @@ function ProfileForm({ profile }: { profile: api.Profile }) {
         aria-busy={isSaving}
         className="space-y-5"
       >
-        <fieldset disabled={isSaving} className="space-y-5">
+        <fieldset disabled={isSaving || emailBusy || !!pendingEmail} className="space-y-5">
           <legend className="sr-only">Profile details</legend>
           <div className="flex flex-wrap items-center gap-4">
             <Avatar src={displayAvatarSrc} initials={initials(firstName)} />
@@ -249,7 +285,7 @@ function ProfileForm({ profile }: { profile: api.Profile }) {
             autoComplete="email"
             type="email"
             value={email}
-            onChange={(e) => setEmail(e.target.value)}
+            onChange={(e) => { setEmail(e.target.value); setEmailProof(emptyProof(twoFactorStatus?.method === 'email' ? 'email_code' : 'totp')); }}
             required
           />
           {emailChanged && (
@@ -263,6 +299,7 @@ function ProfileForm({ profile }: { profile: api.Profile }) {
               required
             />
           )}
+          {emailChanged && twoFactorStatus?.enabled && <SecurityFactorInput key={email.trim()} method={twoFactorStatus.method === 'email' ? 'email' : 'totp'} purpose="email_change" targetEmail={email.trim()} value={emailProof} onChange={setEmailProof} disabled={isSaving || emailBusy} />}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Input
               label="First name"
@@ -302,8 +339,14 @@ function ProfileForm({ profile }: { profile: api.Profile }) {
           </div>
         </fieldset>
       </form>
+      {pendingEmail && <EmailChangeConfirmation key={pendingEmail.challenge_token} challenge={pendingEmail} onCancel={handleCancel}
+        onConfirmed={() => {
+          try { sessionStorage.setItem('nightflex:email-updated', '1'); } catch { /* Notification is optional. */ }
+          clearSession(); navigate('/login', { replace: true, state: { message: 'Email updated. Sign in again to continue.' } });
+        }} />}
+      <TwoFactorSettings status={twoFactorStatus} statusError={twoFactorError} onRefresh={reloadTwoFactor} />
       <div className="border-t border-[#343438] pt-5">
-        <DeleteProfile onOpen={clearConnectionMessage} />
+        <DeleteProfile onOpen={clearConnectionMessage} twoFactorStatus={twoFactorStatus} />
       </div>
     </section>
   );

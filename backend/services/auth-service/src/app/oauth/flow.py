@@ -14,7 +14,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.app.oauth import security, profile
 from src.app.oauth.providers.base import Provider
-from src.app.auth import issue_token_pair
+from src.app import two_factor
+from src.core.two_factor import utc
+from src.schemas.two_factor import ChallengeResponse, SensitiveRequest
+from src.routes.two_factor import source_limit
 from src.app.account_deletion import invalidated_oauth_attempt
 from src.models.deleted_oauth_identity import DeletedOAuthIdentity
 from src.core.database import get_db
@@ -110,7 +113,7 @@ def build_router(provider: Provider) -> APIRouter:
 
 
     async def create_attempt(request: Request, session: AsyncSession, *, source: str,
-                             target_user_id=None, consent: bool = False) -> tuple[str, str]:
+                             target_user_id=None, consent: bool = False, auth_version=None) -> tuple[str, str]:
         previous = request.cookies.get(provider.cookie, "")
         await session.execute(delete(OAuthLoginAttempt).where(OAuthLoginAttempt.expires_at <= now()))
         if previous:
@@ -122,7 +125,7 @@ def build_router(provider: Provider) -> APIRouter:
             provider=provider.key,
             browser_hash=hash_token(browser), state_hash=hash_token(state), nonce_hash=hash_token(nonce) if nonce else None,
             code_verifier=verifier, phase="pending", source=source, target_user_id=target_user_id, consent_requested=consent,
-            started_at=now(), expires_at=now() + timedelta(seconds=security.FLOW_TTL_SECONDS),
+            started_at=now(), expires_at=now() + timedelta(seconds=security.FLOW_TTL_SECONDS), auth_version=auth_version,
         ))
         return browser, provider.authorization_url(state, nonce, verifier, consent=consent)
 
@@ -187,9 +190,9 @@ def build_router(provider: Provider) -> APIRouter:
             if user is None and await email_exists(session, identity["email"]):
                 error = "account_exists"
                 raise ValueError("Existing account must use its current login method")
-            if user is not None and user.is_2fa_enabled:
-                error = "verification_required"
-                raise ValueError("Additional verification required")
+            if user is not None and user.auth_changed_at is not None and utc(attempt.started_at) <= utc(user.auth_changed_at):
+                error = "expired"
+                raise ValueError("Authentication predates a security change")
         except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError) as exc:
             logger.info("oauth_sign_in provider=%s status=failed category=%s", provider.key, type(exc).__name__)
             await session.execute(delete(OAuthLoginAttempt).where(OAuthLoginAttempt.id == attempt_id))
@@ -219,12 +222,12 @@ def build_router(provider: Provider) -> APIRouter:
         if source == "connection":
             # Lock the owner before saving; deletion starts take the same lock.
             owner = (await session.execute(select(User).where(User.id == attempt.target_user_id)
-                     .with_for_update())).scalar_one_or_none()
+                     .with_for_update().execution_options(populate_existing=True))).scalar_one_or_none()
             claimed = (await session.execute(select(OAuthLoginAttempt).where(
                 OAuthLoginAttempt.id == attempt_id, OAuthLoginAttempt.phase == "exchanging",
                 OAuthLoginAttempt.expires_at > now()).with_for_update())).scalar_one_or_none()
             job = (await session.execute(select(AccountDeletion).where(AccountDeletion.user_id == attempt.target_user_id))).scalar_one_or_none()
-            if owner is None or claimed is None or (job and job.phase in ACTIVE_DELETION_PHASES):
+            if owner is None or claimed is None or claimed.auth_version != owner.auth_version or (job and job.phase in ACTIVE_DELETION_PHASES):
                 await session.rollback()
                 return failed_redirect(source, "expired")
             provider.store_credential(link, encrypted)
@@ -238,6 +241,7 @@ def build_router(provider: Provider) -> APIRouter:
             OAuthLoginAttempt.id == attempt_id, OAuthLoginAttempt.phase == "exchanging",
             OAuthLoginAttempt.expires_at > now(),
         ).execution_options(synchronize_session=False).values(**identity, provider_credential=encrypted, phase="ready", nonce_hash=None, code_verifier=None,
+                 auth_version=user.auth_version if user else None,
                  expires_at=now() + timedelta(seconds=security.FLOW_TTL_SECONDS)))
         await session.commit()
         if not result.rowcount:
@@ -256,7 +260,7 @@ def build_router(provider: Provider) -> APIRouter:
                              is_new_user=user is None)
 
 
-    @router.post("/finish", response_model=TokenResponse)
+    @router.post("/finish", response_model=TokenResponse | ChallengeResponse, dependencies=[Depends(source_limit)])
     async def finish(request: Request, response: Response, payload: OAuthFinish | None = None,
                      session: AsyncSession = Depends(get_db)):
         require_configuration()
@@ -270,8 +274,11 @@ def build_router(provider: Provider) -> APIRouter:
             raise HTTPException(400, "An email is required to create an account. Use another sign-in method.")
         if user is None and await email_exists(session, attempt.email):
             raise HTTPException(409, "An account already uses this email. Use your existing sign-in method.")
-        if user is not None and user.is_2fa_enabled:
-            raise HTTPException(403, "Additional verification is required. Use your existing sign-in method.")
+        if user is not None and (attempt.auth_version != user.auth_version or
+                (user.auth_changed_at is not None and utc(attempt.started_at) <= utc(user.auth_changed_at))):
+            raise HTTPException(400, "Account security changed. Please restart sign-in.")
+        if user is not None and user.is_2fa_enabled and user.password_hash is None:
+            raise HTTPException(409, "Account security configuration requires repair.")
         if user is not None and await has_active_deletion(session, user.id):
             raise HTTPException(409, "Account deletion is in progress. Return to your profile to finish cleanup.")
         link = None
@@ -306,11 +313,13 @@ def build_router(provider: Provider) -> APIRouter:
                 session.add(link)
             elif password_hash is not None:
                 user.password_hash = password_hash
-            if link is not None:
+            if link is not None and not user.is_2fa_enabled:
                 provider.store_credential(link, attempt.provider_credential)
+            tokens = await two_factor.complete_primary(session, user, ["oauth:" + provider.key], request, response,
+                provider=provider.key, credential=attempt.provider_credential, subject=attempt.subject)
             await session.delete(attempt)
-            # Account, provider link, handoff consumption and refresh token commit together.
-            tokens = await issue_token_pair(session, user)
+            # Account, provider link, handoff and session/challenge commit together.
+            await two_factor.commit(session)
         except IntegrityError:
             await session.rollback()
             raise HTTPException(409, "The account was registered in another sign-in attempt. Please restart sign-in.")
@@ -322,8 +331,8 @@ def build_router(provider: Provider) -> APIRouter:
 
 
     if provider.retains_credential:
-        @router.post("/connection/start")
-        async def start_connection(request: Request, response: Response,
+        @router.post("/connection/start", dependencies=[Depends(source_limit)])
+        async def start_connection(payload: SensitiveRequest, request: Request, response: Response,
                                    user: User = Depends(get_current_user), session: AsyncSession = Depends(get_db)):
             require_configuration()
             provider.prepare()
@@ -336,9 +345,10 @@ def build_router(provider: Provider) -> APIRouter:
                 raise HTTPException(400, f"This account is not linked to {provider.label}.")
             if await has_active_deletion(session, user.id):
                 raise HTTPException(409, "Account deletion is in progress. Retry cleanup first.")
+            await two_factor.verify_sensitive(session, user, payload.password, payload.second_factor, purpose="connection")
             browser, url = await create_attempt(request, session, source="connection",
-                                                target_user_id=user.id, consent=True)
-            await session.commit()
+                                                target_user_id=user.id, consent=True, auth_version=user.auth_version)
+            await two_factor.commit(session)
             set_cookie(response, browser)
             return {"authorization_url": url}
 

@@ -31,11 +31,13 @@ def verify_password(password: str, password_hash: str) -> bool:
         return False
 
 
-def create_access_token(subject: str, expires_minutes: int | None = None) -> str:
+def create_access_token(subject: str, expires_minutes: int | None = None, *, extra_claims: dict | None = None, absolute_expiry: datetime | None = None) -> str:
     now = datetime.now(timezone.utc)
     expire = now + timedelta(
         minutes=expires_minutes or settings.ACCESS_TOKEN_EXPIRE_MINUTES
     )
+    if absolute_expiry is not None:
+        expire = min(expire, absolute_expiry.replace(tzinfo=timezone.utc))
     payload = {
         "sub": subject,
         "jti": str(uuid4()),
@@ -44,6 +46,8 @@ def create_access_token(subject: str, expires_minutes: int | None = None) -> str
         "iat": now,
         "exp": expire,
     }
+    if extra_claims:
+        payload.update(extra_claims)
     return jwt.encode(payload, settings.JWT_SECRET_KEY, algorithm=settings.JWT_ALGORITHM)
 
 
@@ -54,7 +58,15 @@ def decode_access_token(token: str) -> dict:
         algorithms=[settings.JWT_ALGORITHM],
         issuer=settings.JWT_ISSUER,
         audience=settings.JWT_AUDIENCE,
+        options={"require": ["sub", "exp", "iat", "iss", "aud", "jti"]},
     )
+
+
+def current_authentication(user, claims: dict) -> bool:
+    methods = claims.get("amr", [])
+    return (type(claims.get("ver", 0)) is int and claims.get("ver", 0) == user.auth_version
+            and isinstance(methods, list) and all(isinstance(method, str) for method in methods)
+            and (not user.is_2fa_enabled or bool({"otp", "email_code", "email_enrollment"}.intersection(methods))))
 
 
 def generate_opaque_token() -> str:

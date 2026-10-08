@@ -2,13 +2,15 @@ import { Outlet, Link, useLocation } from 'react-router-dom';
 import { useAuth } from '../hooks/auth/useAuth';
 import { modules, getVisibleNavItems } from '../registry';
 import { ProfileDropdown } from './auth/ProfileDropdown';
+import { oauthProviderOrder } from '../modules/auth/providers';
 
 export function Layout() {
   const { isAuthenticated } = useAuth();
 
   const navItems = getVisibleNavItems(modules, isAuthenticated);
   const { pathname } = useLocation();
-  const authPages = ['/login', '/register', '/forgot-password', '/reset-password', '/profile', '/auth/google/complete'];
+  const authPages = ['/login', '/register', '/forgot-password', '/reset-password', '/profile',
+    ...oauthProviderOrder.map((provider) => `/auth/${provider}/complete`)];
   const isAuthPage = authPages.includes(pathname);
   const primaryNavigation = navItems.filter((item) => item.label === 'Home' || item.label === 'Browse');
   const accountNavigation = navItems.filter((item) => item.label !== 'Home' && item.label !== 'Browse');
