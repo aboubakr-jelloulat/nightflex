@@ -201,7 +201,9 @@ services:
       - "traefik.http.services.torrent.loadbalancer.server.port=8001"
 
   social-db:
-    image: postgres:16-alpine
+    build:
+      context: ../../backend/services/social-service/src/infrastructure/postgres
+      dockerfile: Dockerfile
     container_name: social-db
     environment:
       POSTGRES_DB: social_db

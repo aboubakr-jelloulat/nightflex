@@ -2,7 +2,6 @@ interface IconProps {
   className?: string;
 }
 
-/** Small local icon set so the watch page has no extra icon dependency. */
 export function PlayIcon({ className }: IconProps) {
   return <svg className={className} viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m9 7 7 5-7 5V7Z" fill="currentColor" /></svg>;
 }

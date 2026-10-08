@@ -1,39 +1,27 @@
 #!/bin/sh
-set -eu 
+set -eu
 
-get_secret() {
-    secret_file=$1 # The file path to read the docker secret 
-    fallback=${2:-} # fallback environment variable
-
-    # -n : Checks if the path is not empty.
-    # -n : Checks if the path is readable.
-
-    if [ -n "$secret_file" ] && [ -r "$secret_file" ]; then
-        cat "$secret_file"
-    else
-        printf '%s' "$fallback"
-    fi
-}
+if [ -z "${SOCIAL_APP_PASSWORD_FILE:-}" ] || [ ! -r "$SOCIAL_APP_PASSWORD_FILE" ]; then
+    echo "SOCIAL_APP_PASSWORD_FILE must point to a readable app-password secret" >&2
+    exit 1
+fi
 
 psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" \
-    --set=app_password="$(get_secret "${SOCIAL_APP_PASSWORD_FILE:-}" "${SOCIAL_APP_PASSWORD:-}")" <<'SQL'
-SELECT format(
-    'CREATE ROLE %I LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION PASSWORD %L',
-    'social_app',
-    :'app_password'
-)
-WHERE NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = 'social_app')
-\gexec
+    --set=app_password="$(cat "$SOCIAL_APP_PASSWORD_FILE")" <<'SQL'
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = 'social_app') THEN
+        CREATE ROLE social_app LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION;
+    END IF;
+END
+$$;
+
+ALTER ROLE social_app LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION PASSWORD :'app_password';
 
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
 
-CREATE SCHEMA IF NOT EXISTS social;
+CREATE SCHEMA IF NOT EXISTS social AUTHORIZATION social_app;
 ALTER SCHEMA social OWNER TO social_app;
-GRANT USAGE ON SCHEMA social TO social_app;
-GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA social TO social_app;
-GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA social TO social_app;
-ALTER DEFAULT PRIVILEGES IN SCHEMA social GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO social_app;
-ALTER DEFAULT PRIVILEGES IN SCHEMA social GRANT USAGE, SELECT ON SEQUENCES TO social_app;
 
 REVOKE ALL ON DATABASE social_db FROM PUBLIC;
 GRANT CONNECT ON DATABASE social_db TO social_app;

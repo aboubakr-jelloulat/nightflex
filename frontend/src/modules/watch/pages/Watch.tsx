@@ -89,7 +89,7 @@ function SaveMovieButton({ movie }: { movie: BrowseMovie }) {
 export function Watch() {
   const { movieId } = useParams();
   const location = useLocation();
-  const { accessToken, isAuthenticated } = useAuth();
+  const { accessToken, isAuthenticated } = useAuth(); // context = context is used to get the access token in the top level
   const videoRef = useRef<HTMLVideoElement>(null);
   const startKeyRef = useRef<string | null>(null);
   const isPersistingProgressRef = useRef(false);
