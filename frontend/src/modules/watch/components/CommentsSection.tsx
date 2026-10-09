@@ -286,7 +286,7 @@ export function CommentsSection({ tmdbId, viewer }: CommentsSectionProps) {
       {isLoading ? <div className="watch-comments__loading" role="status">Loading comments...</div> : comments.length === 0 ? (
         <p className="watch-comments__notice">Be the first to share your thoughts.</p>
       ) : (
-        <div className="watch-comment-list" id="movie-comments-list">
+        <div className="watch-comment-list overflow-y-auto" id="movie-comments-list">
           {comments.map((comment) => {
             const canManage = viewer?.id === comment.user_id;
             const isEditing = editingId === comment.id;
