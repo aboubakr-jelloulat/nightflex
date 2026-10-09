@@ -103,6 +103,7 @@ export function Watch() {
   const [history, setHistory] = useState<WatchHistoryEntry | null>(null);
   const [videoDuration, setVideoDuration] = useState<number | null>(null);
   const [streamRequestAttempt, setStreamRequestAttempt] = useState(0);
+  const [hasEnglishSubtitle, setHasEnglishSubtitle] = useState(false);
 
   const movie = useMemo(() => {
     const fromState = (location.state as LocationState | null)?.movie;
@@ -167,6 +168,7 @@ export function Watch() {
     startKeyRef.current = streamKey;
     let cancelled = false;
     setJobId(null);
+    setHasEnglishSubtitle(false);
     setStreamState('starting');
     setStreamError(null);
 
@@ -178,7 +180,10 @@ export function Watch() {
         const status = await getStreamJobStatus(job.job_id);
         if (cancelled) return;
         if (status.status === 'failed') throw new Error(status.error ?? 'Download failed');
-        if (status.streamable) break;
+        if (status.streamable) {
+          setHasEnglishSubtitle(status.has_english_subtitle);
+          break;
+        }
         await new Promise((resolve) => window.setTimeout(resolve, 3000)); // waiting for the stream to be ready and polling every 3 seconds and see Buffering stream in the UI
       }
       if (cancelled) return;
@@ -353,7 +358,7 @@ export function Watch() {
                 onEnded={() => void persistProgress(true)} // persist progress when the video ends and mark it as completed
                 onError={handleVideoError}
               >
-                <track kind="subtitles" src={subtitleUrl(jobId)} srcLang="en" label="English" default />
+                {hasEnglishSubtitle && <track kind="subtitles" src={subtitleUrl(jobId)} srcLang="en" label="English" default />}
               </video>
             )}
             {isBuffering && (

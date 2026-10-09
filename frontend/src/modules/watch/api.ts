@@ -17,6 +17,7 @@ export interface StreamJobStatus {
   progress: number;
   streamable: boolean;
   error: string | null;
+  has_english_subtitle: boolean;
 }
 
 export interface MovieComment {
@@ -137,7 +138,7 @@ export function deleteComment(commentId: string): Promise<void> {
 
 export async function getExistingWatchHistory(tmdbId: number): Promise<WatchHistoryEntry | null> {
   try {
-    return await apiJson<WatchHistoryEntry>(`${WATCH_HISTORY_API}/me/movie/${tmdbId}`);
+    return await apiJson<WatchHistoryEntry | null>(`${WATCH_HISTORY_API}/me/movie/${tmdbId}`);
   } catch (error) {
     // A missing record is normal before the first progress checkpoint.
     if (error instanceof ApiError && error.status === 404) return null;
