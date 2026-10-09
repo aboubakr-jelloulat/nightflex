@@ -41,14 +41,13 @@ class WatchHistoryService:
     
 
 
-    async def get_user_movie_progress(self, user_id: UUID, tmdb_id: int) -> WatchHistoryResponse:
-        """Get progress for a specific user/movie pair"""
+    async def get_user_movie_progress(self, user_id: UUID, tmdb_id: int) -> WatchHistoryResponse | None:
+        """Get progress for a specific user/movie pair, when it exists."""
         db_watch_history = await self.repository.get_by_user_and_movie(user_id, tmdb_id)
         if not db_watch_history:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="No watch history found for this user/movie",
-            )
+            # A first-time viewer has no progress record yet. This is normal
+            # application state, not a failed request.
+            return None
         
         return WatchHistoryResponse.model_validate(db_watch_history)
 
