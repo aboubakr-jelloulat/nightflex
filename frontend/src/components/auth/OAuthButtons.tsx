@@ -1,70 +1,81 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { Button } from './Button';
 import { Alert } from './Alert';
-import { getGoogleConfiguration, googleStartUrl } from '../../modules/auth/api';
+import { oauthStartUrl } from '../../modules/auth/api';
+import { oauthProviders, oauthProviderOrder, type OAuthProvider } from '../../modules/auth/providers';
 
-const googleErrors: Record<string, string> = {
-  cancelled: 'Google sign-in was cancelled. You can try again.',
-  expired: 'Google sign-in expired or was already completed. Please start again.',
-  failed: 'Google sign-in could not be completed. Please try again.',
-  account_exists: 'An account already uses this email. Sign in using your existing login method. Connecting Google is not available yet.',
-  verification_required: 'This account needs additional verification. Use your existing sign-in method.',
-};
+function errorMessage(provider: OAuthProvider, code: string): string {
+  const label = oauthProviders[provider].label;
+  const errors: Record<string, string> = {
+    credential_missing: `${label} did not provide the connection credential. Please restart sign-in and allow the requested access.`,
+    deletion_pending: 'Account deletion is in progress. Sign in with your Nightflex password to retry cleanup from your profile.',
+    unavailable: `${label} sign-in is currently unavailable. Please try again later.`,
+    cancelled: `${label} sign-in was cancelled. You can try again.`,
+    expired: `${label} sign-in expired or was already completed. Please start again.`,
+    failed: `${label} sign-in could not be completed. Please try again.`,
+    account_exists: 'An account already uses this email. Sign in using your existing login method. Connecting accounts is not available yet.',
+    email_required: `${label} did not provide an email address. An email is required to create your Nightflex account. Please use another sign-in method.`,
+    verification_required: 'This account needs additional verification. Use your existing sign-in method.',
+  };
+  return errors[code] ?? errors.failed;
+}
+
+export function OAuthError() {
+  const { search } = useLocation();
+  const params = new URLSearchParams(search);
+  const provider = oauthProviderOrder.find((key) => params.has(oauthProviders[key].errorKey));
+  if (!provider) return null;
+  return <div className="mb-4"><Alert variant="error">{errorMessage(provider, params.get(oauthProviders[provider].errorKey) ?? '')}</Alert></div>;
+}
 
 export function OAuthButtons() {
-  const availabilityId = useId();
-  const { pathname, search } = useLocation();
-  const [enabled, setEnabled] = useState(false);
-  const [loading, setLoading] = useState(true);
-  const [starting, setStarting] = useState(false);
-  const pending = useRef<ReturnType<typeof getGoogleConfiguration> | null>(null);
-  const errorCode = new URLSearchParams(search).get('google_error');
-  const error = errorCode ? googleErrors[errorCode] ?? googleErrors.failed : null;
+  const { pathname } = useLocation();
+  const [starting, setStarting] = useState<OAuthProvider | null>(null);
 
   useEffect(() => {
-    let active = true;
-    pending.current ??= getGoogleConfiguration();
-    void pending.current.then((config) => { if (active) setEnabled(config.enabled); })
-      .catch(() => { if (active) setEnabled(false); })
-      .finally(() => { if (active) setLoading(false); });
-    return () => { active = false; };
-  }, []);
-
-  // Back navigation from Google's page must not leave the button stuck loading.
-  useEffect(() => {
-    const reset = () => setStarting(false);
+    const reset = () => setStarting(null);
     window.addEventListener('pageshow', reset);
     return () => window.removeEventListener('pageshow', reset);
   }, []);
 
-  return (
-    <div className="mb-6">
-      <div role="group" aria-label="Social sign-in" aria-describedby={availabilityId}
-        className="grid grid-cols-1 min-[400px]:grid-cols-3 gap-3">
-        <Button type="button" variant="secondary" disabled={!enabled || loading} isLoading={starting}
-          aria-label="Continue with Google" className="w-full px-3"
-          onClick={() => {
-            setStarting(true);
-            window.location.assign(googleStartUrl(pathname === '/register' ? 'register' : 'login'));
-          }}>
-          Google
-        </Button>
-        {['Facebook', '42 intra'].map((provider) => (
-          <Button key={provider} type="button" variant="secondary" disabled className="w-full px-3">
-            {provider}
-          </Button>
-        ))}
-      </div>
-      <p id={availabilityId} className="mt-3 text-center text-sm text-[#9A9AA0]">
-        {loading ? 'Checking Google sign-in…' : enabled ? 'Facebook and 42 intra coming soon' : 'Google sign-in is currently unavailable. Facebook and 42 intra coming soon.'}
-      </p>
-      {error && <div className="mt-4"><Alert variant="error">{error}</Alert></div>}
-      <div className="mt-6 flex items-center gap-3 text-xs text-[#9A9AA0]">
-        <span aria-hidden="true" className="h-px flex-1 bg-[#2A2A2E]" />
-        <span>or continue with username</span>
-        <span aria-hidden="true" className="h-px flex-1 bg-[#2A2A2E]" />
-      </div>
+  return <div className="mt-6">
+    <div className="mb-6 flex items-center gap-3 text-xs text-[#9A9AA0]">
+      <span aria-hidden="true" className="h-px flex-1 bg-[#343438]" />
+      <span>or continue with</span>
+      <span aria-hidden="true" className="h-px flex-1 bg-[#343438]" />
     </div>
+    <div role="group" aria-label="Social sign-in" className="grid grid-cols-1 gap-3">
+      {oauthProviderOrder.map((provider) => <Button key={provider} type="button" variant="secondary"
+        isLoading={starting === provider} disabled={starting !== null}
+        className="w-full flex items-center justify-center gap-3 px-3"
+        onClick={() => {
+          setStarting(provider);
+          window.location.assign(oauthStartUrl(provider, pathname === '/register' ? 'register' : 'login'));
+        }}>
+        <ProviderLogo provider={provider} />Continue with {oauthProviders[provider].label}
+      </Button>)}
+    </div>
+  </div>;
+}
+
+function ProviderLogo({ provider }: { provider: 'google' | 'facebook' | '42' }) {
+  if (provider === 'google') return (
+    <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" className="shrink-0">
+      <path fill="#4285F4" d="M21.6 12.23c0-.71-.06-1.39-.18-2.05H12v3.88h5.38a4.6 4.6 0 0 1-1.99 3.02v2.51h3.23c1.89-1.74 2.98-4.3 2.98-7.36Z" />
+      <path fill="#34A853" d="M12 22c2.7 0 4.96-.9 6.62-2.41l-3.23-2.51c-.9.6-2.05.96-3.39.96-2.6 0-4.8-1.76-5.59-4.12H3.07v2.59A10 10 0 0 0 12 22Z" />
+      <path fill="#FBBC05" d="M6.41 13.92a6 6 0 0 1 0-3.84V7.49H3.07a10 10 0 0 0 0 9.02l3.34-2.59Z" />
+      <path fill="#EA4335" d="M12 5.96c1.47 0 2.79.51 3.82 1.51l2.86-2.87A9.6 9.6 0 0 0 12 2a10 10 0 0 0-8.93 5.49l3.34 2.59C7.2 7.72 9.4 5.96 12 5.96Z" />
+    </svg>
+  );
+  if (provider === 'facebook') return (
+    <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" className="shrink-0">
+      <path fill="#1877F2" d="M24 12a12 12 0 1 0-13.875 11.855V15.47H7.078V12h3.047V9.356c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953h-1.513c-1.49 0-1.956.925-1.956 1.875V12h3.328l-.532 3.469h-2.796v8.386A12 12 0 0 0 24 12Z" />
+    </svg>
+  );
+  return (
+    <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="currentColor" className="shrink-0">
+      <path d="M0 16.42h8.84v4.42h4.42v-7.99H4.42l8.84-8.85H8.84L0 12.84Zm15.16-8 4.42-4.42H15.16Zm4.42 0L15.16 12.84v4.42h4.42v-4.42L24 8.42V4h-4.42Zm0 8.84V21.68L24 17.26Z" />
+    </svg>
   );
 }

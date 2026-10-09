@@ -1,3 +1,4 @@
+import { AuthLayout } from '../../../components/auth/AuthLayout';
 import { useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { resetPassword } from '../api';
@@ -46,7 +47,7 @@ export function ResetPassword() {
 
   if (!token) {
     return (
-      <div className="w-full max-w-[520px] mx-auto">
+      <AuthLayout>
         <h1 className="text-[28px] font-bold text-[#F5F5F5] mb-1">Reset password</h1>
         <Alert variant="error">This reset link is invalid. Request a new one.</Alert>
         <p className="mt-6 text-center text-[#9A9AA0]">
@@ -54,12 +55,12 @@ export function ResetPassword() {
             Request a new link
           </Link>
         </p>
-      </div>
+      </AuthLayout>
     );
   }
 
   return (
-    <div className="w-full max-w-[520px] mx-auto">
+    <AuthLayout>
       <h1 className="text-[28px] font-bold text-[#F5F5F5] mb-1">Reset password</h1>
       <p className="text-[14px] text-[#9A9AA0] mb-8">
         Enter your new password
@@ -79,6 +80,8 @@ export function ResetPassword() {
           <form onSubmit={handleSubmit} noValidate className="space-y-[16px]">
             <FormField
               label="Password"
+              name="password"
+              autoComplete="new-password"
               type="password"
               value={password}
               onChange={setPassword}
@@ -86,6 +89,8 @@ export function ResetPassword() {
             />
             <FormField
               label="Confirm password"
+              name="confirm_password"
+              autoComplete="new-password"
               type="password"
               value={confirmPassword}
               onChange={setConfirmPassword}
@@ -105,6 +110,6 @@ export function ResetPassword() {
           </Link>
         </p>
       )}
-    </div>
+    </AuthLayout>
   );
 }

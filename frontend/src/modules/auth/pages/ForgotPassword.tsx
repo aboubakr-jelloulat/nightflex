@@ -1,3 +1,4 @@
+import { AuthLayout } from '../../../components/auth/AuthLayout';
 import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { forgotPassword } from '../api';
@@ -30,7 +31,7 @@ export function ForgotPassword() {
   }
 
   return (
-    <div className="w-full max-w-[520px] mx-auto">
+    <AuthLayout>
       <h1 className="text-[28px] font-bold text-[#F5F5F5] mb-1">Reset password</h1>
       <p className="text-[14px] text-[#9A9AA0] mb-8">
         Enter your email and we will send you a reset link
@@ -50,6 +51,8 @@ export function ForgotPassword() {
           <form onSubmit={handleSubmit} noValidate className="space-y-[16px]">
             <FormField
               label="Email"
+              name="email"
+              autoComplete="email"
               type="email"
               value={email}
               onChange={setEmail}
@@ -68,6 +71,6 @@ export function ForgotPassword() {
           Sign in
         </Link>
       </p>
-    </div>
+    </AuthLayout>
   );
 }
