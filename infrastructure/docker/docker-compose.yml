@@ -1,3 +1,9 @@
+x-service-defaults: &service-defaults
+  restart: unless-stopped
+  networks:
+    - nightflex-network
+
+
 services:
 
   frontend:
