@@ -14,7 +14,14 @@ env/
 # Environment Variables
 .env
 .env.local
-*.env.example
+
+# Docker secrets
+secrets/
+infrastructure/secrets/
+*_password.txt
+*_token.txt
+*_secret.txt
+*_key.txt
 
 # Docs
 docs/
@@ -47,21 +54,17 @@ infrastructure/vault/data/*
 
 #subject wdakxi
 ft_transendence-1.pdf
-secrets
 up.sh
 Hypertube-1.pdf
 image.png
 movies
 .continue
 torrent.py.backup
-.env.example
-!frontend/.env.example
 .swap
 downloads
 
 
 *.local.md
-infrastructure/secrets/
 downloads
 torrent_changes.md
 presentation.md

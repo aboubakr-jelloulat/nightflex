@@ -17,9 +17,9 @@ class WatchHistoryBase(BaseModel):
 
     movie_poster_path: Optional[str] = Field (None, max_length=4096)
 
-    magnet_uri: Optional[str] = Field(None, description="Magnet URI for streaming")
+    magnet_uri: Optional[str] = Field(None, max_length=8192, description="Magnet URI for streaming")
 
-    torrent_url: Optional[str] = Field(None, description="Torrent file URL")
+    torrent_url: Optional[str] = Field(None, max_length=8192, description="Torrent file URL")
 
     progress_seconds: int = Field(0, ge=0)
 
@@ -52,9 +52,9 @@ class WatchHistoryUpdate(BaseModel):
     
     completed: Optional[bool] = Field(None)
 
-    magnet_uri: Optional[str] = Field(None, description="Update magnet URI")
+    magnet_uri: Optional[str] = Field(None, max_length=8192, description="Update magnet URI")
 
-    torrent_url: Optional[str] = Field(None, description="Update torrent URL")
+    torrent_url: Optional[str] = Field(None, max_length=8192, description="Update torrent URL")
     
     @field_validator('progress_seconds')
     @classmethod

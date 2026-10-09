@@ -7,6 +7,7 @@ from src.core.job_store import get_job
 from src.schemas.torrent import TorrentPayload
 from src.services.stream_service import (
     english_subtitle as get_english_subtitle,
+    find_english_subtitle,
     start_stream as start_stream_job,
     watch_stream as get_watch_stream,
 )
@@ -19,7 +20,10 @@ async def stream_job_status(job_id: str, _: CurrentUser = Depends(get_current_us
     job = get_job(job_id)
     if job is None:
         raise HTTPException(status_code=404, detail="Job not found")
-    return {key: job.get(key) for key in ("status", "progress", "streamable", "error")}
+    return {
+        **{key: job.get(key) for key in ("status", "progress", "streamable", "error")},
+        "has_english_subtitle": find_english_subtitle(job) is not None,
+    }
 
 
 @router.post("/start")
