@@ -153,6 +153,7 @@ export function Watch() {
       setStreamError('Movie details are unavailable. Return to Browse and select a title to watch.');
       return;
     }
+    // check if the movie has a valid tmdbId and either a magnet link or torrent URL
     if (!movie.tmdbId || (!movie.magnet && !movie.torrentUrl)) {
       startKeyRef.current = null;
       setJobId(null);
@@ -169,20 +170,21 @@ export function Watch() {
     setStreamState('starting');
     setStreamError(null);
 
+    // Start the streaming job and poll for its status until it is ready to stream.
     void startStreaming(movie).then(async (job) => {
       if (cancelled) return;
-      setStreamState('waiting');
+      setStreamState('waiting'); 
       while (!cancelled) {
         const status = await getStreamJobStatus(job.job_id);
         if (cancelled) return;
         if (status.status === 'failed') throw new Error(status.error ?? 'Download failed');
         if (status.streamable) break;
-        await new Promise((resolve) => window.setTimeout(resolve, 2000));
+        await new Promise((resolve) => window.setTimeout(resolve, 3000)); // waiting for the stream to be ready and polling every 3 seconds and see Buffering stream in the UI
       }
       if (cancelled) return;
-      setStreamAccessToken(accessToken);
-      await waitForStreamingAuthorization();
-      await authorizeStreamWorker();
+      setStreamAccessToken(accessToken); // set the access token for the stream worker to authorize the stream
+      await waitForStreamingAuthorization(); // wait for the stream worker to authorize the stream, this will resolve when the user is authorized to stream content and reject if the user is not authorized
+      await authorizeStreamWorker(); // authorize the stream worker to start streaming the movie
       if (cancelled) return;
       setJobId(job.job_id);
     }).catch((error: unknown) => {
@@ -201,6 +203,7 @@ export function Watch() {
     };
   }, [accessToken, movie, streamRequestAttempt]);
 
+  // Resume playback from the last watched position 
   const resumeFromHistory = (video: HTMLVideoElement) => {
     if (!history || history.completed || resumeAppliedForHistoryRef.current === history.id || !Number.isFinite(video.duration) || video.duration <= 0) return;
     const resumeAt = Math.min(Math.max(0, history.progress_seconds), Math.max(0, video.duration - 1));
@@ -212,6 +215,7 @@ export function Watch() {
     if (videoRef.current) resumeFromHistory(videoRef.current);
   }, [history, videoDuration]);
 
+  // persistProgress = save current progress of movie , called when user leaves the page or video is paused or ended
   const persistProgress = useCallback(async (completed: boolean) => {
     const video = videoRef.current;
     if (!video || !isAuthenticated || !validTmdbId || !movie || !Number.isFinite(video.duration) || video.duration <= 0) return;
@@ -220,10 +224,10 @@ export function Watch() {
     const progressSeconds = Math.max(0, Math.floor(video.currentTime));
     const durationSeconds = Math.max(1, Math.floor(video.duration));
     try {
-      if (history) {
+      if (history) { // if there is an existing history entry, update it
         const updated = await updateWatchHistory(history.id, { progressSeconds, completed });
         setHistory(updated);
-      } else {
+      } else { // create a new one
         const created = await createWatchHistory({
           tmdbId: validTmdbId,
           movieTitle: movie.title,
@@ -343,10 +347,10 @@ export function Watch() {
                 src={streamUrl(jobId)}
                 onLoadedMetadata={onLoadedMetadata}
                 onCanPlay={attemptPlayback}
-                onPause={() => void persistProgress(false)}
+                onPause={() => void persistProgress(false)} // persist progress when the video is paused
                 onWaiting={() => setStreamState('waiting')}
                 onPlaying={() => { hasPlaybackStartedRef.current = true; setStreamState('playing'); }}
-                onEnded={() => void persistProgress(true)}
+                onEnded={() => void persistProgress(true)} // persist progress when the video ends and mark it as completed
                 onError={handleVideoError}
               >
                 <track kind="subtitles" src={subtitleUrl(jobId)} srcLang="en" label="English" default />

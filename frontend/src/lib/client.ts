@@ -5,20 +5,16 @@ interface Tokens {
   refreshToken: string | null;
 }
 
-/**
- * All browser API traffic stays on this origin and goes through the public
- * gateway. A build-time URL override would let a compromised configuration
- * receive bearer tokens, so frontend code deliberately has no cross-origin
- * API escape hatch.
+/*
+  It forces http://localhost:8008 to enforce a same-origin policy
+  to avoid CORS issues when the frontend is served from a different port during development.
+  so can't any one to change the config send the token to any other origin, it will be blocked by the browser.
+
  */
 export const API_BASE_URL = window.location.origin;
 const AUTH_API = '/api/v1/auth';
 
-/**
- * Builds an absolute public URL for non-fetch browser consumers such as the
- * native video element. Those consumers do not go through `apiFetch`, so a
- * relative URL would otherwise incorrectly point at the Vite/nginx origin.
- */
+
 export function apiUrl(path: string): string {
   if (!/^\/api\/v1(?:\/|$)/.test(path)) {
     throw new Error('API requests must use a versioned Traefik route');
@@ -177,6 +173,16 @@ export class ApiError extends Error {
   }
 }
 
+/*
+  return access token and refresh token from the memory storage(useState)
+
+  add authorization header to the request if access token is available
+
+  call refresh endpoint to get new access token if the access token is expired and refresh token is available
+
+  call fetch to get the response from the api endpoint and return the response
+
+ */
 export async function apiFetch(path: string, init: RequestInit = {}): Promise<Response> {
   const { accessToken, refreshToken } = getTokens();
   const url = apiUrl(path);
@@ -188,7 +194,7 @@ export async function apiFetch(path: string, init: RequestInit = {}): Promise<Re
 
   let refreshed: TokenResponse;
   try {
-    refreshed = await callRefresh(refreshToken);
+    refreshed = await callRefresh(refreshToken); // refresh the access token using the refresh token
   } catch (error) {
     notifyAuthenticationInvalid();
     throw error;
@@ -204,6 +210,7 @@ export async function apiFetch(path: string, init: RequestInit = {}): Promise<Re
   return response;
 }
 
+// apiJson set the content type to application/json if the body is present and the content type is not set 
 export async function apiJson<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers ?? {});
   if (init.body && !headers.has('Content-Type')) {
