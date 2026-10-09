@@ -7,6 +7,7 @@ import {
   updateComment,
 } from '../api';
 import { getPublicProfileById, type PublicProfile } from '../../profile/api';
+import { UserProfileHoverCard } from '../../profile/components/UserProfileHoverCard';
 import { ApiError, apiUrl } from '../../../lib/client';
 
 interface Viewer {
@@ -71,18 +72,20 @@ function commentActionError(error: unknown, fallback: string): string {
   return fallback;
 }
 
-function CommentAvatar({ username, profile }: { username: string; profile?: PublicProfile }) {
+function CommentAvatar({ userId, username, profile }: { userId: string; username: string; profile?: PublicProfile }) {
   const [imageFailed, setImageFailed] = useState(false);
   const src = profileAvatarUrl(profile);
 
   return (
-    <div className="watch-avatar watch-comment__avatar">
-      {src && !imageFailed ? (
-        <img src={src} alt={`${username}'s profile picture`} onError={() => setImageFailed(true)} />
-      ) : (
-        <span aria-label={`${username}'s profile picture is unavailable`}>{initials(username)}</span>
-      )}
-    </div>
+    <UserProfileHoverCard userId={userId} label={`View ${username}'s profile`}>
+      <div className="watch-avatar watch-comment__avatar">
+        {src && !imageFailed ? (
+          <img src={src} alt={`${username}'s profile picture`} onError={() => setImageFailed(true)} />
+        ) : (
+          <span aria-label={`${username}'s profile picture is unavailable`}>{initials(username)}</span>
+        )}
+      </div>
+    </UserProfileHoverCard>
   );
 }
 
@@ -294,7 +297,7 @@ export function CommentsSection({ tmdbId, viewer }: CommentsSectionProps) {
             const isLongComment = needsTruncation(comment.content);
             return (
               <article className="watch-comment" key={comment.id}>
-                <CommentAvatar username={comment.username} profile={commentProfiles[comment.user_id]} />
+                <CommentAvatar userId={comment.user_id} username={comment.username} profile={commentProfiles[comment.user_id]} />
                 <div className="watch-comment__body">
                   <div className="watch-comment__meta"><strong>{comment.username}</strong><span>•</span><time dateTime={comment.created_at}>{commentDate(comment.created_at)}</time></div>
                   {isEditing ? (
