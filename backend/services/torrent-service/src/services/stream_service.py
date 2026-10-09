@@ -341,12 +341,14 @@ async def english_subtitle(job_id: str):
         raise HTTPException(404, "Job not found")
     subtitle = find_english_subtitle(job)
     if not subtitle:
-        raise HTTPException(404, "English subtitle not found")
+        # Subtitle files are optional. Returning a successful empty response
+        # keeps a native <track> request from producing a console error.
+        return Response(status_code=204)
 
     try:
         content = subtitle.read_text(encoding="utf-8-sig", errors="replace")
     except OSError:
-        raise HTTPException(404, "English subtitle not found") from None
+        return Response(status_code=204)
     if subtitle.suffix.lower() == ".srt":
         content = "WEBVTT\n\n" + re.sub(r"(\d{2}:\d{2}:\d{2}),(\d{3})", r"\1.\2", content)
     elif not content.lstrip().startswith("WEBVTT"):
