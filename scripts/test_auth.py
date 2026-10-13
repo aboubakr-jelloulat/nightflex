@@ -102,11 +102,12 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--base-url", default="http://localhost:8008")
     parser.add_argument("--verbose", action="store_true")
+    parser.add_argument("--origin", default="http://localhost:3000")
     args = parser.parse_args()
 
     base = args.base_url.rstrip("/")
 
-    with httpx.Client(base_url=base, timeout=15.0) as c:
+    with httpx.Client(base_url=base, timeout=15.0, headers={"Origin": args.origin, "X-Nightflex-Auth": "1"}) as c:
 
         # 1. Register (ignore 409 if user already exists)
         r = c.post(
@@ -217,14 +218,13 @@ def main() -> int:
         check("Watch-history /me (valid token) → 200", r, 200)
 
         # 15. Logout
-        # need refresh_token from earlier login — re-login to get fresh pair
+        # Re-login to establish a fresh session cookie.
         r = c.post(
             "/api/v1/auth/login",
             json={"username": USERNAME, "password": PASSWORD},
         )
         if r.status_code == 200:
-            refresh = r.json()["refresh_token"]
-            r = c.post("/api/v1/auth/logout", json={"refresh_token": refresh})
+            r = c.post("/api/v1/auth/logout")
             check("Logout → 204", r, 204)
 
     return _print_summary(args.verbose)

@@ -37,7 +37,7 @@ docs/
 backend/services/auth-service/docs/*
 backend/services/auth-service/.env
 backend/services/auth-service/.env.example
-backend/services/auth-service/tests
+backend/services/auth-service/tests/*
 backend/services/auth-service/docs
 practice-app/
 *.pid
@@ -70,3 +70,9 @@ torrent_changes.md
 presentation.md
 .github
 DEVNOTES.md
+
+# Versioned policy documents and their acceptance regression tests
+!docs/
+docs/*
+!docs/legal/
+!backend/services/auth-service/tests/test_policy_acceptance.py

@@ -1,11 +1,8 @@
-"""Browser-bound OAuth security shared by every provider."""
+"""Shared origin checks and purpose-bound browser CSRF digests."""
 import hashlib
 import hmac
 from urllib.parse import urlsplit
 from src.core.config import settings
-
-FLOW_TTL_SECONDS = 600
-
 
 def frontend_origin() -> str:
     url = urlsplit(settings.FRONTEND_URL)
@@ -35,3 +32,8 @@ def csrf_token(provider: str, browser_token: str) -> str:
     # Preserve existing Google/42 browser contracts and isolate each provider.
     return hmac.new(settings.JWT_SECRET_KEY.encode(),
                     (provider + "-csrf:" + browser_token).encode(), hashlib.sha256).hexdigest()
+
+
+def allowed_origin(request) -> bool:
+    return any(allowed_request_origin(request.headers.get("origin"), proxy) for proxy in (
+        "", settings.GOOGLE_PROXY_ORIGIN, settings.FACEBOOK_PROXY_ORIGIN, settings.INTRA42_PROXY_ORIGIN))

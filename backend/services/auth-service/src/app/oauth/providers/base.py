@@ -1,7 +1,7 @@
 """Small adapter contract; browser/account lifecycle belongs to the shared flow."""
 from dataclasses import dataclass
 from typing import TypedDict
-from src.app.oauth import security
+from src.core import browser_security as security
 from src.core.config import settings
 
 
@@ -67,6 +67,9 @@ class Provider:
 
     def authorization_url(self, state: str, nonce: str | None, verifier: str | None, *, consent=False) -> str:
         raise NotImplementedError
+
+    def consent_retry_url(self, state, nonce, verifier, subject):
+        return self.authorization_url(state, nonce, verifier, consent=True)
 
     async def exchange(self, code: str, attempt) -> Exchange:
         raise NotImplementedError

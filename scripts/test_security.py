@@ -118,11 +118,12 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--base-url", default="http://localhost:8008")
     parser.add_argument("--verbose", action="store_true")
+    parser.add_argument("--origin", default="http://localhost:3000")
     args = parser.parse_args()
     base = args.base_url.rstrip("/")
     v = args.verbose
 
-    with httpx.Client(base_url=base, timeout=15.0) as c:
+    with httpx.Client(base_url=base, timeout=15.0, headers={"Origin": args.origin, "X-Nightflex-Auth": "1"}) as c:
 
         # -- SETUP ----------------------------------------------------------
         user_a = random_user("attacker")
@@ -257,7 +258,7 @@ def main() -> int:
         # refresh token used as access token
         rr = login(c, user_a["username"], user_a["password"])
         if rr.status_code == 200:
-            refresh_a = rr.json()["refresh_token"]
+            refresh_a = c.cookies.get("nightflex_refresh_token")
             r = c.get("/api/v1/comments/me", headers={"Authorization": f"Bearer {refresh_a}"})
             check("Refresh token as access -> 401", r, 401, verbose=v)
 

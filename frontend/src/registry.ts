@@ -1,4 +1,5 @@
 import type { RouteObject } from 'react-router-dom';
+import legalModule from './modules/legal';
 import authModule from './modules/auth';
 import dashboardModule from './modules/dashboard';
 import profileModule from './modules/profile';
@@ -22,6 +23,7 @@ export interface AppModule {
 
 export const modules: AppModule[] = [
   authModule,
+  legalModule,
   dashboardModule,
   profileModule,
   browseModule,

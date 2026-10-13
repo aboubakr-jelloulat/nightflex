@@ -5,7 +5,7 @@ from pydantic import AfterValidator, Field
 
 
 def validate_username(value: str) -> str:
-    if not re.match(r"^[a-zA-Z][a-zA-Z0-9_]*$", value):
+    if not re.fullmatch(r"[a-zA-Z][a-zA-Z0-9_]*", value):
         raise ValueError(
             "username must start with a letter and contain only letters, digits, and underscores"
         )

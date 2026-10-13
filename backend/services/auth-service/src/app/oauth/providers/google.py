@@ -21,9 +21,9 @@ AUTHORIZATION_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 TOKEN_URL = "https://oauth2.googleapis.com/token"
 
 
-def authorization_url(state: str, nonce: str, verifier: str, *, consent: bool = False) -> str:
+def authorization_url(state: str, nonce: str, verifier: str, *, consent: bool = False, login_hint: str | None = None) -> str:
     challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
-    return AUTHORIZATION_URL + "?" + urlencode({
+    params = {
         "client_id": settings.GOOGLE_CLIENT_ID,
         "redirect_uri": settings.GOOGLE_REDIRECT_URI,
         "response_type": "code",
@@ -32,7 +32,11 @@ def authorization_url(state: str, nonce: str, verifier: str, *, consent: bool = 
         "code_challenge": challenge, "code_challenge_method": "S256",
         "access_type": "offline",
         "prompt": "select_account consent" if consent else "select_account",
-    })
+    }
+    if login_hint is not None:
+        params["login_hint"] = login_hint
+        params["prompt"] = "consent"
+    return AUTHORIZATION_URL + "?" + urlencode(params)
 
 
 def _verify_id_token(token: str) -> dict:
@@ -68,7 +72,13 @@ async def exchange_identity(code: str, verifier: str, nonce_hash: str) -> Exchan
     if claims.get("email_verified") is not True:
         raise ValueError("Email not verified")
     email = profile.email(claims.get("email"))
-    identity = {"subject": sub, "email": email, "email_verified": True, "username_seed": email,
+    # A verified external mailbox may have changed owners since Google checked it.
+    hosted_domain = claims.get("hd")
+    authoritative = email.rsplit("@", 1)[1] == "gmail.com" or (
+        isinstance(hosted_domain, str) and bool(hosted_domain.strip())
+        and hosted_domain == hosted_domain.strip() and "." in hosted_domain
+        and not any(c.isspace() or c in "/:@" for c in hosted_domain))
+    identity = {"subject": sub, "email": email, "email_verified": authoritative, "username_seed": email,
                 "first_name": profile.name(claims.get("given_name")), "last_name": profile.name(claims.get("family_name")),
                 "picture_url": profile.picture_url(claims.get("picture"), suffixes=(".googleusercontent.com",))}
 
@@ -91,6 +101,9 @@ class Google(Provider):
 
     def authorization_url(self, state, nonce, verifier, *, consent=False):
         return authorization_url(state, nonce, verifier, consent=consent)
+
+    def consent_retry_url(self, state, nonce, verifier, subject):
+        return authorization_url(state, nonce, verifier, consent=True, login_hint=subject)
 
     async def exchange(self, code, attempt):
         try:

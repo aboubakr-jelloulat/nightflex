@@ -86,7 +86,7 @@ export function ProfileDropdown() {
   const handleLogout = async () => {
     close();
     await logout();
-    navigate('/login');
+    navigate('/', { replace: true });
   };
 
   return (

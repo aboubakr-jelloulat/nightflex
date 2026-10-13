@@ -1,3 +1,4 @@
+from src.app.auth import active_authentication
 from src.app.deletion_state import has_active_deletion
 from uuid import UUID
 
@@ -8,7 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.database import get_db
-from src.core.security import decode_access_token, current_authentication
+from src.core.security import decode_access_token
 from src.models.user import User
 
 router = APIRouter(prefix="/internal", tags=["internal"])
@@ -49,7 +50,7 @@ async def validate_internal(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="user not found",
         )
-    if not current_authentication(user, claims):
+    if not await active_authentication(session, user, claims):
         raise HTTPException(401, "Please sign in again.")
     deleting = await has_active_deletion(session, user_id)
     if deleting:

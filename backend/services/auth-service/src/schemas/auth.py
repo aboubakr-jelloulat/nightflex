@@ -1,4 +1,6 @@
+from src.schemas.legal import PolicyAcceptance
 from src.core.username_policy import Username
+from src.core.name_policy import Name
 from datetime import datetime
 from uuid import UUID
 
@@ -7,11 +9,11 @@ from src.core.password_policy import NewPassword
 from pydantic import BaseModel, EmailStr, Field, ConfigDict
 
 
-class RegisterRequest(BaseModel):
+class RegisterRequest(PolicyAcceptance):
     email: EmailStr
     username: Username
-    first_name: str = Field(min_length=1, max_length=50)
-    last_name: str = Field(min_length=1, max_length=50)
+    first_name: Name
+    last_name: Name
     password: NewPassword
 
 
@@ -28,22 +30,17 @@ class MessageResponse(BaseModel):
     detail: str
 
 
+class ForgotPasswordResponse(MessageResponse):
+    resend_after: int
+
+
 class LoginRequest(BaseModel):
     username: str = Field(min_length=3, max_length=50)
     password: str = Field(max_length=128)
 
 
-class LogoutRequest(BaseModel):
-    refresh_token: str
-
-
-class RefreshRequest(BaseModel):
-    refresh_token: str
-
-
 class TokenResponse(BaseModel):
     access_token: str
-    refresh_token: str
     token_type: str = "bearer"
 
 

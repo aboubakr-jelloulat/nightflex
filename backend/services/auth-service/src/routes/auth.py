@@ -1,27 +1,27 @@
+from src.core.rate_limit import quota
 from fastapi import APIRouter, Depends, HTTPException, status, Request, Response
-from sqlalchemy import select
+from fastapi.responses import JSONResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.app.auth import (
+    IssuedSession,
     authenticate,
-    register,
     revoke_refresh_token,
     rotate_refresh_token,
 )
-from src.app.password_reset import create_password_reset_token, reset_password
+from src.app.password_reset import (create_password_reset_token, reset_password,
+                                    RESET_RESEND_SECONDS, RESET_SUBMISSION_LIMIT, RESET_WINDOW_SECONDS)
 from src.core.database import get_db
-from src.models.user import User
+from src.core import session_cookie
 from src.app import two_factor
 from src.schemas.two_factor import ChallengeResponse
-from src.routes.two_factor import source_limit
+from src.core.rate_limit import source_limit
 from src.schemas.auth import (
     ErrorResponse,
     ForgotPasswordRequest,
+    ForgotPasswordResponse,
     LoginRequest,
-    LogoutRequest,
     MessageResponse,
-    RefreshRequest,
-    RegisterRequest,
     ResetPasswordRequest,
     TokenResponse,
 )
@@ -30,52 +30,19 @@ router = APIRouter(prefix="/api/v1/auth", tags=["auth"])
 
 
 @router.post(
-    "/register",
-    response_model=TokenResponse,
-    status_code=status.HTTP_201_CREATED,
-    responses={
-        409: {
-            "model": ErrorResponse,
-            "description": "email or username already exists",
-        },
-    },
-)
-async def register_endpoint(
-    payload: RegisterRequest,
-    session: AsyncSession = Depends(get_db),
-) -> TokenResponse:
-    result = await session.execute(
-        select(User).where(
-            (User.email == str(payload.email)) | (User.username == payload.username)
-        )
-    )
-    if result.scalar_one_or_none() is not None:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="email or username already exists",
-        )
-    return await register(session, payload)
-
-
-@router.post(
     "/logout",
     status_code=status.HTTP_204_NO_CONTENT,
-    responses={
-        401: {
-            "model": ErrorResponse,
-            "description": "invalid or expired refresh token",
-        },
-    },
 )
 async def logout_endpoint(
-    payload: LogoutRequest,
+    request: Request,
+    response: Response,
     session: AsyncSession = Depends(get_db),
 ) -> None:
-    if not await revoke_refresh_token(session, payload.refresh_token):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="invalid or expired refresh token",
-        )
+    session_cookie.check_cookie_request(request)
+    token = request.cookies.get(session_cookie.COOKIE)
+    if token:
+        await revoke_refresh_token(session, token)
+    session_cookie.clear_cookie(response)
 
 
 @router.post(
@@ -89,16 +56,18 @@ async def logout_endpoint(
     },
 )
 async def refresh_endpoint(
-    payload: RefreshRequest,
+    request: Request,
+    response: Response,
     session: AsyncSession = Depends(get_db),
-) -> TokenResponse:
-    tokens = await rotate_refresh_token(session, payload.refresh_token)
+) -> TokenResponse | Response:
+    session_cookie.check_cookie_request(request)
+    token = request.cookies.get(session_cookie.COOKIE)
+    tokens = await rotate_refresh_token(session, token) if token else None
     if tokens is None:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Please sign in again.",
-        )
-    return tokens
+        failure = JSONResponse(status_code=401, content={"detail": "Please sign in again."})
+        session_cookie.clear_cookie(failure)
+        return failure
+    return session_cookie.session_response(response, tokens)
 
 
 @router.post(
@@ -118,7 +87,8 @@ async def login_endpoint(
     response: Response,
     session: AsyncSession = Depends(get_db),
 ) -> TokenResponse | ChallengeResponse:
-    await two_factor.quota(session, "password-login:" + payload.username, 20)
+    session_cookie.check_origin(request)
+    await quota(session, "password-login:" + payload.username, 20)
     await session.commit()
     user = await authenticate(session, payload)
     if user is None:
@@ -128,26 +98,32 @@ async def login_endpoint(
         )
     result = await two_factor.complete_primary(session, user, ["pwd"], request, response)
     await two_factor.commit(session)
-    return result
+    return session_cookie.session_response(response, result) if isinstance(result, IssuedSession) else result
 
 
 @router.post(
     "/forgot-password",
-    response_model=MessageResponse,
+    response_model=ForgotPasswordResponse,
+    dependencies=[Depends(source_limit)],
 )
 async def forgot_password_endpoint(
     payload: ForgotPasswordRequest,
+    request: Request,
+    response: Response,
     session: AsyncSession = Depends(get_db),
-) -> MessageResponse:
+) -> ForgotPasswordResponse:
+    session_cookie.check_origin(request)
     await create_password_reset_token(session, str(payload.email))
-    return MessageResponse(
-        detail="a reset link has been sent to your email"
+    response.headers["Retry-After"] = str(RESET_RESEND_SECONDS)
+    return ForgotPasswordResponse(
+        detail="a reset link has been sent to your email", resend_after=RESET_RESEND_SECONDS,
     )
 
 
 @router.post(
     "/reset-password",
     response_model=MessageResponse,
+    dependencies=[Depends(source_limit)],
     responses={
         400: {
             "model": ErrorResponse,
@@ -157,8 +133,13 @@ async def forgot_password_endpoint(
 )
 async def reset_password_endpoint(
     payload: ResetPasswordRequest,
+    request: Request,
     session: AsyncSession = Depends(get_db),
 ) -> MessageResponse:
+    session_cookie.check_origin(request)
+    address = request.client.host if request.client else "unknown"
+    await quota(session, "reset-submit:" + address, RESET_SUBMISSION_LIMIT, window_seconds=RESET_WINDOW_SECONDS)
+    await session.commit()
     if not await reset_password(session, payload.token, payload.password):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,

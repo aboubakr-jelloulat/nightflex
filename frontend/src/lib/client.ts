@@ -2,7 +2,6 @@ import type { TokenResponse } from '../modules/auth/api';
 
 interface Tokens {
   accessToken: string | null;
-  refreshToken: string | null;
 }
 
 /*
@@ -26,11 +25,169 @@ export function apiUrl(path: string): string {
   return url.href;
 }
 
-let getTokens: () => Tokens = () => ({ accessToken: null, refreshToken: null });
+let getTokens: () => Tokens = () => ({ accessToken: null });
 let notifyTokensRefreshed: (tokens: TokenResponse) => void = () => undefined;
 let notifyAuthenticationInvalid: () => void = () => undefined;
+let notifySessionNotice: (message: string, logoutPending: boolean) => void = () => undefined;
 
+const LOGOUT_KEY = 'nightflex:logout-pending';
+const EPOCH_KEY = 'nightflex:session-epoch';
+const REQUEST_MS = 30_000;
+const LOCK_MS = 15_000;
+let pendingLogout = false;
 let refreshPromise: Promise<TokenResponse> | null = null;
+let sessionGeneration = 0;
+
+function stored(key: string): string | null {
+  try { return localStorage.getItem(key); } catch { return null; }
+}
+export function hasPendingLogout(): boolean {
+  return pendingLogout || stored(LOGOUT_KEY) !== null;
+}
+function changeEpoch(): void {
+  try { localStorage.setItem(EPOCH_KEY, crypto.randomUUID()); } catch { /* Identity checks remain authoritative for retries. */ }
+}
+const sessionChannel = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('nightflex:session');
+sessionChannel?.addEventListener('message', (event) => {
+  if (!['logout', 'logout-complete', 'session-changed'].includes(event.data?.type)) return;
+  // A suspended tab can receive an old message after a newer sign-in completed.
+  if (event.data.epoch !== stored(EPOCH_KEY)) return;
+  invalidateSessionRequests();
+  notifyAuthenticationInvalid();
+  if (event.data.type === 'logout-complete') {
+    pendingLogout = false;
+    notifySessionNotice('', false);
+    return;
+  }
+  const logout = event.data.type === 'logout';
+  pendingLogout = logout;
+  notifySessionNotice(logout ? 'Signing out. Retry if this does not complete.'
+    : 'Your session changed in another tab. Reload your session to continue.', logout);
+});
+
+export function invalidateSessionRequests(): void {
+  sessionGeneration += 1;
+  refreshPromise = null;
+}
+
+async function withSessionLock<T>(operation: () => Promise<T>): Promise<T> {
+  if (!navigator.locks) throw new Error('Session protection requires a supported browser and HTTPS (or localhost).');
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), LOCK_MS);
+  try {
+    return await navigator.locks.request('nightflex:session', { signal: controller.signal }, async () => {
+      window.clearTimeout(timer);
+      return operation();
+    });
+  } catch (error) {
+    if (controller.signal.aborted) throw new Error('Another tab is updating your session. Please retry.');
+    throw error;
+  } finally { window.clearTimeout(timer); }
+}
+
+// Keep the deadline active through response-body consumption, not just response headers.
+export async function boundedAuthRequest<T>(operation: (signal: AbortSignal) => Promise<T>, signal?: AbortSignal | null): Promise<T> {
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  signal?.addEventListener('abort', abort, { once: true });
+  if (signal?.aborted) abort();
+  const timer = window.setTimeout(abort, REQUEST_MS);
+  try {
+    const result = await operation(controller.signal);
+    if (controller.signal.aborted) throw new Error('Request cancelled');
+    return result;
+  }
+  catch (error) {
+    if (controller.signal.aborted) throw new Error('The authentication request timed out or was cancelled. Please retry.');
+    throw error;
+  } finally {
+    window.clearTimeout(timer);
+    signal?.removeEventListener('abort', abort);
+  }
+}
+
+function identity(token: string): string | null {
+  try {
+    const parts = token.split('.');
+    if (parts.length !== 3) return null;
+    const payload = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const claims = JSON.parse(atob(payload.padEnd(Math.ceil(payload.length / 4) * 4, '=')));
+    return typeof claims.sub === 'string' && claims.sub.length > 0 ? claims.sub : null;
+  } catch { return null; }
+}
+function validateTokens(tokens: unknown): asserts tokens is TokenResponse {
+  if (!tokens || typeof tokens !== 'object' || !('access_token' in tokens) || !('token_type' in tokens)
+      || typeof tokens.access_token !== 'string' || tokens.access_token.length > 8192
+      || !identity(tokens.access_token) || tokens.token_type !== 'bearer') {
+    throw new Error('Invalid authentication response');
+  }
+}
+function requireSameAccount(original: string, replacement: string): void {
+  if (!identity(original) || identity(original) !== identity(replacement)) {
+    notifyAuthenticationInvalid();
+    notifySessionNotice('Your account changed in another tab. Reload your session before trying again.', false);
+    throw new Error('Session changed. Your action was not retried.');
+  }
+}
+export function confirmAcceptedSession(tokens: TokenResponse): void {
+  // Producers accept under the lock; a late component callback must never resurrect an old token.
+  if (getTokens().accessToken !== tokens.access_token || hasPendingLogout()) throw new Error('Session changed. Please try again.');
+}
+
+async function finishLogout(): Promise<void> {
+  await boundedAuthRequest(async (signal) => {
+    const response = await fetch(apiUrl(`${AUTH_API}/logout`), {
+      method: 'POST', credentials: 'same-origin', cache: 'no-store', signal,
+      headers: { 'X-Nightflex-Auth': '1' },
+    });
+    if (!response.ok) throw new ApiError(response.status, 'Logout was not confirmed. Please retry.');
+  });
+  try { localStorage.removeItem(LOGOUT_KEY); }
+  catch { /* Server confirmed logout. A retained marker can safely retry this idempotent operation. */ }
+  pendingLogout = false;
+  sessionChannel?.postMessage({ type: 'logout-complete', epoch: stored(EPOCH_KEY) });
+}
+
+export async function logoutSession(): Promise<void> {
+  pendingLogout = true;
+  let durable = true;
+  try { localStorage.setItem(LOGOUT_KEY, '1'); } catch { durable = false; }
+  changeEpoch();
+  invalidateSessionRequests();
+  notifyAuthenticationInvalid();
+  notifySessionNotice('', true);
+  sessionChannel?.postMessage({ type: 'logout', epoch: stored(EPOCH_KEY) });
+  try { await withSessionLock(finishLogout); }
+  catch (error) {
+    if (!durable) throw new Error('Logout was not confirmed and browser storage is unavailable. Keep this page open and retry; reloading may restore your session.');
+    throw error;
+  }
+}
+
+// Every response that creates/replaces a session is consumed and accepted while holding the lock.
+export async function sessionRequest<T>(operation: () => Promise<T>, onSuccess?: (result: T) => void): Promise<T> {
+  const generation = sessionGeneration;
+  const epoch = stored(EPOCH_KEY);
+  return withSessionLock(async () => {
+    if (generation !== sessionGeneration || epoch !== stored(EPOCH_KEY)) throw new Error('Session changed. Please try again.');
+    if (hasPendingLogout()) await finishLogout();
+    const result = await operation();
+    if (generation !== sessionGeneration || hasPendingLogout() || epoch !== stored(EPOCH_KEY)) {
+      throw new Error('Session changed. Please try again.');
+    }
+    if (result && typeof result === 'object' && 'access_token' in result) {
+      validateTokens(result);
+      const tokens = result;
+      invalidateSessionRequests();
+      changeEpoch();
+      notifyTokensRefreshed(tokens);
+      sessionChannel?.postMessage({ type: 'session-changed', epoch: stored(EPOCH_KEY) });
+    }
+    // Cookie-changing callers can clear local state before another tab acquires the lock.
+    onSuccess?.(result);
+    return result;
+  });
+}
 
 let currentStreamAccessToken: string | null = null;
 let streamWorkerListenerInstalled = false;
@@ -117,33 +274,65 @@ export function setAuthClientHandlers(handlers: {
   getTokens: () => Tokens;
   onTokensRefreshed: (tokens: TokenResponse) => void;
   onAuthenticationInvalid?: () => void;
+  onSessionNotice?: (message: string, logoutPending: boolean) => void;
 }) {
   getTokens = handlers.getTokens;
   notifyTokensRefreshed = handlers.onTokensRefreshed;
   notifyAuthenticationInvalid = handlers.onAuthenticationInvalid ?? (() => undefined);
+  notifySessionNotice = handlers.onSessionNotice ?? (() => undefined);
 }
 
-async function callRefreshOnce(refreshToken: string): Promise<TokenResponse> {
-  const response = await fetch(apiUrl(`${AUTH_API}/refresh`), {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ refresh_token: refreshToken }),
-  });
-  if (!response.ok) {
-    throw new RefreshError(response.status, 'Refresh failed');
-  }
-  return response.json();
-}
-
-function callRefresh(refreshToken: string): Promise<TokenResponse> {
-  if (!refreshPromise) {
-    refreshPromise = callRefreshOnce(refreshToken).finally(() => {
-      // Coalesce only concurrent refreshes. A later expiry must never reuse
-      // an earlier access token response.
-      refreshPromise = null;
+async function callRefreshOnce(): Promise<TokenResponse> {
+  if (hasPendingLogout()) throw new Error('Logout is pending. Please retry logout first.');
+  return boundedAuthRequest(async (signal) => {
+    const response = await fetch(apiUrl(`${AUTH_API}/refresh`), {
+      method: 'POST', credentials: 'same-origin', cache: 'no-store', signal,
+      headers: { 'X-Nightflex-Auth': '1' },
     });
+    if (!response.ok) throw new RefreshError(response.status, 'Refresh failed');
+    const tokens = await response.json() as TokenResponse;
+    validateTokens(tokens);
+    return tokens;
+  });
+}
+
+async function refreshLocked(): Promise<TokenResponse> {
+  const generation = sessionGeneration;
+  const epoch = stored(EPOCH_KEY);
+  const original = getTokens().accessToken;
+  const tokens = await callRefreshOnce();
+  if (generation !== sessionGeneration || hasPendingLogout() || epoch !== stored(EPOCH_KEY)) throw new Error('Session changed');
+  if (original) requireSameAccount(original, tokens.access_token);
+  notifyTokensRefreshed(tokens);
+  return tokens;
+}
+
+export function refreshSession(): Promise<TokenResponse> {
+  if (!refreshPromise) {
+    const generation = sessionGeneration;
+    const pending = withSessionLock(async () => {
+      if (generation !== sessionGeneration) throw new Error('Session changed');
+      return refreshLocked();
+    }).finally(() => {
+      if (refreshPromise === pending) refreshPromise = null;
+    });
+    refreshPromise = pending;
   }
   return refreshPromise;
+}
+
+// Recheck an existing browser session after recovery; never sign an anonymous browser in.
+export async function reconcileRecoverySession(): Promise<void> {
+  if (!getTokens().accessToken) return;
+  const generation = sessionGeneration;
+  try { await refreshSession(); }
+  catch (error) {
+    if (generation === sessionGeneration && error instanceof RefreshError && error.status === 401) {
+      notifyAuthenticationInvalid();
+      return;
+    }
+    throw error;
+  }
 }
 
 function withAuthorization(init: RequestInit, accessToken: string | null): RequestInit {
@@ -165,11 +354,15 @@ export class RefreshError extends Error {
 
 export class ApiError extends Error {
   status: number;
+  retryAfter?: number;
+  code?: string;
 
-  constructor(status: number, detail: string) {
+  constructor(status: number, detail: string, retryAfter?: number, code?: string) {
     super(detail);
     this.name = 'ApiError';
     this.status = status;
+    this.retryAfter = retryAfter;
+    this.code = code;
   }
 }
 
@@ -186,9 +379,11 @@ export class ApiError extends Error {
 export async function apiFetch(path: string, init: RequestInit = {}): Promise<Response> {
   const { accessToken, refreshToken } = getTokens();
   const url = apiUrl(path);
-  let response = await fetch(url, withAuthorization(init, accessToken));
+  const request = { ...init, credentials: 'same-origin' as RequestCredentials };
+  let response = await fetch(url, withAuthorization(request, accessToken));
 
-  if (response.status !== 401 || !refreshToken) {
+  if (generation !== sessionGeneration || epoch !== stored(EPOCH_KEY)) throw new Error('Session changed');
+  if (response.status !== 401 || !accessToken) {
     return response;
   }
 
@@ -196,15 +391,19 @@ export async function apiFetch(path: string, init: RequestInit = {}): Promise<Re
   try {
     refreshed = await callRefresh(refreshToken); // refresh the access token using the refresh token
   } catch (error) {
-    notifyAuthenticationInvalid();
+    if (generation === sessionGeneration && error instanceof RefreshError && error.status === 401) {
+      notifyAuthenticationInvalid();
+    }
     throw error;
   }
-  notifyTokensRefreshed(refreshed);
+  if (generation !== sessionGeneration || epoch !== stored(EPOCH_KEY)) throw new Error('Session changed');
+  requireSameAccount(accessToken, refreshed.access_token);
   response = await fetch(
     url,
-    withAuthorization(init, refreshed.access_token),
+    withAuthorization(request, refreshed.access_token),
   );
-  if (response.status === 401) {
+  if (generation !== sessionGeneration || epoch !== stored(EPOCH_KEY)) throw new Error('Session changed');
+  if (response.status === 401 && generation === sessionGeneration) {
     notifyAuthenticationInvalid();
   }
   return response;
@@ -221,45 +420,44 @@ export async function apiJson<T>(path: string, init: RequestInit = {}): Promise<
     headers,
   });
 
-  if (response.status === 204) {
-    return undefined as T;
-  }
-
-  if (!response.ok) {
-    let detail = 'Request failed';
-    try {
-      const error = await response.json();
-      if (error?.detail) {
-        detail = typeof error.detail === 'string' ? error.detail : JSON.stringify(error.detail);
-      }
-    } catch {
-      detail = `Request failed (${response.status})`;
-    }
-    throw new ApiError(response.status, detail);
-  }
-
-  return response.json();
+  return parseResponse<T>(response);
 }
 
 export async function apiSend<T>(path: string, init: RequestInit = {}): Promise<T> {
   const response = await apiFetch(path, init);
 
+  return parseResponse<T>(response);
+}
+
+export async function readApiError(response: Response, fallback = `Request failed (${response.status}). Please retry.`): Promise<ApiError> {
+  const data: unknown = await response.json().catch(() => null);
+  const error = data && typeof data === 'object' ? data as { detail?: unknown; code?: unknown } : null;
+  let detail = fallback;
+  if (typeof error?.detail === 'string' && error.detail) detail = error.detail;
+  else if (Array.isArray(error?.detail) && error.detail.length) {
+    detail = error.detail.map((issue: unknown) => {
+      if (!issue || typeof issue !== 'object') return 'Invalid value';
+      const field = issue as { loc?: unknown; msg?: unknown };
+      const location = Array.isArray(field.loc) ? field.loc.slice(1).join('.') : '';
+      return `${location || 'Details'}: ${typeof field.msg === 'string' ? field.msg : 'Invalid value'}`;
+    }).join('; ');
+  }
+  // Nightflex sends Retry-After as seconds. Ignore malformed/negative values.
+  const header = response.headers.get('Retry-After')?.trim() ?? '';
+  const seconds = /^[0-9]+$/.test(header) ? Number(header) : NaN;
+  const retryAfter = Number.isFinite(seconds) && seconds > 0 ? Math.min(seconds, 3600) : undefined;
+  return new ApiError(response.status, detail, retryAfter, typeof error?.code === 'string' ? error.code : undefined);
+}
+
+async function parseResponse<T>(response: Response): Promise<T> {
   if (response.status === 204) {
     return undefined as T;
   }
 
   if (!response.ok) {
-    let detail = 'Request failed';
-    try {
-      const error = await response.json();
-      if (error?.detail) {
-        detail = typeof error.detail === 'string' ? error.detail : JSON.stringify(error.detail);
-      }
-    } catch {
-      detail = `Request failed (${response.status})`;
-    }
-    throw new ApiError(response.status, detail);
+    throw await readApiError(response);
   }
 
   return response.json();
 }
+

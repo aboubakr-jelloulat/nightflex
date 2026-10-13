@@ -1,17 +1,27 @@
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from uuid import uuid4
+from uuid import UUID, uuid4
 import asyncio
 
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.config import settings
-from src.core.security import create_access_token, generate_opaque_token, hash_password, hash_token, verify_password
+from src.core.security import DUMMY_PASSWORD_HASH, hash_password, password_needs_rehash, current_authentication, AUTHENTICATION_METHODS, create_access_token, generate_opaque_token, hash_token, verify_password
 from src.core.two_factor import now, utc
 from src.models.refresh_token import RefreshToken
 from src.models.user import User
-from src.schemas.auth import RegisterRequest, LoginRequest, TokenResponse
+from src.schemas.auth import LoginRequest, TokenResponse
+
+
+@dataclass(frozen=True)
+class IssuedSession:
+    access_token: str
+    refresh_token: str
+    absolute_expires_at: datetime
+
+    def public_response(self) -> TokenResponse:
+        return TokenResponse(access_token=self.access_token)
 
 
 @dataclass(frozen=True)
@@ -30,11 +40,11 @@ class Authentication:
                    at + timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS), uuid4())
 
 
-async def issue_token_pair(session: AsyncSession, user: User, authentication: Authentication) -> TokenResponse:
+async def issue_token_pair(session: AsyncSession, user: User, authentication: Authentication) -> IssuedSession:
     """Caller owns the user lock and transaction; never commits implicitly."""
     if (authentication.user_id != user.id or authentication.auth_version != user.auth_version
             or not authentication.methods or utc(authentication.absolute_expires_at) <= now()
-            or (user.is_2fa_enabled and not {"otp", "email_code", "email_enrollment"}.intersection(authentication.methods))):
+            or (user.is_2fa_enabled and not {"otp", "email_code"}.intersection(authentication.methods))):
         raise ValueError("Incomplete or stale authentication")
     access_token = create_access_token(subject=str(user.id), extra_claims={
         "ver": user.auth_version, "amr": list(authentication.methods),
@@ -46,17 +56,7 @@ async def issue_token_pair(session: AsyncSession, user: User, authentication: Au
         family_id=authentication.family_id, auth_version=user.auth_version,
         authenticated_at=authentication.authenticated_at, methods=",".join(authentication.methods)))
     await session.flush()
-    return TokenResponse(access_token=access_token, refresh_token=plain)
-
-
-async def register(session: AsyncSession, payload: RegisterRequest) -> TokenResponse:
-    user = User(email=str(payload.email), username=payload.username, first_name=payload.first_name,
-                last_name=payload.last_name, password_hash=await asyncio.to_thread(hash_password, payload.password))
-    session.add(user)
-    await session.flush()
-    result = await issue_token_pair(session, user, Authentication.fresh(user, ["pwd"]))
-    await session.commit()
-    return result
+    return IssuedSession(access_token, plain, authentication.absolute_expires_at)
 
 
 async def locked_refresh(session, plain):
@@ -70,24 +70,42 @@ async def locked_refresh(session, plain):
     return user, token
 
 
+async def active_authentication(session, user, claims) -> bool:
+    if not current_authentication(user, claims):
+        return False
+    at = now()
+    return bool(await session.scalar(select(select(RefreshToken.id).where(
+        RefreshToken.user_id == user.id,
+        RefreshToken.family_id == UUID(claims["sid"]),
+        RefreshToken.auth_version == user.auth_version,
+        RefreshToken.revoked.is_(False),
+        RefreshToken.expires_at > at,
+        RefreshToken.absolute_expires_at > at,
+    ).exists())))
+
+
+async def revoke_family(session, user_id, family_id):
+    # Caller owns the user lock and transaction.
+    await session.execute(update(RefreshToken).where(
+        RefreshToken.family_id == family_id, RefreshToken.user_id == user_id,
+    ).values(revoked=True))
+
+
 async def revoke_refresh_token(session: AsyncSession, refresh_plain: str) -> bool:
     user, token = await locked_refresh(session, refresh_plain)
-    if user is None or token is None or token.revoked or utc(token.expires_at) <= now():
+    if user is None or token is None or token.family_id is None:
         return False
-    await session.execute(update(RefreshToken).where(RefreshToken.family_id == token.family_id,
-                                                    RefreshToken.user_id == user.id).values(revoked=True))
-    token.revoked = True
+    await revoke_family(session, user.id, token.family_id)
     await session.commit()
     return True
 
 
-async def rotate_refresh_token(session: AsyncSession, refresh_plain: str) -> TokenResponse | None:
+async def rotate_refresh_token(session: AsyncSession, refresh_plain: str) -> IssuedSession | None:
     user, token = await locked_refresh(session, refresh_plain)
     if user is None or token is None or token.family_id is None:
         return None
     if token.revoked:
-        await session.execute(update(RefreshToken).where(RefreshToken.family_id == token.family_id,
-                                                        RefreshToken.user_id == user.id).values(revoked=True))
+        await revoke_family(session, user.id, token.family_id)
         await session.commit()
         return None
     if (utc(token.expires_at) <= now() or token.absolute_expires_at is None
@@ -99,7 +117,9 @@ async def rotate_refresh_token(session: AsyncSession, refresh_plain: str) -> Tok
         return None
     context = Authentication(user.id, user.auth_version, tuple(token.methods.split(",")),
                              utc(token.authenticated_at), utc(token.absolute_expires_at), token.family_id)
-    if user.is_2fa_enabled and not {"otp", "email_code", "email_enrollment"}.intersection(context.methods):
+    if (not set(context.methods) <= AUTHENTICATION_METHODS
+            or not {"pwd", "oauth:google", "oauth:facebook", "oauth:42"}.intersection(context.methods)
+            or (user.is_2fa_enabled and not {"otp", "email_code"}.intersection(context.methods))):
         return None
     token.revoked = True
     tokens = await issue_token_pair(session, user, context)
@@ -110,8 +130,10 @@ async def rotate_refresh_token(session: AsyncSession, refresh_plain: str) -> Tok
 async def authenticate(session: AsyncSession, payload: LoginRequest) -> User | None:
     user = (await session.execute(select(User).where(User.username == payload.username).with_for_update()
                                  .execution_options(populate_existing=True))).scalar_one_or_none()
-    if user is None or user.password_hash is None:
+    encoded = user.password_hash if user is not None and user.password_hash else DUMMY_PASSWORD_HASH
+    valid = await asyncio.to_thread(verify_password, payload.password, encoded)
+    if user is None or user.password_hash is None or not valid:
         return None
-    if not await asyncio.to_thread(verify_password, payload.password, user.password_hash):
-        return None
+    if password_needs_rehash(encoded):
+        user.password_hash = await asyncio.to_thread(hash_password, payload.password)
     return user

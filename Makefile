@@ -3,7 +3,7 @@ SETUP_PATH := scripts/setup-download-path.sh
 
 
 
-all: setup-path
+all: clean-auth-cache setup-path
 	$(COMPOSE) up -d --build
 
 # setup-path:
@@ -15,8 +15,13 @@ discovery: setup-path
 torrent: setup-path
 	$(COMPOSE) --profile torrent-service up -d --build
 
-auth:
+auth: clean-auth-cache
 	$(COMPOSE) up -d --build traefik auth-db auth-service frontend
+
+# Remove local Python bytecode
+clean-auth-cache:
+	find backend/services/auth-service -type d -name __pycache__ -prune -exec rm -rf -- {} +
+	find backend/services/auth-service -type f \( -name '*.pyc' -o -name '*.pyo' \) -delete
 
 stop:
 	$(COMPOSE) down
@@ -28,4 +33,4 @@ restart: stop all
 
 re: clean all
 
-.PHONY: all setup-path discovery torrent auth stop clean restart re
+.PHONY: all setup-path discovery torrent auth clean-auth-cache stop clean restart re
