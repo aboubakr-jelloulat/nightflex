@@ -15,6 +15,7 @@ from src.core.config import DOWNLOAD_PATH
 from src.core.job_store import get_handle, get_job
 from src.schemas.torrent import TorrentPayload
 from src.services.remux_on_fly import mkv_to_fmp4_stream
+from src.services.torrent_service import cleanup_stale_movies, mark_touched
 
 WAIT_TIMEOUT = 300
 POLL_INTERVAL = 3
@@ -364,6 +365,13 @@ async def watch_stream(job_id: str, request: Request,
     video_path = find_video_file(job)
     if not video_path or not video_path.exists():
         raise HTTPException(404, "Video file not found")
+
+    if request.method == "GET":
+        await mark_touched(int(job["payload"]["tmdb_id"]))
+        try:
+            await cleanup_stale_movies()
+        except Exception:
+            logger.exception("Movie cleanup failed during streaming")
 
     convert_mp4 = video_path.suffix.lower() == ".mp4" and await mp4_needs_audio_conversion(video_path)
     if video_path.suffix.lower() == ".mkv" or convert_mp4:
