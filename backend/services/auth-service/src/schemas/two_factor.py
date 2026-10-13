@@ -1,9 +1,7 @@
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, EmailStr
-
-from src.schemas.auth import TokenResponse
+from pydantic import BaseModel, ConfigDict, Field, EmailStr, field_validator
 
 
 class Proof(BaseModel):
@@ -16,19 +14,6 @@ class SensitiveRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     password: str = Field(min_length=1, max_length=128)
     second_factor: Proof | None = None
-
-
-class DisableRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-
-class OperationRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    operation_token: str = Field(min_length=32, max_length=128)
-
-
-class ConfirmRequest(OperationRequest):
-    code: str = Field(pattern=r"^[0-9]{6}$")
 
 
 class VerifyRequest(Proof):
@@ -58,8 +43,13 @@ class EmailChallengeResponse(BaseModel):
 
 class SecurityChallengeRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    purpose: Literal["deletion", "connection", "email_change"]
+    purpose: Literal["deletion", "connection", "email_change", "disable"]
     target_email: EmailStr | None = None
+
+    @field_validator("target_email")
+    @classmethod
+    def canonical_target(cls, value):
+        return str(value).lower() if value is not None else None
 
 
 class EmailChangeRequest(SensitiveRequest):
@@ -71,19 +61,8 @@ class ChallengeTokenRequest(BaseModel):
     challenge_token: str = Field(min_length=32, max_length=128)
 
 
-class EmailChangeConfirm(ChallengeTokenRequest):
+class EmailCodeConfirmation(ChallengeTokenRequest):
     code: str = Field(pattern=r"^[0-9]{6}$")
-
-
-class SetupResponse(BaseModel):
-    operation_token: str
-    secret: str
-    provisioning_uri: str
-    expires_in: int
-
-
-class ManagementResponse(TokenResponse):
-    pass
 
 
 class StatusResponse(BaseModel):

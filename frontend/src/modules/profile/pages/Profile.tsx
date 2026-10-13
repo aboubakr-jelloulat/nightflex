@@ -13,7 +13,7 @@ import { Button } from '../../../components/auth/Button';
 import { Input } from '../../../components/auth/Input';
 import { Alert } from '../../../components/auth/Alert';
 import { Avatar } from '../../../components/auth/Avatar';
-import { validateUsername } from '../../../lib/validation';
+import { validateUsername, validateName } from '../../../lib/validation';
 import { useCurrentProfile } from '../../../hooks/profile/useCurrentProfile';
 
 function initials(firstName: string): string {
@@ -44,6 +44,9 @@ function ProfileForm({ profile }: { profile: api.Profile }) {
   const [emailProof, setEmailProof] = useState(emptyProof);
   const [pendingEmail, setPendingEmail] = useState<EmailChallenge | null>(null);
   const [emailBusy, setEmailBusy] = useState(false);
+  const [factorBusy, setFactorBusy] = useState(false);
+  const factorPending = useRef(false);
+  const [notice, setNotice] = useState<string | null>(null);
   const submitting = useRef(false);
   const reloadTwoFactor = useCallback(async () => {
     try { const value = await getTwoFactorStatus(); setTwoFactorStatus(value); setTwoFactorError(null); }
@@ -115,8 +118,9 @@ function ProfileForm({ profile }: { profile: api.Profile }) {
     if (mounted.current) setPendingPreview(null);
   }
 
-  const handleCancel = () => {
-    if (isSaving || emailBusy) return;
+  const handleCancel = (unconfirmed = false) => {
+    if (isSaving || emailBusy || factorPending.current) return;
+    setNotice(unconfirmed ? 'You left verification. Server cancellation was not confirmed; the pending request may remain valid until it expires.' : null);
     setPendingEmail(null);
     if (profile) {
       setUsername(profile.username);
@@ -133,16 +137,23 @@ function ProfileForm({ profile }: { profile: api.Profile }) {
     dirty.current = false;
   };
 
-  const emailChanged = email.trim() !== profile.email;
+  const emailChanged = email.trim().toLowerCase() !== profile.email.toLowerCase();
 
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (isSaving || submitting.current || pendingEmail) return;
+    if (isSaving || submitting.current || factorPending.current || pendingEmail) return;
     if (!email.trim()) return;
     const usernameResult = validateUsername(username.trim());
     if (!usernameResult.valid) {
       setError(usernameResult.message);
       return;
+    }
+    for (const [label, value] of [['First name', firstName], ['Last name', lastName]]) {
+      const result = validateName(value);
+      if (!result.valid) { setError(`${label}: ${result.message}`); return; }
+    }
+    if (emailChanged && profile.email_change_unavailable_reason) {
+      setError(profile.email_change_unavailable_reason); return;
     }
     if (emailChanged && !emailPassword) {
       setError('Enter your current password to change email');
@@ -155,29 +166,41 @@ function ProfileForm({ profile }: { profile: api.Profile }) {
     setSaved(false);
     setError(null);
 
+    let detailsSaved = false;
+    setNotice(null);
     submitting.current = true; setEmailBusy(true);
     try {
       const draft: api.ProfileUpdateRequest = {
         username: username.trim(),
-        first_name: firstName,
-        last_name: lastName,
+        first_name: firstName.trim(),
+        last_name: lastName.trim(),
         bio: bio.trim() ? bio.trim() : null,
       };
-      if (!(await updateProfile(draft)) || !mounted.current) return;
+      const detailsChanged = draft.username !== profile.username || draft.first_name !== profile.first_name
+        || draft.last_name !== profile.last_name || draft.bio !== profile.bio;
+      if (detailsChanged) {
+        if (!(await updateProfile(draft)) || !mounted.current) return;
+        detailsSaved = true;
+      }
       if (emailChanged) {
         const challenge = await api.startEmailChange(email.trim(), { password: emailPassword,
           ...(twoFactorStatus?.enabled ? { second_factor: { ...emailProof, code: emailProof.code.trim() } } : {}) });
+        if (!mounted.current) return;
         setPendingEmail(challenge); setEmailPassword('');
+        if (detailsSaved) setNotice('Profile details saved. Your email stays unchanged until verification succeeds.');
         return;
       }
       setEmailPassword('');
       setSaved(true);
       dirty.current = false;
     } catch (err) {
-      if (mounted.current) setError(err instanceof Error ? err.message : 'Failed to update profile');
+      if (mounted.current) {
+        setError(err instanceof Error ? err.message : 'Failed to update profile');
+        if (detailsSaved) setNotice('Profile details saved. The email change did not finish; your current email remains active.');
+      }
     } finally {
       submitting.current = false; setEmailBusy(false);
-      if (emailChanged && mounted.current) setEmailProof((current) => ({ ...current, code: '' }));
+      if (emailChanged && mounted.current) { setEmailPassword(''); setEmailProof((current) => ({ ...current, code: '' })); }
     }
   };
 
@@ -225,6 +248,7 @@ function ProfileForm({ profile }: { profile: api.Profile }) {
       {connectionError && <Alert variant="error">{connectionError}</Alert>}
       {searchParams.get('google_connection') === 'updated' && <Alert variant="success">Google connection updated. You can now continue account deletion.</Alert>}
       {error && <Alert variant="error">{error}</Alert>}
+      {notice && <Alert variant="success">{notice}</Alert>}
       {saved && <Alert variant="success">Profile updated</Alert>}
       {isSaving && <p role="status" className="text-sm text-[#9A9AA0]">Saving…</p>}
 
@@ -234,7 +258,7 @@ function ProfileForm({ profile }: { profile: api.Profile }) {
         aria-busy={isSaving}
         className="space-y-5"
       >
-        <fieldset disabled={isSaving || emailBusy || !!pendingEmail} className="space-y-5">
+        <fieldset disabled={isSaving || emailBusy || factorBusy || !!pendingEmail} className="space-y-5">
           <legend className="sr-only">Profile details</legend>
           <div className="flex flex-wrap items-center gap-4">
             <Avatar src={displayAvatarSrc} initials={initials(firstName)} />
@@ -285,9 +309,11 @@ function ProfileForm({ profile }: { profile: api.Profile }) {
             autoComplete="email"
             type="email"
             value={email}
+            disabled={!!profile.email_change_unavailable_reason}
             onChange={(e) => { setEmail(e.target.value); setEmailProof(emptyProof(twoFactorStatus?.method === 'email' ? 'email_code' : 'totp')); }}
             required
           />
+          {profile.email_change_unavailable_reason && <p className="text-sm text-[#9A9AA0]">{profile.email_change_unavailable_reason}</p>}
           {emailChanged && (
             <Input
               label="Current password"
@@ -299,7 +325,7 @@ function ProfileForm({ profile }: { profile: api.Profile }) {
               required
             />
           )}
-          {emailChanged && twoFactorStatus?.enabled && <SecurityFactorInput key={email.trim()} method={twoFactorStatus.method === 'email' ? 'email' : 'totp'} purpose="email_change" targetEmail={email.trim()} value={emailProof} onChange={setEmailProof} disabled={isSaving || emailBusy} />}
+          {emailChanged && twoFactorStatus?.enabled && <SecurityFactorInput key={email.trim()} method={twoFactorStatus.method === 'email' ? 'email' : 'totp'} purpose="email_change" targetEmail={email.trim()} value={emailProof} onChange={setEmailProof} onBusyChange={(busy) => { factorPending.current = busy; setFactorBusy(busy); }} disabled={isSaving || emailBusy} />}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Input
               label="First name"
@@ -327,7 +353,7 @@ function ProfileForm({ profile }: { profile: api.Profile }) {
               onChange={(e) => setBio(e.target.value)}
               maxLength={2000}
               rows={4}
-              className="w-full px-4 py-3 bg-[#1A1A1D] border border-[#2A2A2E] rounded-none text-[#F5F5F5] focus:outline-none focus:ring-2 focus:ring-[#E5342A] focus:border-[#E5342A] transition-colors"
+              className="w-full px-4 py-3 bg-[#1A1A1D] border border-[#2A2A2E] rounded-none text-[#F5F5F5] transition-colors"
             />
           </div>
           <p className="text-sm text-[#9A9AA0]">
@@ -335,11 +361,12 @@ function ProfileForm({ profile }: { profile: api.Profile }) {
           </p>
           <div className="flex flex-wrap gap-3">
             <Button type="submit" isLoading={isSaving}>Save changes</Button>
-            <Button type="button" variant="secondary" onClick={handleCancel}>Cancel</Button>
+            <Button type="button" variant="secondary" onClick={() => handleCancel()}>Cancel</Button>
           </div>
         </fieldset>
       </form>
-      {pendingEmail && <EmailChangeConfirmation key={pendingEmail.challenge_token} challenge={pendingEmail} onCancel={handleCancel}
+      {pendingEmail && <EmailChangeConfirmation key={pendingEmail.challenge_token} challenge={pendingEmail} email={email} onCancel={handleCancel}
+        onSignIn={() => { clearSession(); navigate('/login', { replace: true, state: { message: 'Sign in again to check your current account email.' } }); }}
         onConfirmed={() => {
           try { sessionStorage.setItem('nightflex:email-updated', '1'); } catch { /* Notification is optional. */ }
           clearSession(); navigate('/login', { replace: true, state: { message: 'Email updated. Sign in again to continue.' } });

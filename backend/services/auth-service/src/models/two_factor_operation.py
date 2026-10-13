@@ -1,7 +1,7 @@
 from datetime import datetime
 from uuid import uuid4
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Integer, String, Text, Uuid
+from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, Integer, String, Text, Uuid
 from sqlalchemy.orm import Mapped, mapped_column
 
 from src.models.base import Base
@@ -9,7 +9,7 @@ from src.models.base import Base
 
 class TwoFactorOperation(Base):
     __tablename__ = "two_factor_operations"
-    __table_args__ = (CheckConstraint("purpose IN ('login', 'disable', 'deletion', 'connection', 'email_change', 'email_new')", name="ck_2fa_purpose"),)
+    __table_args__ = (CheckConstraint("purpose IN ('login', 'disable', 'deletion', 'connection', 'email_change', 'email_new', 'enrollment')", name="ck_2fa_purpose"),)
 
     id: Mapped[object] = mapped_column(Uuid, primary_key=True, default=uuid4)
     user_id: Mapped[object] = mapped_column(Uuid, ForeignKey("users.id", ondelete="CASCADE"), index=True)
@@ -17,6 +17,7 @@ class TwoFactorOperation(Base):
     token_hash: Mapped[str] = mapped_column(String(64), unique=True)
     secret: Mapped[str | None] = mapped_column(Text)
     browser_hash: Mapped[str | None] = mapped_column(String(64))
+    oauth_link_pending: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false", nullable=False)
     provider: Mapped[str | None] = mapped_column(String(50))
     provider_subject: Mapped[str | None] = mapped_column(String(255))
     provider_credential: Mapped[str | None] = mapped_column(Text)

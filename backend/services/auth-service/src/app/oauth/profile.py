@@ -10,7 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.app.avatar import MAX_AVATAR_BYTES, process_avatar
+from src.app.avatar import MAX_AVATAR_BYTES, process_avatar_async
 from src.models.user import User
 
 
@@ -65,7 +65,7 @@ async def import_avatar(picture_url: str | None, *, validate_url) -> bytes | Non
                         if len(data) > MAX_AVATAR_BYTES:
                             return None
                     content_type = response.headers.get("content-type", "").split(";", 1)[0].strip().lower()
-                    return await asyncio.to_thread(process_avatar, bytes(data), content_type)
+                    return await process_avatar_async(bytes(data), content_type)
     except (httpx.HTTPError, TimeoutError, ValueError):
         # Optional avatar failure never prevents registration.
         return None

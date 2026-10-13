@@ -5,13 +5,13 @@ import { SecondFactorInput } from './SecondFactorInput';
 import { Button } from './Button';
 import { Alert } from './Alert';
 
-export function EmailCodeInput({ challenge, value, onChange, onResend, disabled = false }: {
-  challenge: EmailChallenge; value: SecondFactorProof; onChange: (proof: SecondFactorProof) => void;
-  onResend: () => Promise<void>; disabled?: boolean;
+export function EmailCodeInput({ challenge, value, onChange, onResend, disabled = false, receivedAt }: {
+  challenge: Omit<EmailChallenge, 'challenge_token'>; value: SecondFactorProof; onChange: (proof: SecondFactorProof) => void;
+  onResend: () => Promise<void>; disabled?: boolean; receivedAt?: number;
 }) {
-  const remaining = useExpiry(challenge.expires_in);
-  const lifetime = useExpiry(challenge.challenge_expires_in);
-  const cooldown = useExpiry(challenge.resend_after);
+  const remaining = useExpiry(challenge.expires_in, receivedAt);
+  const lifetime = useExpiry(challenge.challenge_expires_in, receivedAt);
+  const cooldown = useExpiry(challenge.resend_after, receivedAt);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   async function resend() {

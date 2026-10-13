@@ -65,6 +65,29 @@ Manual checks for each provider:
 
 ## API configuration
 
+Access tokens stay in memory. Session responses expose `access_token` and
+`token_type`; refresh credentials are delivered only in the host-only,
+httpOnly `nightflex_refresh_token` cookie scoped to `/api/v1/auth`.
+The cookie uses `SameSite=Lax` and `Secure` on HTTPS. It persists until the
+session's absolute deadline (seven days by default); rotation does not extend it.
+
+`POST /api/v1/auth/refresh` and `POST /api/v1/auth/logout` use the cookie,
+no request body, same-origin credentials, and `X-Nightflex-Auth: 1`.
+The backend validates the request origin. Logout is idempotent and returns 204.
+Startup restoration and access-token renewal share one refresh operation;
+Web Locks serialize refresh/logout across tabs, and BroadcastChannel propagates
+logout. Supported browsers must provide these APIs.
+
+Deploy the frontend and auth-service changes together. Legacy refresh tokens in
+sessionStorage/localStorage are deleted without exchange, so existing users
+must sign in again once after the migration. No database migration is required.
+
+Run client concurrency regression tests with `npm test`, then `npm run build`
+and `npm run lint`. Browser checks through the gateway should cover reload and
+browser restart restoration, simultaneous expiry in two tabs, logout during
+refresh, and playback after sign-in. Inspect storage and network responses to
+confirm refresh credentials appear only in the httpOnly cookie.
+
 All frontend API requests use the browser's current origin and go through the
 public gateway. Open the app through its gateway URL; cross-origin API overrides
 are not supported.

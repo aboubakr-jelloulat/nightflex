@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react';
 
-export function useExpiry(seconds: number) {
-  const [deadline] = useState(() => Date.now() + seconds * 1000);
-  const [remaining, setRemaining] = useState(seconds);
+export function useExpiry(seconds: number, receivedAt?: number) {
+  const [initialDeadline] = useState(() => Date.now() + seconds * 1000);
+  const deadline = receivedAt === undefined ? initialDeadline : receivedAt + seconds * 1000;
+  const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
-    const tick = () => setRemaining(Math.max(0, Math.ceil((deadline - Date.now()) / 1000)));
+    const tick = () => setNow(Date.now());
     tick();
     const timer = window.setInterval(tick, 1000);
     return () => window.clearInterval(timer);
   }, [deadline]);
-  return remaining;
+  return Math.max(0, Math.min(seconds, Math.ceil((deadline - now) / 1000)));
 }

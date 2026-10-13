@@ -1,7 +1,7 @@
 from datetime import datetime
 from uuid import uuid4
 
-from sqlalchemy import String, DateTime, Boolean, Text, LargeBinary, func, Uuid, Integer, BigInteger, CheckConstraint
+from sqlalchemy import String, DateTime, Boolean, Text, LargeBinary, func, Uuid, Integer, BigInteger, CheckConstraint, Index
 from sqlalchemy.orm import Mapped, mapped_column
 
 from src.models.base import Base
@@ -28,9 +28,15 @@ class User(Base):
     bio: Mapped[str | None] = mapped_column(Text, nullable=True)
     avatar_data: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
     avatar_content_type: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    terms_version: Mapped[str | None] = mapped_column(String(32))
+    privacy_version: Mapped[str | None] = mapped_column(String(32))
+    policies_accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
     @property
     def has_avatar(self) -> bool:
         return self.avatar_data is not None
+
+
+Index("uq_users_email_lower", func.lower(User.email), unique=True)

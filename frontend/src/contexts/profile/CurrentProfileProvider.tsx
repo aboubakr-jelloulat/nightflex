@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useAuth } from '../../hooks/auth/useAuth';
-import { apiUrl } from '../../lib/client';
+import { apiUrl, ApiError, RefreshError } from '../../lib/client';
 import { userIdFromAccessToken } from '../../modules/browse/api';
 import * as api from '../../modules/profile/api';
 import { CurrentProfileContext } from './CurrentProfileContext';
@@ -57,6 +57,24 @@ function ProfileSession({ enabled, children }: { enabled: boolean; children: Rea
     try {
       await operation();
       return active.current;
+    } catch (cause) {
+      if (!active.current) return false;
+      if ((cause instanceof ApiError && cause.status < 500)
+          || (cause instanceof RefreshError && cause.status === 401)) throw cause;
+      // A timeout/connection failure does not prove that the server rolled back.
+      // Read current state without replaying the write, keeping the save lock held.
+      try {
+        const latest = await api.getProfile();
+        if (!active.current) return false;
+        setProfile(latest);
+        setRevision(crypto.randomUUID());
+      } catch {
+        if (!active.current) return false;
+        setProfile(null);
+        setError('The update could not be confirmed and your profile could not be reloaded. Reload your profile before making another change.');
+        throw new Error('The update could not be confirmed. Reload your profile before trying again.');
+      }
+      throw new Error('The update could not be confirmed and may still complete. Your latest profile has been loaded; review it before trying again.');
     } finally {
       saving.current = false;
       if (active.current) setIsSaving(false);

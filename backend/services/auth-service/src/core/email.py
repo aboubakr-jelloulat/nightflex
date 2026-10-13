@@ -19,9 +19,10 @@ async def send_login_code(to: str, code: str, purpose: str) -> bool:
     """A rejected/ambiguous delivery never authorizes a login or security action."""
     if not login_email_available():
         return False
-    labels = {"login": "sign in", "deletion": "delete your account",
+    labels = {"registration": "complete your registration", "login": "sign in", "deletion": "delete your account",
               "connection": "update your Google connection", "email_change": "change your email",
-              "email_new": "verify your new email"}
+              "email_new": "verify your new email", "enrollment": "enable email verification",
+              "disable": "disable two-step verification"}
     message = EmailMessage()
     message["From"] = settings.SMTP_FROM
     message["To"] = to
@@ -56,7 +57,7 @@ async def send_security_email(to: str, event: str) -> None:
     message["Message-ID"] = make_msgid()
     descriptions = {
         "two_factor_enabled": "Two-factor authentication was enabled.",
-        "two_factor_replaced": "Your authenticator was replaced.",
+        "two_factor_replaced": "Your verification method was changed to email.",
         "two_factor_disabled": "Two-factor authentication was disabled.",
         "email_changed": "Your account email address was changed.",
     }
@@ -98,11 +99,11 @@ def _build_reset_message(to: str, reset_url: str) -> EmailMessage:
     return message
 
 
-async def send_password_reset_email(to: str, token: str) -> None:
-    if not settings.EMAIL_ENABLED:
-        logger.info("password_reset_email status=skipped reason=email_disabled")
-        return
-    reset_url = f"{settings.FRONTEND_URL.rstrip('/')}/reset-password?token={token}"
+async def send_password_reset_email(to: str, token: str) -> bool:
+    if not login_email_available():
+        logger.info("password_reset_email status=skipped reason=email_unavailable")
+        return False
+    reset_url = f"{settings.FRONTEND_URL.rstrip('/')}/reset-password#token={token}"
     message = _build_reset_message(to, reset_url)
     try:
         refused, _ = await aiosmtplib.send(
@@ -115,7 +116,7 @@ async def send_password_reset_email(to: str, token: str) -> None:
             use_tls=settings.SMTP_USE_TLS and settings.SMTP_PORT == 465,
             timeout=15,
         )
-    except (aiosmtplib.SMTPException, OSError) as exc:
+    except (aiosmtplib.SMTPException, OSError, ValueError) as exc:
         # SMTP error text/tracebacks can contain recipient addresses or secrets.
         codes = (
             [response.code for response in exc.recipients]
@@ -127,12 +128,13 @@ async def send_password_reset_email(to: str, token: str) -> None:
                 "password_reset_email status=failed message_id=%s error_type=%s smtp_code=%s",
                 message["Message-ID"], type(exc).__name__, code,
             )
-        return
+        return False
     if refused:
         for response in refused.values():
             logger.error(
                 "password_reset_email status=failed message_id=%s error_type=SMTPRecipientRefused smtp_code=%s",
                 message["Message-ID"], response.code,
             )
-        return
+        return False
     logger.info("password_reset_email status=accepted message_id=%s", message["Message-ID"])
+    return True

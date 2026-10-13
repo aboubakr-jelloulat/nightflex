@@ -1,17 +1,11 @@
 import { BrowserRouter, Routes, Route } from 'react-router-dom';
 import { AuthProvider } from './contexts/auth/AuthContext';
 import { CurrentProfileProvider } from './contexts/profile/CurrentProfileProvider';
-import { useAuth } from './hooks/auth/useAuth';
+import { SessionBoundary } from './components/auth/SessionBoundary';
 import { Layout } from './components/Layout';
 import { modules } from './registry';
 
 function AppRoutes() {
-  const { isRestoring } = useAuth();
-
-  if (isRestoring) {
-    return null;
-  }
-
   const allRoutes = modules.flatMap((m) => m.routes);
 
   return (
@@ -33,9 +27,11 @@ export default function App() {
   return (
     <BrowserRouter>
       <AuthProvider>
+        <SessionBoundary>
         <CurrentProfileProvider>
           <AppRoutes />
         </CurrentProfileProvider>
+        </SessionBoundary>
       </AuthProvider>
     </BrowserRouter>
   );

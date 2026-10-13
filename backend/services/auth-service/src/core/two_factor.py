@@ -18,13 +18,13 @@ def utc(value):
     return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value
 
 
-def keys():
+def keys(serialized=None, active_key=None):
     try:
-        data = json.loads(settings.TWO_FACTOR_KEYS)
+        data = json.loads(settings.TWO_FACTOR_KEYS if serialized is None else serialized)
         if not isinstance(data, dict) or not data:
             raise ValueError()
         result = {key: Fernet(value.encode()) for key, value in data.items() if key and ":" not in key}
-        if len(result) != len(data) or settings.TWO_FACTOR_ACTIVE_KEY not in result:
+        if len(result) != len(data) or (settings.TWO_FACTOR_ACTIVE_KEY if active_key is None else active_key) not in result:
             raise ValueError()
         return result
     except (ValueError, TypeError, AttributeError):
@@ -44,10 +44,6 @@ def decrypt(ciphertext):
         raise HTTPException(503, "Two-factor authentication is temporarily unavailable.") from None
 
 
-def new_secret():
-    return pyotp.random_base32(length=32)
-
-
 def matching_step(secret, code, last_step=None, at=None):
     current = int((at or now()).timestamp()) // 30
     totp = pyotp.TOTP(secret, digits=6, interval=30)
@@ -57,6 +53,3 @@ def matching_step(secret, code, last_step=None, at=None):
             return step
     return None
 
-
-def provisioning_uri(secret, username):
-    return pyotp.TOTP(secret).provisioning_uri(name=username, issuer_name="Nightflex")

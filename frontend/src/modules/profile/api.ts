@@ -1,4 +1,4 @@
-import { apiFetch, apiJson, apiSend, ApiError, RefreshError } from '../../lib/client';
+import { apiFetch, apiJson, apiSend, ApiError, RefreshError, boundedAuthRequest, sessionApiJson } from '../../lib/client';
 import type { SecondFactorProof, SensitiveRequest, EmailChallenge } from '../auth/api';
 
 const API_BASE = '/api/v1/profile';
@@ -17,6 +17,7 @@ export interface Profile {
   username: string;
   email: string;
   is_verified: boolean;
+  email_change_unavailable_reason: string | null;
   first_name: string;
   last_name: string;
   bio: string | null;
@@ -31,9 +32,6 @@ export interface ProfileUpdateRequest {
   first_name?: string;
   last_name?: string;
   bio?: string | null;
-  email?: string;
-  password?: string;
-  second_factor?: SecondFactorProof;
 }
 
 export interface PublicProfile {
@@ -46,15 +44,16 @@ export interface PublicProfile {
   avatar_url: string | null;
 }
 
-export function getProfile(): Promise<Profile> {
-  return apiJson<Profile>(API_BASE, { method: 'GET' });
+export function getProfile(signal?: AbortSignal): Promise<Profile> {
+  return boundedAuthRequest(requestSignal => apiJson<Profile>(API_BASE, { method: 'GET', signal: requestSignal }), signal);
 }
 
 export function updateProfile(data: ProfileUpdateRequest): Promise<Profile> {
-  return apiJson<Profile>(API_BASE, {
+  return boundedAuthRequest(signal => apiJson<Profile>(API_BASE, {
     method: 'PUT',
     body: JSON.stringify(data),
-  });
+    signal,
+  }));
 }
 
 export async function uploadAvatar(file: File): Promise<Profile> {
@@ -63,7 +62,7 @@ export async function uploadAvatar(file: File): Promise<Profile> {
   const formData = new FormData();
   formData.append('file', file);
   try {
-    return await apiSend<Profile>(`${API_BASE}/avatar`, { method: 'POST', body: formData });
+    return await boundedAuthRequest(signal => apiSend<Profile>(`${API_BASE}/avatar`, { method: 'POST', body: formData, signal }));
   } catch (error) {
     if (error instanceof ApiError && error.status === 413) {
       throw new ApiError(413, 'The upload is too large for the server. Please choose a smaller image.');
@@ -73,7 +72,7 @@ export async function uploadAvatar(file: File): Promise<Profile> {
 }
 
 export function deleteAvatar(): Promise<void> {
-  return apiSend<void>(`${API_BASE}/avatar`, { method: 'DELETE' });
+  return boundedAuthRequest(signal => apiSend<void>(`${API_BASE}/avatar`, { method: 'DELETE', signal }));
 }
 
 export class PublicProfileError extends Error {
@@ -86,9 +85,11 @@ export class PublicProfileError extends Error {
 
 export async function getPublicProfileById(userId: string): Promise<PublicProfile> {
   try {
-    const response = await apiFetch(`/api/v1/users/by-id/${encodeURIComponent(userId)}`);
-    if (!response.ok) throw new PublicProfileError(response.status);
-    return response.json();
+    return await boundedAuthRequest(async signal => {
+      const response = await apiFetch(`/api/v1/users/by-id/${encodeURIComponent(userId)}`, { signal });
+      if (!response.ok) throw new PublicProfileError(response.status);
+      return response.json();
+    });
   } catch (error) {
     if (error instanceof RefreshError) throw new PublicProfileError(error.status);
     throw error;
@@ -100,33 +101,46 @@ export interface DeletionStatus {
   password_setup_required: boolean;
   google_connection_required: boolean;
   can_finish: boolean;
+  can_cancel: boolean;
+  phase: 'ready' | 'revoking' | 'revoked' | 'deleting' | 'blocked' | null;
+  expires_in: number;
   csrf_token: string | null;
   cleanup_pending: boolean;
 }
 
 export function getDeletionStatus(): Promise<DeletionStatus> {
-  return apiJson(`${API_BASE}/deletion`, { method: 'GET', cache: 'no-store' });
+  return boundedAuthRequest(signal => apiJson(`${API_BASE}/deletion`, { method: 'GET', cache: 'no-store', signal }));
 }
 
-export function startDeletion(password?: string, secondFactor?: SecondFactorProof): Promise<{ csrf_token: string }> {
-  return apiJson(`${API_BASE}/deletion/start`, { method: 'POST', body: JSON.stringify({ password, second_factor: secondFactor }) });
+export function startDeletion(password: string, secondFactor?: SecondFactorProof): Promise<{ csrf_token: string }> {
+  return sessionApiJson(`${API_BASE}/deletion/start`, { method: 'POST', body: JSON.stringify({ password, second_factor: secondFactor }) });
 }
 
-export function finishDeletion(csrf: string): Promise<void> {
-  return apiJson(`${API_BASE}/deletion/finish`, { method: 'POST', headers: { 'X-Deletion-CSRF': csrf } });
+export function finishDeletion(csrf: string, onConfirmed?: () => void): Promise<void> {
+  return sessionApiJson(`${API_BASE}/deletion/finish`, { method: 'POST', headers: { 'X-Deletion-CSRF': csrf } }, onConfirmed);
+}
+
+export function cancelDeletion(csrf: string): Promise<void> {
+  return sessionApiJson(`${API_BASE}/deletion/cancel`, { method: 'POST', headers: { 'X-Deletion-CSRF': csrf } });
 }
 
 
 export function updateGoogleConnection(verification: SensitiveRequest): Promise<{ authorization_url: string }> {
-  return apiJson('/api/v1/auth/google/connection/start', { method: 'POST', body: JSON.stringify(verification) });
+  return sessionApiJson('/api/v1/auth/google/connection/start', { method: 'POST', body: JSON.stringify(verification) });
 }
 
 export function startEmailChange(email: string, request: SensitiveRequest): Promise<EmailChallenge> {
-  return apiJson(`${API_BASE}/email-change/start`, { method: 'POST', body: JSON.stringify({ email, ...request }) });
+  return boundedAuthRequest(signal => apiJson(`${API_BASE}/email-change/start`, { method: 'POST', body: JSON.stringify({ email, ...request }), signal }));
 }
 
 export function confirmEmailChange(challenge: EmailChallenge, code: string): Promise<Profile> {
-  return apiJson(`${API_BASE}/email-change/confirm`, {
+  return sessionApiJson(`${API_BASE}/email-change/confirm`, {
     method: 'POST', body: JSON.stringify({ challenge_token: challenge.challenge_token, code }),
   });
+}
+
+export function cancelEmailChange(challenge: EmailChallenge): Promise<void> {
+  return boundedAuthRequest(signal => apiJson(`${API_BASE}/email-change/cancel`, {
+    method: 'POST', body: JSON.stringify({ challenge_token: challenge.challenge_token }), signal,
+  }));
 }

@@ -1,8 +1,13 @@
-"""Browser binding for shared login challenges."""
+"""Browser binding for shared login challenges.
+
+Only challenge creation writes this cookie. Older completion/cancellation responses
+must never clear a binding installed by a newer login.
+"""
 import hmac
 from fastapi import HTTPException
-from src.app.oauth import security
+from src.core import browser_security as security
 from src.core.config import settings
+from src.core.browser_security import allowed_origin
 
 COOKIE = "nightflex_2fa_flow"
 PATH = "/api/v1/auth/2fa"
@@ -12,19 +17,9 @@ def csrf(browser):
     return security.csrf_token("two-factor", browser)
 
 
-def allowed_origin(request):
-    return any(security.allowed_request_origin(request.headers.get("origin"), proxy) for proxy in (
-        "", settings.GOOGLE_PROXY_ORIGIN, settings.FACEBOOK_PROXY_ORIGIN, settings.INTRA42_PROXY_ORIGIN))
-
-
 def set_browser(response, browser):
     response.set_cookie(COOKIE, browser, max_age=max(settings.TWO_FACTOR_TTL_SECONDS, settings.EMAIL_CHALLENGE_TTL_SECONDS), path=PATH,
                         httponly=True, secure=security.frontend_origin().startswith("https:"), samesite="lax")
-
-
-def clear_browser(response):
-    response.delete_cookie(COOKIE, path=PATH, httponly=True,
-                          secure=security.frontend_origin().startswith("https:"), samesite="lax")
 
 
 def verify_browser(request):

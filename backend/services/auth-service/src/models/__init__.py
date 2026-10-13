@@ -19,3 +19,5 @@ __all__ = [
 
 from src.models.oauth_login_attempt import OAuthLoginAttempt
 from src.models.deleted_oauth_identity import DeletedOAuthIdentity
+
+from src.models.pending_registration import PendingRegistration
