@@ -366,30 +366,42 @@ export class ApiError extends Error {
   }
 }
 
-/*
-  return access token and refresh token from the memory storage(useState)
-
-  add authorization header to the request if access token is available
-
-  call refresh endpoint to get new access token if the access token is expired and refresh token is available
-
-  call fetch to get the response from the api endpoint and return the response
-
+/**
+ * Fetches data from the API endpoint.
  */
-export async function apiFetch(path: string, init: RequestInit = {}): Promise<Response> {
-  const { accessToken, refreshToken } = getTokens();
+export function apiFetch(path: string, init: RequestInit = {}): Promise<Response> {
+  return authenticatedFetch(path, init);
+}
+
+
+/*
+  get the access token from the getTokens function
+  add authorization header to the request
+  if the response is 401, try to refresh the token and retry the request
+  if the response is still 401, notify the user that the authentication is Invalid
+  
+*/
+async function authenticatedFetch(path: string, init: RequestInit = {}, lockHeld = false): Promise<Response> {
+
+  const { accessToken } = getTokens();
+  const generation = sessionGeneration;
+  const epoch = stored(EPOCH_KEY);
+  if (hasPendingLogout()) throw new Error('Logout is pending. Please retry logout first.');
   const url = apiUrl(path);
   const request = { ...init, credentials: 'same-origin' as RequestCredentials };
   let response = await fetch(url, withAuthorization(request, accessToken));
+
 
   if (generation !== sessionGeneration || epoch !== stored(EPOCH_KEY)) throw new Error('Session changed');
   if (response.status !== 401 || !accessToken) {
     return response;
   }
-
   let refreshed: TokenResponse;
   try {
-    refreshed = await callRefresh(refreshToken); // refresh the access token using the refresh token
+    const current = getTokens().accessToken;
+    refreshed = current && current !== accessToken
+      ? { access_token: current, token_type: 'bearer' }
+      : await (lockHeld ? refreshLocked() : refreshSession());
   } catch (error) {
     if (generation === sessionGeneration && error instanceof RefreshError && error.status === 401) {
       notifyAuthenticationInvalid();
@@ -407,6 +419,14 @@ export async function apiFetch(path: string, init: RequestInit = {}): Promise<Re
     notifyAuthenticationInvalid();
   }
   return response;
+}
+
+export function sessionApiJson<T>(path: string, init: RequestInit = {}, onSuccess?: (result: T) => void): Promise<T> {
+  return sessionRequest(() => boundedAuthRequest(async (signal) => {
+    const headers = new Headers(init.headers);
+    if (init.body) headers.set('Content-Type', 'application/json');
+    return parseResponse<T>(await authenticatedFetch(path, { ...init, headers, signal }, true));
+  }, init.signal), onSuccess);
 }
 
 // apiJson set the content type to application/json if the body is present and the content type is not set 
