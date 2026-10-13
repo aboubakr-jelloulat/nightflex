@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   createComment,
   deleteComment,
@@ -7,6 +7,7 @@ import {
   updateComment,
 } from '../api';
 import { getPublicProfileById, type PublicProfile } from '../../profile/api';
+import { UserProfileHoverCard } from '../../profile/components/UserProfileHoverCard';
 import { ApiError, apiUrl } from '../../../lib/client';
 
 interface Viewer {
@@ -20,6 +21,24 @@ interface CommentsSectionProps {
 }
 
 const MAX_COMMENT_LENGTH = 100;
+const COMMENTS_PAGE_SIZE = 20;
+
+function getNextOffset(page: { items: MovieComment[]; skip: number }, requestedOffset: number): number {
+  const responseOffset = Number.isInteger(page.skip) && page.skip >= 0 ? page.skip : requestedOffset;
+  return responseOffset + page.items.length;
+}
+
+function hasNextPage(page: { items: MovieComment[]; total: number; has_more: boolean }, nextOffset: number): boolean {
+  // `total` makes the client resilient to older responses that omit or
+  // incorrectly calculate `has_more`. An empty page always stops pagination
+  // so a bad response cannot leave the control in an endless loading loop.
+  return page.items.length > 0 && (page.has_more || nextOffset < page.total);
+}
+
+function appendUniqueComments(current: MovieComment[], next: MovieComment[]): MovieComment[] {
+  const commentIds = new Set(current.map((comment) => comment.id));
+  return [...current, ...next.filter((comment) => !commentIds.has(comment.id))];
+}
 
 function needsTruncation(content: string): boolean {
   return content.length > 80 || content.split(/\r?\n/).length > 3;
@@ -53,18 +72,20 @@ function commentActionError(error: unknown, fallback: string): string {
   return fallback;
 }
 
-function CommentAvatar({ username, profile }: { username: string; profile?: PublicProfile }) {
+function CommentAvatar({ userId, username, profile }: { userId: string; username: string; profile?: PublicProfile }) {
   const [imageFailed, setImageFailed] = useState(false);
   const src = profileAvatarUrl(profile);
 
   return (
-    <div className="watch-avatar watch-comment__avatar">
-      {src && !imageFailed ? (
-        <img src={src} alt={`${username}'s profile picture`} onError={() => setImageFailed(true)} />
-      ) : (
-        <span aria-label={`${username}'s profile picture is unavailable`}>{initials(username)}</span>
-      )}
-    </div>
+    <UserProfileHoverCard userId={userId} label={`View ${username}'s profile`}>
+      <div className="watch-avatar watch-comment__avatar">
+        {src && !imageFailed ? (
+          <img src={src} alt={`${username}'s profile picture`} onError={() => setImageFailed(true)} />
+        ) : (
+          <span aria-label={`${username}'s profile picture is unavailable`}>{initials(username)}</span>
+        )}
+      </div>
+    </UserProfileHoverCard>
   );
 }
 
@@ -72,6 +93,8 @@ export function CommentsSection({ tmdbId, viewer }: CommentsSectionProps) {
   const [comments, setComments] = useState<MovieComment[]>([]);
   const [commentProfiles, setCommentProfiles] = useState<Record<string, PublicProfile>>({});
   const [hasMore, setHasMore] = useState(false);
+  const [nextOffset, setNextOffset] = useState(0);
+  const [totalComments, setTotalComments] = useState<number | null>(null);
   const [isLoading, setIsLoading] = useState(Boolean(tmdbId));
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -81,13 +104,22 @@ export function CommentsSection({ tmdbId, viewer }: CommentsSectionProps) {
   const [editingContent, setEditingContent] = useState('');
   const [deleteConfirmingId, setDeleteConfirmingId] = useState<string | null>(null);
   const [expandedComments, setExpandedComments] = useState<Set<string>>(() => new Set());
+  const loadedCommentIds = useRef(new Set<string>());
+  const paginationRequestInFlight = useRef(false);
+  const paginationGeneration = useRef(0);
   const isCommentTooLong = content.length > MAX_COMMENT_LENGTH;
   const isEditTooLong = editingContent.length > MAX_COMMENT_LENGTH;
 
   useEffect(() => {
     let cancelled = false;
+    const requestGeneration = ++paginationGeneration.current;
     setComments([]);
     setHasMore(false);
+    setNextOffset(0);
+    setTotalComments(null);
+    setExpandedComments(new Set());
+    loadedCommentIds.current = new Set();
+    paginationRequestInFlight.current = false;
     setError(null);
 
     if (!tmdbId) {
@@ -96,11 +128,15 @@ export function CommentsSection({ tmdbId, viewer }: CommentsSectionProps) {
     }
 
     setIsLoading(true);
-    void getComments(tmdbId)
+    void getComments(tmdbId, 0, COMMENTS_PAGE_SIZE)
       .then((page) => {
-        if (!cancelled) {
+        if (!cancelled && paginationGeneration.current === requestGeneration) {
+          const pageNextOffset = getNextOffset(page, 0);
           setComments(page.items);
-          setHasMore(page.has_more);
+          setNextOffset(pageNextOffset);
+          setTotalComments(page.total);
+          setHasMore(hasNextPage(page, pageNextOffset));
+          loadedCommentIds.current = new Set(page.items.map((comment) => comment.id));
         }
       })
       .catch(() => {
@@ -146,15 +182,33 @@ export function CommentsSection({ tmdbId, viewer }: CommentsSectionProps) {
   }
 
   const loadMore = async () => {
+    if (isLoadingMore || !hasMore || paginationRequestInFlight.current) return;
+
+    const requestOffset = nextOffset;
+    const requestGeneration = paginationGeneration.current;
+    paginationRequestInFlight.current = true;
     setIsLoadingMore(true);
+    setError(null);
     try {
-      const page = await getComments(tmdbId, comments.length);
-      setComments((current) => [...current, ...page.items]);
-      setHasMore(page.has_more);
+      const page = await getComments(tmdbId, requestOffset, COMMENTS_PAGE_SIZE);
+      if (paginationGeneration.current !== requestGeneration) return;
+
+      const pageNextOffset = getNextOffset(page, requestOffset);
+      loadedCommentIds.current = new Set([
+        ...loadedCommentIds.current,
+        ...page.items.map((comment) => comment.id),
+      ]);
+      setComments((current) => appendUniqueComments(current, page.items));
+      setNextOffset(pageNextOffset);
+      setTotalComments(page.total);
+      setHasMore(hasNextPage(page, pageNextOffset));
     } catch {
-      setError('More comments could not be loaded.');
+      if (paginationGeneration.current === requestGeneration) setError('More comments could not be loaded.');
     } finally {
-      setIsLoadingMore(false);
+      if (paginationGeneration.current === requestGeneration) {
+        paginationRequestInFlight.current = false;
+        setIsLoadingMore(false);
+      }
     }
   };
 
@@ -169,7 +223,8 @@ export function CommentsSection({ tmdbId, viewer }: CommentsSectionProps) {
     setError(null);
     try {
       const comment = await createComment({ tmdbId, content: content.trim() });
-      setComments((current) => [comment, ...current]);
+      setComments((current) => [comment, ...current.filter((currentComment) => currentComment.id !== comment.id)]);
+      setTotalComments((current) => current === null ? null : current + 1);
       setContent('');
     } catch (error) {
       setError(commentActionError(error, 'Your comment could not be posted. Please try again.'));
@@ -198,6 +253,13 @@ export function CommentsSection({ tmdbId, viewer }: CommentsSectionProps) {
     try {
       await deleteComment(commentId);
       setComments((current) => current.filter((comment) => comment.id !== commentId));
+      setTotalComments((current) => current === null ? null : Math.max(0, current - 1));
+      if (loadedCommentIds.current.delete(commentId)) {
+        // Offset pagination is based on server rows, not the visible list.
+        // Move it back when an already loaded row is removed so the next page
+        // does not skip the row that shifts into its place.
+        setNextOffset((current) => Math.max(0, current - 1));
+      }
       setDeleteConfirmingId(null);
     } catch {
       setError('This comment could not be deleted. Please try again.');
@@ -222,12 +284,12 @@ export function CommentsSection({ tmdbId, viewer }: CommentsSectionProps) {
 
       {error && <p className="watch-comments__error" role="alert">{error}</p>}
       <div className="watch-section-heading">
-        <h2 id="comments-heading">Comments {!isLoading && <span className="watch-comment-count">{comments.length}</span>}</h2>
+        <h2 id="comments-heading">Comments {!isLoading && <span className="watch-comment-count">{totalComments ?? comments.length}</span>}</h2>
       </div>
-      {isLoading ? <div className="watch-comments__loading">Loading comments...</div> : comments.length === 0 ? (
+      {isLoading ? <div className="watch-comments__loading" role="status">Loading comments...</div> : comments.length === 0 ? (
         <p className="watch-comments__notice">Be the first to share your thoughts.</p>
       ) : (
-        <div className="watch-comment-list">
+        <div className="watch-comment-list overflow-y-auto" id="movie-comments-list">
           {comments.map((comment) => {
             const canManage = viewer?.id === comment.user_id;
             const isEditing = editingId === comment.id;
@@ -235,7 +297,7 @@ export function CommentsSection({ tmdbId, viewer }: CommentsSectionProps) {
             const isLongComment = needsTruncation(comment.content);
             return (
               <article className="watch-comment" key={comment.id}>
-                <CommentAvatar username={comment.username} profile={commentProfiles[comment.user_id]} />
+                <CommentAvatar userId={comment.user_id} username={comment.username} profile={commentProfiles[comment.user_id]} />
                 <div className="watch-comment__body">
                   <div className="watch-comment__meta"><strong>{comment.username}</strong><span>•</span><time dateTime={comment.created_at}>{commentDate(comment.created_at)}</time></div>
                   {isEditing ? (
@@ -262,12 +324,12 @@ export function CommentsSection({ tmdbId, viewer }: CommentsSectionProps) {
                     {deleteConfirmingId === comment.id ? (
                       <div className="watch-comment__delete-confirm" role="alert">
                         <span>Are you sure you want to delete this comment?</span>
-                        <button type="button" onClick={() => setDeleteConfirmingId(null)}>Cancel</button>
-                        <button className="watch-comment__delete-button" type="button" onClick={() => void removeComment(comment.id)}>Delete</button>
+                        <button className="watch-comment-button watch-comment-button--secondary watch-comment-button--compact" type="button" onClick={() => setDeleteConfirmingId(null)}>Cancel</button>
+                        <button className="watch-comment-button watch-comment-button--primary watch-comment-button--compact" type="button" onClick={() => void removeComment(comment.id)}>Delete</button>
                       </div>
                     ) : <>
-                      <button type="button" onClick={() => { setEditingId(comment.id); setEditingContent(comment.content); }}>Edit</button>
-                      <button type="button" onClick={() => setDeleteConfirmingId(comment.id)}>Delete</button>
+                      <button className="watch-comment-button watch-comment-button--dark watch-comment-button--compact" type="button" onClick={() => { setEditingId(comment.id); setEditingContent(comment.content); }}>Edit</button>
+                      <button className="watch-comment-button watch-comment-button--primary watch-comment-button--compact" type="button" onClick={() => setDeleteConfirmingId(comment.id)}>Delete</button>
                     </>}
                   </div>
                 )}
@@ -276,7 +338,11 @@ export function CommentsSection({ tmdbId, viewer }: CommentsSectionProps) {
           })}
         </div>
       )}
-      {hasMore && <button className="watch-load-more" type="button" onClick={() => void loadMore()} disabled={isLoadingMore}>{isLoadingMore ? 'Loading...' : 'Load more comments'}</button>}
+      {hasMore && (
+        <button className="watch-load-more" type="button" onClick={() => void loadMore()} disabled={isLoadingMore} aria-controls="movie-comments-list">
+          {isLoadingMore ? 'Loading comments...' : 'See more comments'}
+        </button>
+      )}
     </section>
   );
 }

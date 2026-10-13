@@ -7,23 +7,26 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-
 RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential \
-    libpq-dev python3-dev \
+    libpq-dev \
     && rm -rf /var/lib/apt/lists/*
 
 COPY requirements.txt .
 
-RUN pip install --no-cache-dir -r requirements.txt
+RUN pip install --no-cache-dir -r requirements.txt && \
+    rm -rf /usr/local/lib/python3.14/site-packages/pip \
+           /usr/local/lib/python3.14/site-packages/pip-*.dist-info \
+           /usr/local/bin/pip \
+           /usr/local/bin/pip3 \
+           /usr/local/bin/pip3.14
 
-COPY . .
+RUN addgroup --system --gid 1001 nightflex && \
+    adduser --system --uid 1001 --gid 1001 --no-create-home nightflex
 
-RUN addgroup --system --gid 1001 lbobgroup && \
-    adduser --system --uid 1001 --gid 1001 lbobuser && \
-    chown -R lbobuser:lbobgroup /app
+COPY --chown=nightflex:nightflex . .
 
-USER lbobuser
+USER nightflex
 
 EXPOSE 8003
 

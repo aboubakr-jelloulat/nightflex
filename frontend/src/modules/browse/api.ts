@@ -1,4 +1,4 @@
-import { apiJson } from '../../lib/client';
+import { ApiError, apiJson } from '../../lib/client';
 import { normalizeSearchQuery, sanitizeDisplayText } from '../../lib/validation';
 
 const MOVIES_API = '/api/v1/movies';
@@ -425,11 +425,18 @@ export async function getSavedMovies(): Promise<BrowseMovie[]> {
 export async function saveMovie(movie: BrowseMovie): Promise<void> {
   const tmdbId = Number(movie.tmdbId ?? movie.id);
   if (!Number.isSafeInteger(tmdbId) || tmdbId <= 0) throw new Error('SAVE_UNAVAILABLE');
-  await apiJson(`${SAVED_MOVIES_API}/`, {
-    method: 'POST',
-    body: JSON.stringify({ tmdb_id: tmdbId, movie_title: movie.title, movie_poster_path: movie.posterUrl,
-      magnet_uri: movie.magnet, torrent_url: movie.torrentUrl }),
-  });
+  try {
+    await apiJson(`${SAVED_MOVIES_API}/`, {
+      method: 'POST',
+      body: JSON.stringify({ tmdb_id: tmdbId, movie_title: movie.title, movie_poster_path: movie.posterUrl,
+        magnet_uri: movie.magnet, torrent_url: movie.torrentUrl }),
+    });
+  } catch (error) {
+    // Saving is idempotent for the UI: a duplicate means this title is already
+    // saved, often because the initial saved-list request finished after a click.
+    if (error instanceof ApiError && error.status === 409) return;
+    throw error;
+  }
 }
 
 export async function removeSavedMovie(savedMovieId: string): Promise<void> {

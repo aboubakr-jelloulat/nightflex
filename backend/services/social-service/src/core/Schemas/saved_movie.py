@@ -7,8 +7,8 @@ class SavedMovieCreate(BaseModel):
     tmdb_id: int = Field(..., gt=0, description="TMDB Movie ID")
     movie_title: Optional[str] = Field(None, max_length=255)
     movie_poster_path: Optional[str] = Field(None, max_length=255)
-    magnet_uri: Optional[str] = Field(None, description="Magnet URI for streaming")
-    torrent_url: Optional[str] = Field(None, description="Torrent file URL")
+    magnet_uri: Optional[str] = Field(None, max_length=8192, description="Magnet URI for streaming")
+    torrent_url: Optional[str] = Field(None, max_length=8192, description="Torrent file URL")
 
 
 class SavedMovieResponse(BaseModel):

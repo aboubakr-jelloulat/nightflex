@@ -1,9 +1,11 @@
-import os
-import httpx
-from urllib.parse import quote
 from typing import Optional
+from urllib.parse import quote
+
 from dotenv import load_dotenv
+
+from src.core.secrets import get_secret
 from src.core.entities.torrent import Torrent
+from src.infrastructure.external_apis.http_client import get_json
 
 load_dotenv()
 
@@ -12,7 +14,7 @@ _NO_RESULTS_HASH = "0000000000000000000000000000000000000000"
 
 _TRACKERS = [
     "udp://tracker.opentrackr.org:1337/announce",
-    "udp://open.tracker.cl:1337/announce"
+    "udp://open.tracker.cl:1337/announce",
 ]
 
 _TMDB_FIND_URL = "https://api.themoviedb.org/3/find/{imdb_id}"
@@ -21,35 +23,41 @@ _TMDB_IMAGE_BASE = "https://image.tmdb.org/t/p/w500"
 
 class PirateBaySource:
     name = "The Pirate Bay"
-
     MIN_SEEDS = 10
 
     def __init__(self):
-        self.access_token = os.getenv("TMDB_ACCESS_TOKEN")
-
+        self.access_token = get_secret("TMDB_ACCESS_TOKEN")
         if not self.access_token:
             raise RuntimeError("TMDB_ACCESS_TOKEN is not configured")
-    
-    
 
-    async def search(self, client: httpx.AsyncClient, title: str, year: str = None, tmdb_id: str = None) -> Optional[Torrent]:
+        self.headers = {
+            "Authorization": f"Bearer {self.access_token}",
+            "Accept": "application/json",
+        }
+
+    async def search(self, title: str, year: Optional[str] = None, tmdb_id: Optional[str] = None) -> Optional[Torrent]:
         query = f"{title} {year}" if year else title
 
         try:
-            response = await client.get(_SEARCH_URL, params={"q": query}, timeout=10.0)
-            results = response.json()
-        except (httpx.HTTPError, ValueError):
+            results = await get_json(_SEARCH_URL, params={"q": query})
+        except Exception:
             return None
 
-        best = self._pick_best(results, year)
+        if not isinstance(results, list):
+            return None
+
+        best = self._pick_best(results)
         if not best:
             return None
+        if not isinstance(best.get("name"), str):
+            return None
 
-        meta = await self._get_metadata_by_imdb(client, best.get("imdb"))
+        meta = await self._get_metadata_by_imdb(best.get("imdb"))
 
         return Torrent(
             title=best["name"],
             source=self.name,
+            info_hash=best["info_hash"],
             magnet=self._build_magnet(best["name"], best["info_hash"]),
             identifier=best.get("id"),
             size=self._format_size(best.get("size")),
@@ -59,30 +67,24 @@ class PirateBaySource:
             summary=meta["summary"],
             rating=meta["rating"],
             year=meta["year"] or year,
-            tmdb_id=tmdb_id
+            tmdb_id=tmdb_id,
         )
 
-    async def _get_metadata_by_imdb(self, client: httpx.AsyncClient, imdb_id: Optional[str]) -> dict:
+    async def _get_metadata_by_imdb(self, imdb_id: Optional[str]) -> dict:
         default_meta = {"poster": None, "summary": None, "rating": None, "year": None}
-
-        if not imdb_id or not self.access_token:
+        if not isinstance(imdb_id, str) or not imdb_id.startswith("tt") or not imdb_id[2:].isdigit() or not self.access_token:
             return default_meta
 
         try:
-            headers = {
-                "Authorization": f"Bearer {self.access_token}",
-                "Accept": "application/json"
-            }
-            
-            response = await client.get(
+            data = await get_json(
                 _TMDB_FIND_URL.format(imdb_id=imdb_id),
-                params={"external_source": "imdb_id"}, headers=headers, timeout=5.0)
-            
-            if response.status_code != 200:
-                return default_meta
-                
-            data = response.json()
-        except (httpx.HTTPError, ValueError):
+                params={"external_source": "imdb_id"},
+                headers=self.headers,
+            )
+        except Exception:
+            return default_meta
+
+        if not isinstance(data, dict):
             return default_meta
 
         movie_results = data.get("movie_results") or []
@@ -90,6 +92,8 @@ class PirateBaySource:
             return default_meta
 
         first_match = movie_results[0]
+        if not isinstance(first_match, dict):
+            return default_meta
         poster_path = first_match.get("poster_path")
         release_date = first_match.get("release_date")
 
@@ -97,13 +101,24 @@ class PirateBaySource:
             "poster": f"{_TMDB_IMAGE_BASE}{poster_path}" if poster_path else None,
             "summary": first_match.get("overview"),
             "rating": first_match.get("vote_average"),
-            "year": release_date.split("-")[0] if release_date else None
+            "year": release_date.split("-")[0] if release_date else None,
         }
 
-
-    def _pick_best(self, results: list[dict], year: str = None) -> Optional[dict]:
+    def _pick_best(self, results: list[dict]) -> Optional[dict]:
         for r in results:
-            if (r.get("info_hash") and r["info_hash"] != _NO_RESULTS_HASH and self._to_int(r.get("seeders")) > self.MIN_SEEDS and self._to_int(r.get("leechers")) > self.MIN_SEEDS):
+            if not isinstance(r, dict):
+                continue
+            info_hash = r.get("info_hash")
+            seeders = self._to_int(r.get("seeders"))
+            leechers = self._to_int(r.get("leechers"))
+            if (
+                isinstance(info_hash, str)
+                and len(info_hash) == 40
+                and all(character in "0123456789abcdefABCDEF" for character in info_hash)
+                and info_hash != _NO_RESULTS_HASH
+                and seeders is not None and seeders > self.MIN_SEEDS
+                and leechers is not None and leechers > self.MIN_SEEDS
+            ):
                 return r
         return None
 
@@ -123,5 +138,5 @@ class PirateBaySource:
         total_bytes = PirateBaySource._to_int(value)
         if not total_bytes:
             return None
-        gb = total_bytes / (1024 ** 3) # 1 GB = 1024^3  1 MB = 1024^2 
+        gb = total_bytes / (1024 ** 3)
         return f"{gb:.1f} GB" if gb >= 1 else f"{total_bytes / (1024 ** 2):.0f} MB"

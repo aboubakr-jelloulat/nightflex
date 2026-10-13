@@ -1,4 +1,3 @@
-from typing import List, Tuple
 from uuid import UUID
 from fastapi import HTTPException, status
 from src.infrastructure.repositories.comment_repository import CommentRepository

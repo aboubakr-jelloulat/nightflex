@@ -17,6 +17,7 @@ export interface StreamJobStatus {
   progress: number;
   streamable: boolean;
   error: string | null;
+  has_english_subtitle: boolean;
 }
 
 export interface MovieComment {
@@ -50,6 +51,10 @@ export interface WatchHistoryEntry {
   progress_percentage: number;
 }
 
+
+/**
+ * Start streaming a movie by sending a request to the streaming API.
+ */
 export async function startStreaming(movie: BrowseMovie): Promise<StreamJob> {
   if (!movie.tmdbId || (!movie.magnet && !movie.torrentUrl)) {
     throw new Error('STREAM_UNAVAILABLE');
@@ -70,22 +75,40 @@ export async function startStreaming(movie: BrowseMovie): Promise<StreamJob> {
   });
 }
 
+/*
+  Get the URL for streaming a movie by job ID.
+*/
 export function streamUrl(jobId: string): string {
   return apiUrl(`${STREAM_API}/watch/${encodeURIComponent(jobId)}`);
 }
 
+/**
+ * Get the status of a streaming job by job ID.
+ */
 export function getStreamJobStatus(jobId: string): Promise<StreamJobStatus> {
   return apiJson<StreamJobStatus>(`${STREAM_API}/jobs/${encodeURIComponent(jobId)}`);
 }
 
+/**
+ * Get the URL for downloading subtitles for a streaming job by job ID.
+ */
 export function subtitleUrl(jobId: string): string {
   return apiUrl(`${STREAM_API}/subtitles/${encodeURIComponent(jobId)}/english`);
 }
+
+/**
+ * Wait for streaming authorization.
+ * this function will resolve when the user is authorized to stream content.
+ * It will reject if the user is not authorized.
+ */
 
 export function waitForStreamingAuthorization(): Promise<void> {
   return waitForStreamAuthorization();
 }
 
+/**
+ * Get comments for a movie by TMDB ID, with optional pagination parameters.
+ */
 export function getComments(tmdbId: number, offset = 0, limit = 10): Promise<CommentPage> {
   return apiJson<CommentPage>(`${COMMENTS_API}/movie/${tmdbId}?offset=${offset}&limit=${limit}`);
 }
@@ -115,7 +138,7 @@ export function deleteComment(commentId: string): Promise<void> {
 
 export async function getExistingWatchHistory(tmdbId: number): Promise<WatchHistoryEntry | null> {
   try {
-    return await apiJson<WatchHistoryEntry>(`${WATCH_HISTORY_API}/me/movie/${tmdbId}`);
+    return await apiJson<WatchHistoryEntry | null>(`${WATCH_HISTORY_API}/me/movie/${tmdbId}`);
   } catch (error) {
     // A missing record is normal before the first progress checkpoint.
     if (error instanceof ApiError && error.status === 404) return null;
@@ -145,6 +168,20 @@ export function createWatchHistory(data: {
       movie_duration_seconds: data.durationSeconds,
       completed: data.completed,
     }),
+  }).catch(async (error: unknown) => {
+    // A previous playback event or another tab may have created the row first.
+    // Recover the row and update progress instead of leaving persistence stuck
+    // in a repeated 409-conflict loop.
+    if (error instanceof ApiError && error.status === 409) {
+      const existing = await getExistingWatchHistory(data.tmdbId);
+      if (existing) {
+        return updateWatchHistory(existing.id, {
+          progressSeconds: data.progressSeconds,
+          completed: data.completed,
+        });
+      }
+    }
+    throw error;
   });
 }
 
