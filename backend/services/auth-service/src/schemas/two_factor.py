@@ -10,9 +10,12 @@ class Proof(BaseModel):
     code: str = Field(pattern=r"^[0-9]{6}$")
     challenge_token: str | None = Field(default=None, min_length=32, max_length=128)
 
-class SensitiveRequest(BaseModel):
+class PasswordConfirmation(BaseModel):
     model_config = ConfigDict(extra="forbid")
     password: str = Field(min_length=1, max_length=128)
+
+
+class SensitiveRequest(PasswordConfirmation):
     second_factor: Proof | None = None
 
 
@@ -43,7 +46,7 @@ class EmailChallengeResponse(BaseModel):
 
 class SecurityChallengeRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    purpose: Literal["deletion", "connection", "email_change", "disable"]
+    purpose: Literal["deletion", "connection", "email_change"]
     target_email: EmailStr | None = None
 
     @field_validator("target_email")

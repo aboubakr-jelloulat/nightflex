@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Literal
 
 import httpx
-from src.schemas.legal import require_policy_acceptance, TERMS_VERSION, PRIVACY_VERSION
+from src.schemas.legal import require_policy_acceptance
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import RedirectResponse
 from sqlalchemy import delete, func, select, update, tuple_
@@ -16,7 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.core import browser_security as security
 from src.app.oauth import profile, linking
 from src.app.oauth.providers.base import Provider
-from src.app import two_factor, signup_codes, email_codes
+from src.app import two_factor
 from src.core.two_factor import utc
 from src.schemas.two_factor import ChallengeResponse, SensitiveRequest
 from src.core.rate_limit import source_limit, quota
@@ -34,8 +34,7 @@ from src.schemas.auth import TokenResponse
 from src.app.auth import IssuedSession
 from src.core.session_cookie import session_response
 from src.core.password_policy import validate_new_password
-from src.schemas.oauth import OAuthSession, OAuthFinish, OAuthEmailChallenge
-from src.schemas.registration import RegistrationCode
+from src.schemas.oauth import OAuthSession, OAuthFinish
 
 FLOW_TTL_SECONDS = 600
 
@@ -77,7 +76,7 @@ def build_router(provider: Provider) -> APIRouter:
         query = select(OAuthLoginAttempt).where(
             OAuthLoginAttempt.provider == provider.key,
             OAuthLoginAttempt.browser_hash == hash_token(browser_token(request)),
-            OAuthLoginAttempt.phase.in_(["ready", "linking", "email_pending"]), OAuthLoginAttempt.source != "connection",
+            OAuthLoginAttempt.phase.in_(["ready", "linking"]), OAuthLoginAttempt.source != "connection",
             OAuthLoginAttempt.expires_at > now(),
         )
         if lock:
@@ -310,16 +309,11 @@ def build_router(provider: Provider) -> APIRouter:
         return response
 
 
-    def email_challenge(request, attempt):
-        return OAuthEmailChallenge(csrf_token=security.csrf_token(provider.key, browser_token(request)),
-                                   **signup_codes.details(attempt))
-
-
     async def create_account(session, attempt):
         avatar = await profile.import_avatar(attempt.picture_url, validate_url=provider.allowed_picture_url)
         user = await profile.create_user(session, email=attempt.email, first_name=attempt.first_name or "",
             last_name=attempt.last_name or "", avatar=avatar, password_hash=attempt.password_hash,
-            username_seed=attempt.username_seed, is_verified=True)
+            username_seed=attempt.username_seed, is_verified=attempt.email_verified)
         user.terms_version = attempt.terms_version
         user.privacy_version = attempt.privacy_version
         user.policies_accepted_at = attempt.policies_accepted_at
@@ -329,65 +323,16 @@ def build_router(provider: Provider) -> APIRouter:
         return user, link
 
 
-    async def email_attempt(request, session):
-        require_csrf(request)
-        attempt = await ready_attempt(request, session, lock=True)
-        if attempt.phase != "email_pending":
-            raise HTTPException(409, "Email verification is not pending. Restart sign-in.")
-        if attempt.attempts >= settings.TWO_FACTOR_MAX_ATTEMPTS:
-            raise HTTPException(429, "Too many incorrect codes. Start sign-in again later.")
-        if await invalidated_oauth_attempt(session, provider.key, attempt.subject, attempt.started_at):
-            raise HTTPException(409, "Account security changed. Restart sign-in.")
-        return attempt
-
-
-    @router.post("/email/resend", response_model=OAuthEmailChallenge, dependencies=[Depends(source_limit)])
-    async def resend_email(request: Request, session: AsyncSession = Depends(get_db)):
-        attempt = await email_attempt(request, session)
-        delivered = await signup_codes.send(session, attempt, purpose="oauth-signup:" + provider.key)
-        await session.commit()
-        if not delivered:
-            raise HTTPException(503, "Could not send your verification code. Please retry later.",
-                headers={"Retry-After": str(settings.EMAIL_CODE_RESEND_SECONDS)})
-        return email_challenge(request, attempt)
-
-
-    @router.post("/email/verify", response_model=TokenResponse, dependencies=[Depends(source_limit)])
-    async def verify_email(payload: RegistrationCode, request: Request, response: Response,
-                           session: AsyncSession = Depends(get_db)):
-        attempt = await email_attempt(request, session)
-        if (attempt.policies_accepted_at is None or attempt.terms_version != TERMS_VERSION
-                or attempt.privacy_version != PRIVACY_VERSION):
-            raise HTTPException(409, "Policies changed. Restart sign-in to review them.")
-        await signup_codes.verify(session, attempt, payload.code, purpose="oauth-signup:" + provider.key)
-        if await email_exists(session, attempt.email) or await linked_user(session, attempt.subject) is not None:
-            raise HTTPException(409, "An account or provider link now exists. Restart sign-in using your existing account.")
-        if provider.retains_credential and not attempt.provider_credential:
-            raise HTTPException(409, "Provider connection is incomplete. Restart sign-in.")
-        try:
-            user, _ = await create_account(session, attempt)
-            tokens = await two_factor.complete_primary(session, user,
-                ["oauth:" + provider.key, "pwd", "email_verification"], request, response)
-            await session.delete(attempt)
-            await session.commit()
-        except (IntegrityError, ValueError):
-            await session.rollback()
-            raise HTTPException(409, "Account creation conflicted with another request. Restart sign-in.") from None
-        return session_response(response, tokens)
-
-
-    @router.get("/session", response_model=OAuthSession | OAuthEmailChallenge, dependencies=[Depends(source_limit)])
+    @router.get("/session", response_model=OAuthSession, dependencies=[Depends(source_limit)])
     async def current_session(request: Request, session: AsyncSession = Depends(get_db)):
         attempt = await ready_attempt(request, session)
-        if attempt.phase == "email_pending":
-            return email_challenge(request, attempt)
         user = await completion_user(session, attempt)
         mode = ("link_account" if attempt.phase == "linking" else "register" if user is None
                 else "set_password" if user.password_hash is None else "sign_in")
         return OAuthSession(csrf_token=security.csrf_token(provider.key, browser_token(request)), mode=mode)
 
 
-    @router.post("/finish", response_model=TokenResponse | ChallengeResponse | OAuthEmailChallenge, dependencies=[Depends(source_limit)])
+    @router.post("/finish", response_model=TokenResponse | ChallengeResponse, dependencies=[Depends(source_limit)])
     async def finish(request: Request, response: Response, payload: OAuthFinish | None = None,
                      session: AsyncSession = Depends(get_db)):
         require_configuration()
@@ -395,9 +340,6 @@ def build_router(provider: Provider) -> APIRouter:
         attempt = await ready_attempt(request, session)
         user = await completion_user(session, attempt, lock=True)
         attempt = await ready_attempt(request, session, lock=True)
-        if attempt.phase == "email_pending":
-            # A retry/restoration must not change the saved password or send another code.
-            return email_challenge(request, attempt)
         if await invalidated_oauth_attempt(session, provider.key, attempt.subject, attempt.started_at):
             raise HTTPException(409, f"Please start a new {provider.label} sign-in after account deletion.")
         if user is None:
@@ -435,8 +377,6 @@ def build_router(provider: Provider) -> APIRouter:
             except ValueError as exc:
                 raise HTTPException(400, str(exc)) from exc
             if user is None:
-                if not attempt.email_verified:
-                    email_codes.available()
                 await quota(session, "registration-start:" + attempt.email.lower(), settings.EMAIL_CODE_SEND_LIMIT)
             password_hash = await asyncio.to_thread(hash_password, payload.password)
         elif payload is not None and (payload.password is not None or payload.password_confirm is not None):
@@ -447,17 +387,6 @@ def build_router(provider: Provider) -> APIRouter:
                 attempt.terms_version = payload.terms_version
                 attempt.privacy_version = payload.privacy_version
                 attempt.policies_accepted_at = now()
-                if not attempt.email_verified:
-                    attempt.phase = "email_pending"
-                    attempt.expires_at = min(utc(attempt.expires_at), now() + timedelta(seconds=settings.EMAIL_CHALLENGE_TTL_SECONDS))
-                    delivered = await signup_codes.send(session, attempt, purpose="oauth-signup:" + provider.key)
-                    # Commit the draft/cooldown even on delivery failure so it can be restored/resend.
-                    await session.commit()
-                    if not delivered:
-                        raise HTTPException(503, "Could not send your verification code. Restore verification and retry sending.",
-                            headers={"Retry-After": str(settings.EMAIL_CODE_RESEND_SECONDS)})
-                    response.status_code = 202
-                    return email_challenge(request, attempt)
                 user, link = await create_account(session, attempt)
             elif password_hash is not None:
                 user.password_hash = password_hash

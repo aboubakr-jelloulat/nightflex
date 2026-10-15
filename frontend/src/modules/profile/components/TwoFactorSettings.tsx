@@ -7,7 +7,6 @@ import { Button } from '../../../components/auth/Button';
 import { Input } from '../../../components/auth/Input';
 import { Alert } from '../../../components/auth/Alert';
 import { Switch } from '../../../components/auth/Switch';
-import { SecondFactorInput } from '../../../components/auth/SecondFactorInput';
 import { EmailCodeInput } from '../../../components/auth/EmailCodeInput';
 import { emptyProof, validProof } from '../../auth/twoFactor';
 
@@ -30,7 +29,7 @@ export function TwoFactorSettings({ status, statusError, onRefresh }: {
     setAction(null); setPassword(''); setProof(emptyProof()); setChallenge(null); setError(null); setTerminal(false);
   }
   function start(next: Action) {
-    reset(); setProof(emptyProof(next === 'disable' && status?.method === 'email' ? 'email_code' : 'totp')); setAction(next);
+    reset(); setAction(next);
   }
   async function run(work: () => Promise<void>) {
     if (submitting.current || cooldown) return;
@@ -54,18 +53,14 @@ export function TwoFactorSettings({ status, statusError, onRefresh }: {
     setChallenge(next); setProof({ method: 'email_code', code: '', challenge_token: next.challenge_token });
   }
   const enrollmentConfirm = action === 'enable' && challenge !== null;
-  const needsProof = enrollmentConfirm || action === 'disable' || status?.method === 'totp';
-  const ready = !terminal && (!needsProof || validProof(proof)) && (enrollmentConfirm || !!password);
+  const ready = !terminal && (action === 'disable' ? !!password : !enrollmentConfirm || validProof(proof));
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (!action || !status || !ready) return;
     await run(async () => {
       if (enrollmentConfirm) await updated(await api.confirmEmailEnrollment(challenge!, proof.code.trim()));
-      else {
-        const request = { password, ...(needsProof ? { second_factor: { ...proof, code: proof.code.trim() } } : {}) };
-        if (action === 'disable') await updated(await api.disableTwoFactor(request));
-        else { receive(await api.startEmailEnrollment(request)); setPassword(''); }
-      }
+      else if (action === 'disable') await updated(await api.disableTwoFactor({ password }));
+      else receive(await api.startEmailEnrollment());
     });
   }
   function cancel() {
@@ -90,15 +85,13 @@ export function TwoFactorSettings({ status, statusError, onRefresh }: {
     {cooldown > 0 && <p role="status">Try again in {cooldown}s.</p>}
     {action && <form onSubmit={event => { void submit(event); }} className="space-y-4">
       <h3 className="font-semibold">{action === 'disable' ? 'Disable two-step verification' : 'Enable email verification'}</h3>
-      <p className="text-sm text-[#9A9AA0]">Confirm your identity to continue. Other sessions will be signed out after the change.</p>
+      <p className="text-sm text-[#9A9AA0]">{action === 'disable' ? 'Enter your password to disable two-step verification.' : 'Confirm the code sent to your email to enable two-step verification.'} Other sessions will be signed out after the change.</p>
       {terminal ? <Alert variant="error">This verification cannot continue. Cancel and start again.</Alert> : <>
-        {!enrollmentConfirm && <Input label="Current password" type="password" autoComplete="current-password" required maxLength={128}
+        {action === 'disable' && <Input label="Current password" type="password" autoComplete="current-password" required maxLength={128}
           disabled={busy} value={password} onChange={event => setPassword(event.target.value)} />}
         {challenge ? <EmailCodeInput key={`${challenge.challenge_token}:${challenge.generation}`} challenge={challenge} value={proof}
           onChange={setProof} disabled={busy || cooldown > 0} onResend={() => run(async () => receive(await api.resendSecurityChallenge(challenge)))} />
-          : action === 'disable' && status?.method === 'email' ? <Button type="button" variant="secondary" disabled={busy || cooldown > 0}
-            onClick={() => { void run(async () => receive(await api.startSecurityChallenge('disable'))); }}>Send verification code</Button>
-          : needsProof && <SecondFactorInput value={proof} onChange={setProof} disabled={busy} />}
+          : null}
         <Button type="submit" isLoading={busy} disabled={!ready || busy || cooldown > 0}>{enrollmentConfirm ? 'Confirm and enable' : action === 'disable' ? 'Confirm and disable' : 'Continue'}</Button>
       </>}
       <Button type="button" variant="secondary" disabled={busy} onClick={cancel}>Cancel</Button>

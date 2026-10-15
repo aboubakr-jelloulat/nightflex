@@ -15,7 +15,7 @@ from src.models.two_factor_operation import TwoFactorOperation
 from src.models.user import User
 from src.routes.profile import get_current_user
 from src.schemas.auth import TokenResponse
-from src.schemas.two_factor import (SensitiveRequest, StatusResponse, VerifyRequest, ChallengeTokenRequest,
+from src.schemas.two_factor import (PasswordConfirmation, StatusResponse, VerifyRequest, ChallengeTokenRequest,
     EmailChallengeResponse, SecurityChallengeRequest, EmailCodeConfirmation)
 
 
@@ -35,11 +35,11 @@ def check_origin(request):
 
 
 @router.post("/enable/start", response_model=EmailChallengeResponse)
-async def enable_start(payload: SensitiveRequest, request: Request,
+async def enable_start(request: Request,
                        user: User = Depends(get_current_user), session: AsyncSession = Depends(get_db)):
     check_origin(request)
     claims = decode_access_token(request.headers["authorization"].split()[1])
-    return await flow.start_email_enrollment(session, user, claims, payload)
+    return await flow.start_email_enrollment(session, user, claims)
 
 
 @router.post("/enable/confirm", response_model=TokenResponse)
@@ -80,7 +80,7 @@ async def resend_security(payload: ChallengeTokenRequest, request: Request,
     check_origin(request)
     candidate = await session.scalar(select(TwoFactorOperation).where(
         TwoFactorOperation.token_hash == hash_token(payload.challenge_token), TwoFactorOperation.user_id == user.id))
-    if candidate is None or candidate.purpose not in {"deletion", "connection", "email_change", "email_new", "disable", "enrollment"}:
+    if candidate is None or candidate.purpose not in {"deletion", "connection", "email_change", "email_new", "enrollment"}:
         raise HTTPException(410, "Verification is no longer valid. Start again.")
     _, operation = await flow.get_operation(session, payload.challenge_token, candidate.purpose, user)
     await email_codes.send(session, user, operation)
@@ -101,7 +101,7 @@ async def resend_login(payload: ChallengeTokenRequest, request: Request, session
 
 
 @router.post("/disable", response_model=TokenResponse)
-async def disable(payload: SensitiveRequest, request: Request, response: Response,
+async def disable(payload: PasswordConfirmation, request: Request, response: Response,
                   user: User = Depends(get_current_user), session: AsyncSession = Depends(get_db)):
     check_origin(request)
     claims = decode_access_token(request.headers["authorization"].split()[1])

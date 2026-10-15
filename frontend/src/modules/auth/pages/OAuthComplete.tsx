@@ -7,17 +7,15 @@ import { AuthLayout } from '../../../components/auth/AuthLayout';
 import { Alert } from '../../../components/auth/Alert';
 import { Input } from '../../../components/auth/Input';
 import { Button } from '../../../components/auth/Button';
-import { RegistrationVerification } from '../../../components/auth/RegistrationVerification';
 import { ApiError } from '../../../lib/client';
 import { useExpiry } from '../../../hooks/auth/useExpiry';
 import { TwoFactorChallengeForm } from '../../../components/auth/TwoFactorChallengeForm';
 import { validatePassword, validatePasswordConfirm } from '../../../lib/validation';
 import { oauthProviders } from '../providers';
-import { cancelOAuthLogin, finishOAuthLogin, getOAuthSession, resendOAuthEmail, verifyOAuthEmail, isTwoFactorChallenge, type OAuthProvider, type OAuthSession, type OAuthResult, type OAuthEmailChallenge, type TokenResponse, type TwoFactorChallenge } from '../api';
+import { cancelOAuthLogin, finishOAuthLogin, getOAuthSession, isTwoFactorChallenge, type OAuthProvider, type OAuthSession, type OAuthResult, type TokenResponse, type TwoFactorChallenge } from '../api';
 
 type Completion =
   | { step: 'password'; session: OAuthSession }
-  | { step: 'email'; session: OAuthEmailChallenge }
   | { step: 'verification'; challenge: TwoFactorChallenge }
   | { step: 'authenticated'; tokens: TokenResponse };
 type Step = Exclude<Completion, { step: 'authenticated' }>
@@ -26,7 +24,6 @@ type Step = Exclude<Completion, { step: 'authenticated' }>
   | { step: 'failed'; message: string };
 
 function completed(tokens: OAuthResult): Completion {
-  if ('mode' in tokens) return { step: 'email', session: tokens };
   return isTwoFactorChallenge(tokens)
     ? { step: 'verification', challenge: tokens }
     : { step: 'authenticated', tokens };
@@ -59,7 +56,7 @@ export function OAuthComplete({ provider }: { provider: OAuthProvider }) {
     let active = true;
     // Share initialization and automatic completion across Strict Mode replays.
     pending.current ??= getOAuthSession(provider).then(async (session): Promise<Completion> =>
-      session.mode === 'verify_email' ? { step: 'email', session } : session.mode !== 'sign_in' ? { step: 'password', session }
+      session.mode !== 'sign_in' ? { step: 'password', session }
         : completed(await finishOAuthLogin(provider, session.csrf_token)));
     void pending.current.then((result) => {
       if (!active) return;
@@ -99,14 +96,6 @@ export function OAuthComplete({ provider }: { provider: OAuthProvider }) {
       if (err instanceof ApiError && ['attempt_expired', 'restart_required', 'attempt_exhausted', 'request_rejected'].includes(err.code ?? '')) {
         setPassword(''); setConfirm(''); setState({ step: 'failed', message: err.message });
       } else {
-        // A send/response failure may have committed a pending draft. Restore only; never replay finish.
-        try {
-          if (err instanceof ApiError && err.status < 500) throw err;
-          const restored = await getOAuthSession(provider);
-          if (mounted.current && restored.mode === 'verify_email') {
-            setPassword(''); setConfirm(''); setState({ step: 'email', session: restored });
-          }
-        } catch { /* Keep the original error; the user can restart safely. */ }
         if (mounted.current) setError(err instanceof Error ? err.message : 'Could not complete sign-in. Please try again.');
       }
     } finally { submitting.current = false; if (mounted.current) setBusy(false); }
@@ -126,17 +115,6 @@ export function OAuthComplete({ provider }: { provider: OAuthProvider }) {
 
   if (isAuthenticated) return <Navigate to="/dashboard" replace />;
   if (state.step === 'processing' || state.step === 'redirecting') return <AuthLayout pending />;
-  if (state.step === 'email') return <AuthLayout>
-    {error && <Alert variant="error">{error}</Alert>}
-    <RegistrationVerification key={state.session.csrf_token} session={state.session} restartLabel="Cancel and restart sign-in"
-      onVerified={acceptSession} onBack={() => { window.location.replace('/login'); }}
-      operations={{
-        load: async () => { const current = await getOAuthSession(provider); return current.mode === 'verify_email' ? current : null; },
-        verify: (csrf, code) => verifyOAuthEmail(provider, csrf, code),
-        resend: async (csrf) => { const next = await resendOAuthEmail(provider, csrf); setError(null); return next; },
-        cancel: (csrf) => cancelOAuthLogin(provider, csrf),
-      }} />
-  </AuthLayout>;
   if (state.step === 'verification') return <AuthLayout><TwoFactorChallengeForm key={state.challenge.challenge_token} challenge={state.challenge}
     onVerified={acceptSession} onCancel={() => { window.location.replace('/login'); }} /></AuthLayout>;
   if (state.step === 'failed') return <AuthLayout>

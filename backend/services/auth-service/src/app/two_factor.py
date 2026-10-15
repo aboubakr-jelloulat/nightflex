@@ -90,10 +90,14 @@ async def verify_factor(session, user, proof, operation=None, *, purpose=None, t
     await failed(session, user, operation)
 
 
-async def verify_sensitive(session, user, password, proof=None, *, purpose=None, target_email=None):
+async def verify_management_password(session, user, password):
     await quota(session, "failure:" + str(user.id), settings.TWO_FACTOR_ACCOUNT_LIMIT, charge=False)
     if not password or user.password_hash is None or not await asyncio.to_thread(verify_password, password, user.password_hash):
         await failed(session, user)
+
+
+async def verify_sensitive(session, user, password, proof=None, *, purpose=None, target_email=None):
+    await verify_management_password(session, user, password)
     methods = ["pwd"]
     if user.is_2fa_enabled:
         methods.append(await verify_factor(session, user, proof, purpose=purpose, target_email=target_email))
@@ -191,7 +195,8 @@ async def disable(session, user, claims, payload):
     await available(session, user)
     if not user.is_2fa_enabled:
         raise HTTPException(409, "Two-factor authentication is not enabled.")
-    methods = await verify_sensitive(session, user, payload.password, payload.second_factor, purpose="disable")
+    await verify_management_password(session, user, payload.password)
+    methods = ["pwd"]
     authentication = continued_authentication(user, methods, claims["auth_time"])
     user.is_2fa_enabled = False
     user.two_factor_method = None
@@ -243,7 +248,7 @@ def continued_authentication(user, methods, timestamp):
     return authentication
 
 
-async def start_email_enrollment(session, user, claims, payload):
+async def start_email_enrollment(session, user, claims):
     from src.app import email_codes
     await available(session, user)
     if not settings.TWO_FACTOR_ENROLLMENT_ENABLED:
@@ -251,7 +256,7 @@ async def start_email_enrollment(session, user, claims, payload):
     if user.two_factor_method == "email":
         raise HTTPException(409, "Email verification is already enabled.")
     email_codes.available()
-    methods = await verify_sensitive(session, user, payload.password, payload.second_factor)
+    methods = claims["amr"]
     authentication = continued_authentication(user, methods, claims["auth_time"])
     token, operation = await email_codes.create(session, user, "enrollment", methods)
     operation.authenticated_at = authentication.authenticated_at
@@ -265,9 +270,10 @@ async def confirm_email_enrollment(session, user, payload):
     if user.two_factor_method == "email":
         raise HTTPException(409, "Email verification is already enabled.")
     methods = operation.methods.split(",")
-    if "pwd" not in methods or (user.two_factor_method == "totp" and "otp" not in methods):
+    if not {"pwd", "oauth:google", "oauth:facebook", "oauth:42"}.intersection(methods):
         raise HTTPException(410, "Restart enrollment and verify your current protection.")
-    authentication = continued_authentication(user, ["pwd", "email_code"], int(crypto.utc(operation.authenticated_at).timestamp()))
+    methods = [method for method in methods if method not in {"otp", "email_code"}] + ["email_code"]
+    authentication = continued_authentication(user, methods, int(crypto.utc(operation.authenticated_at).timestamp()))
     await email_codes.verify(session, user, operation, payload.code)
     replacing = user.two_factor_method == "totp"
     user.is_2fa_enabled = True
@@ -276,7 +282,7 @@ async def confirm_email_enrollment(session, user, payload):
     user.two_factor_last_step = None
     user.two_factor_enabled_at = crypto.now()
     await invalidate(session, user)
-    tokens = await issue_token_pair(session, user, Authentication.fresh(user, ["pwd", "email_code"], authentication.authenticated_at))
+    tokens = await issue_token_pair(session, user, Authentication.fresh(user, methods, authentication.authenticated_at))
     event(session, user, "two_factor_replaced" if replacing else "two_factor_enabled")
     await commit(session)
     return tokens

@@ -104,10 +104,7 @@ export function refresh(): Promise<TokenResponse> {
   return refreshSession();
 }
 
-export interface OAuthEmailChallenge extends Omit<RegistrationSession, 'registration'> {
-  mode: 'verify_email';
-}
-export type OAuthResult = LoginResponse | OAuthEmailChallenge;
+export type OAuthResult = LoginResponse;
 
 export interface OAuthSession {
   csrf_token: string;
@@ -119,7 +116,7 @@ function oauthRequest<T>(provider: OAuthProvider, path: string, init: RequestIni
   return publicAuthRequest<T>(`${API_BASE}/${provider}/${path}`, init);
 }
 
-export function getOAuthSession(provider: OAuthProvider): Promise<OAuthSession | OAuthEmailChallenge> {
+export function getOAuthSession(provider: OAuthProvider): Promise<OAuthSession> {
   return oauthRequest(provider, 'session');
 }
 
@@ -127,18 +124,6 @@ export function finishOAuthLogin(provider: OAuthProvider, csrfToken: string, pas
   return sessionRequest(() => oauthRequest<OAuthResult>(provider, 'finish', {
     method: 'POST', headers: { [oauthProviders[provider].csrfHeader]: csrfToken, 'Content-Type': 'application/json' },
     body: passwords ? JSON.stringify(passwords) : undefined,
-  }));
-}
-
-export function resendOAuthEmail(provider: OAuthProvider, csrfToken: string): Promise<OAuthEmailChallenge> {
-  return oauthRequest(provider, 'email/resend', {
-    method: 'POST', headers: { [oauthProviders[provider].csrfHeader]: csrfToken },
-  });
-}
-
-export function verifyOAuthEmail(provider: OAuthProvider, csrfToken: string, code: string): Promise<TokenResponse> {
-  return sessionRequest(() => oauthRequest(provider, 'email/verify', {
-    method: 'POST', headers: { [oauthProviders[provider].csrfHeader]: csrfToken }, body: JSON.stringify({ code }),
   }));
 }
 
@@ -193,7 +178,7 @@ export interface EmailChallenge {
   generation: number;
 }
 
-export type SecurityPurpose = 'deletion' | 'connection' | 'email_change' | 'disable';
+export type SecurityPurpose = 'deletion' | 'connection' | 'email_change';
 
 export interface SensitiveRequest {
   password: string;
@@ -233,8 +218,8 @@ export function getTwoFactorStatus(): Promise<TwoFactorStatus> {
   return boundedAuthRequest(signal => apiJson(`${API_BASE}/2fa/status`, { cache: 'no-store', signal }));
 }
 
-export function startEmailEnrollment(request: SensitiveRequest): Promise<EmailChallenge> {
-  return boundedAuthRequest(signal => apiJson(`${API_BASE}/2fa/enable/start`, { method: 'POST', body: JSON.stringify(request), signal }));
+export function startEmailEnrollment(): Promise<EmailChallenge> {
+  return boundedAuthRequest(signal => apiJson(`${API_BASE}/2fa/enable/start`, { method: 'POST', signal }));
 }
 
 export function confirmEmailEnrollment(challenge: EmailChallenge, code: string): Promise<TokenResponse> {
@@ -268,7 +253,7 @@ export function resendLoginChallenge(challenge: TwoFactorChallenge): Promise<Ema
   });
 }
 
-export function disableTwoFactor(request: SensitiveRequest): Promise<TokenResponse> {
+export function disableTwoFactor(request: { password: string }): Promise<TokenResponse> {
   return sessionApiJson(`${API_BASE}/2fa/disable`, {
     method: 'POST', cache: 'no-store', body: JSON.stringify(request),
   });
