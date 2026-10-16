@@ -35,6 +35,8 @@ export function DeleteProfile({ onOpen, twoFactorStatus }: { onOpen: () => void;
   const lifetime = useExpiry(status?.expires_in ?? 0, receivedAt);
   const resumable = mode === 'delete' && status?.can_finish && lifetime > 0 && !!status.csrf_token;
   const protectedAccount = twoFactorStatus?.enabled ?? null;
+  const needsFactor = mode === 'connection' && protectedAccount === true;
+  const factorReady = mode === 'delete' || (protectedAccount !== null && (!protectedAccount || validProof(proof)));
   const blocked = busy || loading || factorBusy;
   const current = (id: number) => mounted.current && generation.current === id;
 
@@ -84,22 +86,15 @@ export function DeleteProfile({ onOpen, twoFactorStatus }: { onOpen: () => void;
     if (busyRef.current || factorPending.current) return;
     closed(); dialog.current?.close();
   }
-  async function checkStatus() {
-    if (busyRef.current || factorPending.current || loading || cooldown) return;
-    const id = ++generation.current;
-    setError(null);
-    try { await load(id); if (current(id)) outcomeNotice(false); }
-    catch (err) { if (current(id)) showError(err); }
-  }
   async function confirm() {
     if (!status || busyRef.current || factorPending.current || loading || cooldown || reauthenticate) return;
-    if (!resumable && (!password || protectedAccount === null || (protectedAccount && !validProof(proof)))) return;
+    if (!resumable && (!password || !factorReady)) return;
     if (status.password_setup_required || (mode === 'delete' && status.google_connection_required)) return;
     const id = generation.current;
     busyRef.current = true; setBusy(true); setError(null); setNotice(null);
     let finishing = false;
     try {
-      const secondFactor = protectedAccount ? { ...proof, code: proof.code.trim() } : undefined;
+      const secondFactor = needsFactor ? { ...proof, code: proof.code.trim() } : undefined;
       if (mode === 'connection') {
         const result = await api.updateGoogleConnection({ password, second_factor: secondFactor });
         if (current(id)) { clearProof(); window.location.assign(result.authorization_url); }
@@ -107,7 +102,7 @@ export function DeleteProfile({ onOpen, twoFactorStatus }: { onOpen: () => void;
       }
       let csrf = resumable ? status.csrf_token! : null;
       if (!csrf) {
-        const verified = await api.startDeletion(password, secondFactor);
+        const verified = await api.startDeletion(password);
         if (!current(id)) return;
         csrf = verified.csrf_token;
         receive({ ...status, can_finish: true, csrf_token: csrf, expires_in: 600, cleanup_pending: true,
@@ -165,7 +160,7 @@ export function DeleteProfile({ onOpen, twoFactorStatus }: { onOpen: () => void;
   }
   const ready = !!status && !blocked && !cooldown && !reauthenticate && !status.password_setup_required
     && !(mode === 'delete' && status.google_connection_required)
-    && (resumable || (!!password && protectedAccount !== null && (!protectedAccount || validProof(proof))));
+    && (resumable || (!!password && factorReady));
   return <>
     {status?.google_connection_required && !status.password_setup_required && <div className="mb-5 space-y-3 text-sm text-[#9A9AA0]">
       <p>Update your Google connection so Nightflex can disconnect it during deletion. This does not delete your account.</p>
@@ -182,22 +177,20 @@ export function DeleteProfile({ onOpen, twoFactorStatus }: { onOpen: () => void;
       {loading && <p role="status">Checking deletion status…</p>}
       {cooldown > 0 && <p role="status">Try again in {cooldown}s.</p>}
       {status?.cleanup_pending && <p className="my-3 text-sm">{status.phase === 'ready' ? 'Deletion is verified but cleanup has not started.' : 'Cleanup has started and cannot be cancelled. Retry to finish it.'}</p>}
-      {status?.cleanup_pending && !resumable && !loading && <p className="my-3 text-sm">Verify your password and enabled factor again to continue cleanup.</p>}
+      {status?.cleanup_pending && !resumable && !loading && <p className="my-3 text-sm">Verify your password again to continue cleanup.</p>}
       {status && !resumable && !reauthenticate && <>
         <label className="block my-4">Current password
           <input type="password" autoComplete="current-password" maxLength={128} value={password} disabled={blocked} onChange={event => setPassword(event.target.value)} className="block w-full mt-2 rounded-none border border-[#343438] bg-[#1A1A1D] p-3" />
         </label>
-        {protectedAccount && <SecurityFactorInput key={opening} method={twoFactorStatus?.method === 'email' ? 'email' : 'totp'} purpose={mode === 'connection' ? 'connection' : 'deletion'} value={proof} onChange={setProof} disabled={busy || loading || cooldown > 0}
+        {needsFactor && <SecurityFactorInput key={opening} method={twoFactorStatus?.method === 'email' ? 'email' : 'totp'} purpose="connection" value={proof} onChange={setProof} disabled={busy || loading || cooldown > 0}
           onBusyChange={value => { factorPending.current = value; setFactorBusy(value); }} />}
-        {protectedAccount === null && <p className="my-4 text-sm">Load your profile security settings before continuing.</p>}
+        {mode === 'connection' && protectedAccount === null && <p className="my-4 text-sm">Load your profile security settings before continuing.</p>}
       </>}
       {mode === 'delete' && status?.google_connection_required && <p className="my-4 text-sm">Close this dialog and update your Google connection from your profile first.</p>}
       <div className="flex flex-wrap justify-end gap-3 mt-6">
-        <Button type="button" variant="secondary" disabled={busy || factorBusy} onClick={close}>Close</Button>
-        <Button type="button" variant="secondary" disabled={blocked || cooldown > 0} onClick={() => { void checkStatus(); }}>Check status</Button>
         {mode === 'delete' && status?.can_cancel && lifetime > 0 && <Button type="button" variant="secondary" disabled={blocked || cooldown > 0} onClick={() => { void cancelPending(); }}>Cancel pending deletion</Button>}
         {reauthenticate ? <Button type="button" disabled={blocked} onClick={() => { clearSession(); navigate('/login', { replace: true, state: { message: 'Sign in with your password to check deletion status and retry cleanup.' } }); }}>Sign in again</Button>
-          : <Button type="button" variant={mode === 'connection' ? 'primary' : 'danger'} isLoading={busy} disabled={!ready} onClick={() => { void confirm(); }}>{mode === 'connection' ? 'Continue to Google' : resumable ? 'Retry remaining cleanup' : 'Delete account'}</Button>}
+          : <Button type="button" variant={mode === 'connection' ? 'primary' : 'danger'} isLoading={busy} disabled={!ready} onClick={() => { void confirm(); }}>{mode === 'connection' ? 'Continue to Google' : resumable ? 'Retry remaining cleanup' : 'Delete'}</Button>}
       </div>
     </dialog>
   </>;

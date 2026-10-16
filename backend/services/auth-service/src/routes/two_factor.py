@@ -16,7 +16,7 @@ from src.models.user import User
 from src.routes.profile import get_current_user
 from src.schemas.auth import TokenResponse
 from src.schemas.two_factor import (PasswordConfirmation, StatusResponse, VerifyRequest, ChallengeTokenRequest,
-    EmailChallengeResponse, SecurityChallengeRequest, EmailCodeConfirmation)
+    EmailChallengeResponse, SecurityChallengeRequest)
 
 
 router = APIRouter(prefix="/api/v1/auth/2fa", tags=["two-factor authentication"], dependencies=[Depends(source_limit)])
@@ -34,28 +34,12 @@ def check_origin(request):
         raise HTTPException(403, "Invalid verification request.")
 
 
-@router.post("/enable/start", response_model=EmailChallengeResponse)
-async def enable_start(request: Request,
-                       user: User = Depends(get_current_user), session: AsyncSession = Depends(get_db)):
+@router.post("/enable", response_model=TokenResponse)
+async def enable(request: Request, response: Response,
+                 user: User = Depends(get_current_user), session: AsyncSession = Depends(get_db)):
     check_origin(request)
     claims = decode_access_token(request.headers["authorization"].split()[1])
-    return await flow.start_email_enrollment(session, user, claims)
-
-
-@router.post("/enable/confirm", response_model=TokenResponse)
-async def enable_confirm(payload: EmailCodeConfirmation, request: Request, response: Response,
-                         user: User = Depends(get_current_user), session: AsyncSession = Depends(get_db)):
-    check_origin(request)
-    return session_response(response, await flow.confirm_email_enrollment(session, user, payload))
-
-
-@router.post("/enable/cancel", status_code=204)
-async def enable_cancel(payload: ChallengeTokenRequest, request: Request,
-                        user: User = Depends(get_current_user), session: AsyncSession = Depends(get_db)):
-    check_origin(request)
-    await session.execute(delete(TwoFactorOperation).where(TwoFactorOperation.user_id == user.id,
-        TwoFactorOperation.purpose == "enrollment", TwoFactorOperation.token_hash == hash_token(payload.challenge_token)))
-    await session.commit()
+    return session_response(response, await flow.enable_email(session, user, claims))
 
 
 @router.post("/security-challenge", response_model=EmailChallengeResponse)

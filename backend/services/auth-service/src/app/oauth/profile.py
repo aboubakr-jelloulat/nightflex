@@ -2,7 +2,7 @@
 import asyncio
 import re
 import secrets
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, urljoin
 from pydantic import EmailStr, TypeAdapter
 
 import httpx
@@ -49,23 +49,36 @@ async def create_user(session: AsyncSession, *, email: str, first_name: str,
 
 
 
-async def import_avatar(picture_url: str | None, *, validate_url) -> bytes | None:
+async def import_avatar(picture_url: str | None, *, validate_url, access_token: str | None = None) -> bytes | None:
     url = validate_url(picture_url)
     if url is None:
         return None
+    origin = urlsplit(url)
+    headers = {"Authorization": "Bearer " + access_token} if access_token else {}
     try:
         # Provider-approved image hosts only; redirects cannot escape the allowlist.
         async with asyncio.timeout(5):
             async with httpx.AsyncClient(timeout=4, follow_redirects=False) as client:
-                async with client.stream("GET", url) as response:
-                    response.raise_for_status()
-                    data = bytearray()
-                    async for chunk in response.aiter_bytes():
-                        data.extend(chunk)
-                        if len(data) > MAX_AVATAR_BYTES:
-                            return None
-                    content_type = response.headers.get("content-type", "").split(";", 1)[0].strip().lower()
-                    return await process_avatar_async(bytes(data), content_type)
+                for redirect in range(4):
+                    async with client.stream("GET", url, headers=headers) as response:
+                        if response.status_code in {301, 302, 303, 307, 308}:
+                            location = response.headers.get("location")
+                            url = validate_url(urljoin(url, location)) if location else None
+                            if url is None or redirect == 3:
+                                return None
+                            target = urlsplit(url)
+                            if access_token and (target.scheme, target.hostname, target.port or 443) != (
+                                    origin.scheme, origin.hostname, origin.port or 443):
+                                return None
+                            continue
+                        response.raise_for_status()
+                        data = bytearray()
+                        async for chunk in response.aiter_bytes():
+                            data.extend(chunk)
+                            if len(data) > MAX_AVATAR_BYTES:
+                                return None
+                        content_type = response.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+                        return await process_avatar_async(bytes(data), content_type)
     except (httpx.HTTPError, TimeoutError, ValueError):
         # Optional avatar failure never prevents registration.
         return None

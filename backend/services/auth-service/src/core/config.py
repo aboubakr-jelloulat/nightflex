@@ -69,24 +69,34 @@ class Settings(BaseSettings):
 
     SOCIAL_SERVICE_URL: str = "http://social-service:8003"
 
-    GOOGLE_TOKEN_ENCRYPTION_KEY: str = ""
+    GOOGLE_TOKEN_ENCRYPTION_KEY: str = Field(default="", validate_default=True)
     GOOGLE_CLIENT_ID: str = ""
-    GOOGLE_CLIENT_SECRET: str = ""
+    GOOGLE_CLIENT_SECRET: str = Field(default="", validate_default=True)
     GOOGLE_REDIRECT_URI: str = ""
     # Exact Origin supplied by a trusted development tunnel, if it rewrites Origin.
     GOOGLE_PROXY_ORIGIN: str = ""
 
     FACEBOOK_CLIENT_ID: str = ""
-    FACEBOOK_CLIENT_SECRET: str = ""
+    FACEBOOK_CLIENT_SECRET: str = Field(default="", validate_default=True)
     FACEBOOK_REDIRECT_URI: str = ""
     FACEBOOK_GRAPH_API_VERSION: str = ""
     FACEBOOK_PROXY_ORIGIN: str = ""
 
     INTRA42_CLIENT_ID: str = ""
-    INTRA42_CLIENT_SECRET: str = ""
+    INTRA42_CLIENT_SECRET: str = Field(default="", validate_default=True)
     INTRA42_REDIRECT_URI: str = ""
     # Exact loopback Origin supplied by a trusted development tunnel.
     INTRA42_PROXY_ORIGIN: str = ""
+
+    @field_validator("GOOGLE_CLIENT_SECRET", "GOOGLE_TOKEN_ENCRYPTION_KEY", "FACEBOOK_CLIENT_SECRET", mode="before")
+    @classmethod
+    def oauth_secret(cls, value, info):
+        return read_secret_file("/run/secrets/" + info.field_name.lower()) or value
+
+    @field_validator("INTRA42_CLIENT_SECRET", mode="before")
+    @classmethod
+    def intra42_client_secret(cls, value):
+        return read_secret_file("/run/secrets/intra42_client_secret") or value
 
     @field_validator("FORWARDED_ALLOW_IPS")
     @classmethod

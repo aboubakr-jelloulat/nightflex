@@ -90,16 +90,14 @@ async def verify_factor(session, user, proof, operation=None, *, purpose=None, t
     await failed(session, user, operation)
 
 
-async def verify_management_password(session, user, password):
+async def verify_sensitive(session, user, password, proof=None, *, purpose=None, target_email=None, require_factor=True):
     await quota(session, "failure:" + str(user.id), settings.TWO_FACTOR_ACCOUNT_LIMIT, charge=False)
     if not password or user.password_hash is None or not await asyncio.to_thread(verify_password, password, user.password_hash):
         await failed(session, user)
 
 
-async def verify_sensitive(session, user, password, proof=None, *, purpose=None, target_email=None):
-    await verify_management_password(session, user, password)
     methods = ["pwd"]
-    if user.is_2fa_enabled:
+    if user.is_2fa_enabled and require_factor:
         methods.append(await verify_factor(session, user, proof, purpose=purpose, target_email=target_email))
     return methods
 
@@ -195,8 +193,7 @@ async def disable(session, user, claims, payload):
     await available(session, user)
     if not user.is_2fa_enabled:
         raise HTTPException(409, "Two-factor authentication is not enabled.")
-    await verify_management_password(session, user, payload.password)
-    methods = ["pwd"]
+    methods = await verify_sensitive(session, user, payload.password, require_factor=False)
     authentication = continued_authentication(user, methods, claims["auth_time"])
     user.is_2fa_enabled = False
     user.two_factor_method = None
@@ -248,7 +245,7 @@ def continued_authentication(user, methods, timestamp):
     return authentication
 
 
-async def start_email_enrollment(session, user, claims):
+async def enable_email(session, user, claims):
     from src.app import email_codes
     await available(session, user)
     if not settings.TWO_FACTOR_ENROLLMENT_ENABLED:
@@ -256,25 +253,10 @@ async def start_email_enrollment(session, user, claims):
     if user.two_factor_method == "email":
         raise HTTPException(409, "Email verification is already enabled.")
     email_codes.available()
-    methods = claims["amr"]
+    # Continue only the authenticated session that changed the setting. This
+    # marker permits refresh without claiming an email code was verified.
+    methods = [method for method in claims["amr"] if method not in {"otp", "email_code", "2fa_setup"}] + ["2fa_setup"]
     authentication = continued_authentication(user, methods, claims["auth_time"])
-    token, operation = await email_codes.create(session, user, "enrollment", methods)
-    operation.authenticated_at = authentication.authenticated_at
-    await session.commit()
-    return email_codes.result(token, operation)
-
-
-async def confirm_email_enrollment(session, user, payload):
-    from src.app import email_codes
-    _, operation = await get_operation(session, payload.challenge_token, "enrollment", user)
-    if user.two_factor_method == "email":
-        raise HTTPException(409, "Email verification is already enabled.")
-    methods = operation.methods.split(",")
-    if not {"pwd", "oauth:google", "oauth:facebook", "oauth:42"}.intersection(methods):
-        raise HTTPException(410, "Restart enrollment and verify your current protection.")
-    methods = [method for method in methods if method not in {"otp", "email_code"}] + ["email_code"]
-    authentication = continued_authentication(user, methods, int(crypto.utc(operation.authenticated_at).timestamp()))
-    await email_codes.verify(session, user, operation, payload.code)
     replacing = user.two_factor_method == "totp"
     user.is_2fa_enabled = True
     user.two_factor_method = "email"

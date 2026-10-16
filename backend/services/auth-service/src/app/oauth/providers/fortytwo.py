@@ -24,14 +24,17 @@ class FortyTwo(Provider):
         subject, login = str(data["id"]), data.get("login")
         if len(subject) > 255 or not isinstance(login, str) or not 1 <= len(login.strip()) <= 255:
             raise ValueError("Invalid 42 identity")
-        image = data.get("image")
-        image = image if isinstance(image, dict) else {}
+        raw_image = data.get("image")
+        image = raw_image if isinstance(raw_image, dict) else {}
         versions = image.get("versions")
         versions = versions if isinstance(versions, dict) else {}
         return {"subject": subject, "username_seed": login.strip(), "email": profile.email(data.get("email")),
                 "email_verified": False, "first_name": profile.name(data.get("first_name")),
                 "last_name": profile.name(data.get("last_name")),
-                "picture_url": self.allowed_picture_url(versions.get("medium")) or self.allowed_picture_url(image.get("link"))}
+                "picture_url": next((url for value in (
+                    versions.get("medium"), image.get("link"), raw_image,
+                    data.get("image_url"), versions.get("small"), versions.get("large"))
+                    if (url := self.allowed_picture_url(value)) is not None), None)}
 
     async def exchange(self, code, attempt):
         async with httpx.AsyncClient(timeout=15, follow_redirects=False) as client:
@@ -42,4 +45,9 @@ class FortyTwo(Provider):
             token = profile.access_token(response.json().get("access_token"))
             response = await client.get("https://api.intra.42.fr/v2/me", headers={"Authorization": "Bearer " + token})
             response.raise_for_status()
-            return Exchange(self.normalize_identity(response.json()))
+            identity = self.normalize_identity(response.json())
+        # The CDN requires authorization too. Fetch while the short-lived token
+        # is in memory; only the processed photo crosses the browser handoff.
+        avatar = await profile.import_avatar(identity["picture_url"],
+            validate_url=self.allowed_picture_url, access_token=token)
+        return Exchange(identity, avatar_data=avatar)

@@ -19,6 +19,7 @@ class Identity(TypedDict):
 class Exchange:
     identity: Identity
     credential: str | None = None
+    avatar_data: bytes | None = None
 
 
 class Provider:

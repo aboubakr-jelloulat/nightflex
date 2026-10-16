@@ -44,7 +44,7 @@ async def issue_token_pair(session: AsyncSession, user: User, authentication: Au
     """Caller owns the user lock and transaction; never commits implicitly."""
     if (authentication.user_id != user.id or authentication.auth_version != user.auth_version
             or not authentication.methods or utc(authentication.absolute_expires_at) <= now()
-            or (user.is_2fa_enabled and not {"otp", "email_code"}.intersection(authentication.methods))):
+            or (user.is_2fa_enabled and not {"otp", "email_code", "2fa_setup"}.intersection(authentication.methods))):
         raise ValueError("Incomplete or stale authentication")
     access_token = create_access_token(subject=str(user.id), extra_claims={
         "ver": user.auth_version, "amr": list(authentication.methods),
@@ -119,7 +119,7 @@ async def rotate_refresh_token(session: AsyncSession, refresh_plain: str) -> Iss
                              utc(token.authenticated_at), utc(token.absolute_expires_at), token.family_id)
     if (not set(context.methods) <= AUTHENTICATION_METHODS
             or not {"pwd", "oauth:google", "oauth:facebook", "oauth:42"}.intersection(context.methods)
-            or (user.is_2fa_enabled and not {"otp", "email_code"}.intersection(context.methods))):
+            or (user.is_2fa_enabled and not {"otp", "email_code", "2fa_setup"}.intersection(context.methods))):
         return None
     token.revoked = True
     tokens = await issue_token_pair(session, user, context)

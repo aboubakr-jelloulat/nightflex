@@ -3,6 +3,7 @@ import { AuthProvider } from './contexts/auth/AuthContext';
 import { CurrentProfileProvider } from './contexts/profile/CurrentProfileProvider';
 import { SessionBoundary } from './components/auth/SessionBoundary';
 import { Layout } from './components/Layout';
+import { NotFound } from './components/NotFound';
 import { modules } from './registry';
 
 function AppRoutes() {
@@ -18,6 +19,7 @@ function AppRoutes() {
             ))}
           </Route>
         ))}
+        <Route path="*" element={<NotFound />} />
       </Route>
     </Routes>
   );

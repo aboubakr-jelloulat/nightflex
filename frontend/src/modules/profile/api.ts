@@ -1,5 +1,5 @@
 import { apiFetch, apiJson, apiSend, ApiError, RefreshError, boundedAuthRequest, sessionApiJson } from '../../lib/client';
-import type { SecondFactorProof, SensitiveRequest, EmailChallenge } from '../auth/api';
+import type { SensitiveRequest, EmailChallenge } from '../auth/api';
 
 const API_BASE = '/api/v1/profile';
 
@@ -112,8 +112,8 @@ export function getDeletionStatus(): Promise<DeletionStatus> {
   return boundedAuthRequest(signal => apiJson(`${API_BASE}/deletion`, { method: 'GET', cache: 'no-store', signal }));
 }
 
-export function startDeletion(password: string, secondFactor?: SecondFactorProof): Promise<{ csrf_token: string }> {
-  return sessionApiJson(`${API_BASE}/deletion/start`, { method: 'POST', body: JSON.stringify({ password, second_factor: secondFactor }) });
+export function startDeletion(password: string): Promise<{ csrf_token: string }> {
+  return sessionApiJson(`${API_BASE}/deletion/start`, { method: 'POST', body: JSON.stringify({ password }) });
 }
 
 export function finishDeletion(csrf: string, onConfirmed?: () => void): Promise<void> {

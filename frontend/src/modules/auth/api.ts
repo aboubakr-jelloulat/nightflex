@@ -218,20 +218,8 @@ export function getTwoFactorStatus(): Promise<TwoFactorStatus> {
   return boundedAuthRequest(signal => apiJson(`${API_BASE}/2fa/status`, { cache: 'no-store', signal }));
 }
 
-export function startEmailEnrollment(): Promise<EmailChallenge> {
-  return boundedAuthRequest(signal => apiJson(`${API_BASE}/2fa/enable/start`, { method: 'POST', signal }));
-}
-
-export function confirmEmailEnrollment(challenge: EmailChallenge, code: string): Promise<TokenResponse> {
-  return sessionApiJson(`${API_BASE}/2fa/enable/confirm`, {
-    method: 'POST', body: JSON.stringify({ challenge_token: challenge.challenge_token, code }),
-  });
-}
-
-export function cancelEmailEnrollment(challenge: EmailChallenge): Promise<void> {
-  return boundedAuthRequest(signal => apiJson(`${API_BASE}/2fa/enable/cancel`, {
-    method: 'POST', body: JSON.stringify({ challenge_token: challenge.challenge_token }), signal,
-  }));
+export function enableTwoFactor(): Promise<TokenResponse> {
+  return sessionApiJson(`${API_BASE}/2fa/enable`, { method: 'POST' });
 }
 
 export function startSecurityChallenge(purpose: SecurityPurpose, targetEmail?: string): Promise<EmailChallenge> {

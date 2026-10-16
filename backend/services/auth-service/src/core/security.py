@@ -65,7 +65,7 @@ def create_access_token(subject: str, expires_minutes: int | None = None, *, ext
 
 
 AUTHENTICATION_METHODS = frozenset({"pwd", "oauth:google", "oauth:facebook", "oauth:42",
-                                    "otp", "email_code", "email_verification"})
+                                    "otp", "email_code", "email_verification", "2fa_setup"})
 
 
 def validate_session_claims(claims: dict) -> None:
@@ -106,7 +106,7 @@ def decode_access_token(token: str) -> dict:
 def current_authentication(user, claims: dict) -> bool:
     # Callers supply claims returned by decode_access_token.
     return (claims["ver"] == user.auth_version
-            and (not user.is_2fa_enabled or bool({"otp", "email_code"}.intersection(claims["amr"]))))
+            and (not user.is_2fa_enabled or bool({"otp", "email_code", "2fa_setup"}.intersection(claims["amr"]))))
 
 
 def generate_opaque_token() -> str:

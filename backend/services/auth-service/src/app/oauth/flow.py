@@ -298,6 +298,7 @@ def build_router(provider: Provider) -> APIRouter:
             OAuthLoginAttempt.id == attempt_id, OAuthLoginAttempt.phase == "exchanging",
             OAuthLoginAttempt.expires_at > now(),
         ).execution_options(synchronize_session=False).values(**identity, provider_credential=encrypted,
+                 avatar_data=exchange.avatar_data,
                  phase="linking" if linking_user is not None else "ready",
                  target_user_id=linking_user.id if linking_user is not None else None, nonce_hash=None, code_verifier=None,
                  auth_version=user.auth_version if user else None,
@@ -310,7 +311,9 @@ def build_router(provider: Provider) -> APIRouter:
 
 
     async def create_account(session, attempt):
-        avatar = await profile.import_avatar(attempt.picture_url, validate_url=provider.allowed_picture_url)
+        avatar = attempt.avatar_data
+        if avatar is None:
+            avatar = await profile.import_avatar(attempt.picture_url, validate_url=provider.allowed_picture_url)
         user = await profile.create_user(session, email=attempt.email, first_name=attempt.first_name or "",
             last_name=attempt.last_name or "", avatar=avatar, password_hash=attempt.password_hash,
             username_seed=attempt.username_seed, is_verified=attempt.email_verified)
