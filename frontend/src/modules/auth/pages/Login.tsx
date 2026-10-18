@@ -10,7 +10,7 @@ import { Button } from '../../../components/auth/Button';
 import { FormField } from '../../../components/auth/FormField';
 import { Alert } from '../../../components/auth/Alert';
 import {
-  validateUsername,
+  validateLoginIdentifier,
   type ValidationResult,
 } from '../../../lib/validation';
 
@@ -37,7 +37,7 @@ export function Login() {
       sessionStorage.removeItem('nightflex:email-updated');
     } catch { /* Storage can be unavailable. */ }
   }, []);
-  const [username, setUsername] = useState('');
+  const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -61,7 +61,7 @@ export function Login() {
 
   function validateAll(): boolean {
     const results: ValidationResult[] = [
-      validateUsername(username),
+      validateLoginIdentifier(identifier),
       password ? { valid: true, message: '' } : { valid: false, message: 'Password is required' },
     ];
     return results.every((r) => r.valid);
@@ -75,7 +75,7 @@ export function Login() {
     setIsLoading(true);
     setError(null);
     try {
-      const result = await login(username, password);
+      const result = await login(identifier.trim(), password);
       setPassword('');
       if (result) setChallenge(result);
     } catch (err) {
@@ -104,13 +104,13 @@ export function Login() {
 
       <form onSubmit={handleSubmit} noValidate className="space-y-[16px]">
         <FormField
-          label="Username"
-          name="username"
+          label="Email or username"
+          name="identifier"
           autoComplete="username"
           type="text"
-          value={username}
-          onChange={setUsername}
-          validate={validateUsername}
+          value={identifier}
+          onChange={setIdentifier}
+          validate={validateLoginIdentifier}
         />
         <FormField
           label="Password"

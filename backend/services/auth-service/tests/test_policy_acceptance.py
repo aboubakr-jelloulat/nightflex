@@ -16,15 +16,15 @@ from fastapi import HTTPException, Request, Response
 from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker
-from src.models import Base, User, OAuthLink, OAuthLoginAttempt
-from src.models.pending_registration import PendingRegistration
-from src.schemas.auth import RegisterRequest
-from src.schemas.oauth import OAuthFinish
+from src.models.registry import Base, User, OAuthLink, OAuthLoginAttempt
+from src.models.auth.pending_registration import PendingRegistration
+from src.schemas.auth.auth import RegisterRequest
+from src.schemas.oauth.oauth import OAuthFinish
 from src.schemas.legal import TERMS_VERSION, PRIVACY_VERSION, require_policy_acceptance
-from src.app import registration
+from src.app.auth import register as registration
 from src.app.oauth import flow
-from src.core.security import hash_token
-from src.core import browser_security
+from src.core.shared.tokens import hash_token
+from src.core.browser import browser_security
 
 ACCEPTANCE = dict(policies_accepted=True, terms_version=TERMS_VERSION, privacy_version=PRIVACY_VERSION)
 DETAILS = dict(email="reader@example.com", username="reader", first_name="Policy", last_name="Reader", password="An unusual cinema passphrase 742!")

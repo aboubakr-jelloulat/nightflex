@@ -11,7 +11,7 @@ interface AuthContextType {
   sessionState: SessionState;
   sessionError: string | null;
   retrySession: () => Promise<void>;
-  login: (username: string, password: string) => Promise<api.TwoFactorChallenge | null>;
+  login: (identifier: string, password: string) => Promise<api.TwoFactorChallenge | null>;
   logout: () => Promise<void>;
   clearSession: () => void;
   acceptSession: (tokens: api.TokenResponse) => void;
@@ -57,8 +57,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     confirmAcceptedSession(tokens);
   }, []);
 
-  const login = useCallback(async (username: string, password: string) => {
-    const result = await api.login({ username, password });
+  const login = useCallback(async (identifier: string, password: string) => {
+    const result = await api.login({ identifier, password });
     if (api.isTwoFactorChallenge(result)) return result;
     acceptSession(result);
     return null;

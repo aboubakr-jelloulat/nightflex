@@ -2,8 +2,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from pydantic import Field, field_validator, model_validator
 from typing import Literal
 from ipaddress import ip_network
-from urllib.parse import urlsplit
 from sqlalchemy import URL
+from src.core.browser.origins import validate_frontend_origin
 
 
 def read_secret_file(path: str) -> str | None:
@@ -69,34 +69,30 @@ class Settings(BaseSettings):
 
     SOCIAL_SERVICE_URL: str = "http://social-service:8003"
 
-    GOOGLE_TOKEN_ENCRYPTION_KEY: str = Field(default="", validate_default=True)
+    GOOGLE_TOKEN_ENCRYPTION_KEY: str = ""
     GOOGLE_CLIENT_ID: str = ""
-    GOOGLE_CLIENT_SECRET: str = Field(default="", validate_default=True)
+    GOOGLE_CLIENT_SECRET: str = ""
     GOOGLE_REDIRECT_URI: str = ""
     # Exact Origin supplied by a trusted development tunnel, if it rewrites Origin.
     GOOGLE_PROXY_ORIGIN: str = ""
 
     FACEBOOK_CLIENT_ID: str = ""
-    FACEBOOK_CLIENT_SECRET: str = Field(default="", validate_default=True)
+    FACEBOOK_CLIENT_SECRET: str = ""
     FACEBOOK_REDIRECT_URI: str = ""
     FACEBOOK_GRAPH_API_VERSION: str = ""
     FACEBOOK_PROXY_ORIGIN: str = ""
 
     INTRA42_CLIENT_ID: str = ""
-    INTRA42_CLIENT_SECRET: str = Field(default="", validate_default=True)
+    INTRA42_CLIENT_SECRET: str = ""
     INTRA42_REDIRECT_URI: str = ""
     # Exact loopback Origin supplied by a trusted development tunnel.
     INTRA42_PROXY_ORIGIN: str = ""
 
-    @field_validator("GOOGLE_CLIENT_SECRET", "GOOGLE_TOKEN_ENCRYPTION_KEY", "FACEBOOK_CLIENT_SECRET", mode="before")
+    @field_validator("GOOGLE_CLIENT_SECRET", "GOOGLE_TOKEN_ENCRYPTION_KEY",
+                     "FACEBOOK_CLIENT_SECRET", "INTRA42_CLIENT_SECRET", mode="before")
     @classmethod
     def oauth_secret(cls, value, info):
         return read_secret_file("/run/secrets/" + info.field_name.lower()) or value
-
-    @field_validator("INTRA42_CLIENT_SECRET", mode="before")
-    @classmethod
-    def intra42_client_secret(cls, value):
-        return read_secret_file("/run/secrets/intra42_client_secret") or value
 
     @field_validator("FORWARDED_ALLOW_IPS")
     @classmethod
@@ -110,17 +106,11 @@ class Settings(BaseSettings):
         return ",".join(str(peer) for peer in peers)
 
     @model_validator(mode="after")
-    def browser_configuration(self):
+    def validate_configuration(self):
         try:
-            origin = urlsplit(self.FRONTEND_URL)
-            local = origin.hostname in {"localhost", "127.0.0.1", "::1"}
-            valid = (origin.hostname and origin.port != 0 and not origin.username and not origin.password
-                     and not origin.query and not origin.fragment and origin.path in {"", "/"}
-                     and (origin.scheme == "https" or (self.ENVIRONMENT != "production" and local and origin.scheme == "http")))
+            validate_frontend_origin(self.FRONTEND_URL, allow_http_loopback=self.ENVIRONMENT != "production")
         except ValueError:
-            valid = False
-        if not valid:
-            raise ValueError("FRONTEND_URL must be an HTTPS origin (HTTP loopback is allowed only in development/test).")
+            raise ValueError("FRONTEND_URL must be an HTTPS origin (HTTP loopback is allowed only in development/test).") from None
         if not self.JWT_ISSUER.strip() or not self.JWT_AUDIENCE.strip():
             raise ValueError("JWT_ISSUER and JWT_AUDIENCE must be nonempty.")
         if self.EMAIL_CODE_RESEND_SECONDS >= self.EMAIL_CHALLENGE_TTL_SECONDS:
@@ -136,7 +126,7 @@ class Settings(BaseSettings):
                 raise ValueError("Set FORWARDED_ALLOW_IPS to the trusted reverse proxy peers before production startup.")
             if not (self.EMAIL_ENABLED and self.SMTP_HOST and self.SMTP_FROM and self.SMTP_USE_TLS):
                 raise ValueError("Registration requires EMAIL_ENABLED, SMTP_HOST, SMTP_FROM and SMTP_USE_TLS in production.")
-            from src.core.two_factor import keys
+            from src.core.two_factor.crypto import keys
             # Validate the same key-ring parser used for registration codes.
             keys(self.TWO_FACTOR_KEYS, self.TWO_FACTOR_ACTIVE_KEY)
 

@@ -1,14 +1,14 @@
 """Link an authenticated provider identity only after proving account ownership."""
-from src.core.rate_limit import quota
+from src.core.shared.rate_limit import quota
 import asyncio
 
 from fastapi import HTTPException
 from sqlalchemy import or_, select
 
-from src.app import two_factor
+from src.app.two_factor import two_factor
 from src.core.config import settings
-from src.core.security import verify_password
-from src.models.oauth_link import OAuthLink
+from src.core.auth.passwords import verify_password
+from src.models.oauth.oauth_link import OAuthLink
 
 
 async def check_connection(session, user, provider, subject):
@@ -34,7 +34,7 @@ async def verify_password_for_link(session, user, attempt, password):
 async def save_connection(session, user, provider, subject, credential):
     # Caller holds the account lock. Unique constraints also protect races
     # involving the same provider identity and two different accounts.
-    from src.app.oauth.providers import PROVIDERS
+    from src.app.oauth.registry import PROVIDERS
     if provider not in PROVIDERS or not subject:
         raise HTTPException(409, "Invalid provider connection. Please restart sign-in.")
     await check_connection(session, user, provider, subject)

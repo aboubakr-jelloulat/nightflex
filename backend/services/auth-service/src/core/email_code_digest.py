@@ -5,7 +5,7 @@ import hmac
 import json
 from fastapi import HTTPException
 from src.core.config import settings
-from src.core.two_factor import keys
+from src.core.two_factor.crypto import keys
 
 
 def digest(context: list, key_id=None):

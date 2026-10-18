@@ -74,15 +74,14 @@ export function EmailChangeConfirmation({ challenge, email, onConfirmed, onCance
   }
   return <form onSubmit={submit} className="space-y-4 border border-[#343438] p-4">
     <h2 className="text-xl font-bold">Verify your new email</h2>
-    <p className="text-sm text-[#9A9AA0]">Your current email stays active until you confirm the new address.</p>
     {error && <Alert variant="error">{error}</Alert>}
     {cooldown > 0 && <p role="status">Try again in {cooldown}s.</p>}
     {!lifetime && <Alert variant="error">Verification expired. Cancel and start again.</Alert>}
     {!terminal && lifetime > 0 && <EmailCodeInput key={`${current.challenge_token}:${current.generation}`} challenge={current} value={proof}
-      onChange={setProof} disabled={busy || cooldown > 0} onResend={() => run('resend')} />}
+      onChange={setProof} disabled={busy || cooldown > 0} onResend={() => run('resend')} showHint={false} />}
     <div className="flex flex-wrap gap-3">
-      {!terminal && lifetime > 0 && <Button type="submit" isLoading={busy} disabled={busy || cooldown > 0 || !validProof(proof)}>Confirm new email</Button>}
-      <Button type="button" variant="secondary" disabled={busy || cooldown > 0} onClick={() => { void run('cancel'); }}>Cancel email change</Button>
+      {!terminal && lifetime > 0 && <Button type="submit" isLoading={busy} disabled={busy || cooldown > 0 || !validProof(proof)}>Confirm</Button>}
+      <Button type="button" variant="secondary" disabled={busy || cooldown > 0} onClick={() => { void run('cancel'); }}>Cancel</Button>
       {cancelFailed && <Button type="button" variant="secondary" disabled={busy} onClick={() => onCancel(true)}>Leave verification</Button>}
       {uncertain && <Button type="button" variant="secondary" disabled={busy} onClick={onSignIn}>Sign in again</Button>}
     </div>

@@ -11,13 +11,10 @@ from alembic import context
 sys.path.append(str(Path(__file__).resolve().parents[1]))
 
 from src.core.config import settings
-from src.models.base import Base
-from src.models import (  # noqa: F401
-    user,
-    oauth_link,
-    refresh_token,
-    password_reset_token,
-)
+from src.models.registry import Base
+from src.models.profile import user  # noqa: F401
+from src.models.oauth import oauth_link  # noqa: F401
+from src.models.auth import refresh_token, password_reset_token  # noqa: F401
 
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.

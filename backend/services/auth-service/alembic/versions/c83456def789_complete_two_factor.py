@@ -18,7 +18,7 @@ def upgrade():
     connection = op.get_bind()
     rows = connection.execute(sa.text("SELECT id, is_2fa_enabled, two_factor_secret, password_hash FROM users WHERE is_2fa_enabled OR two_factor_secret IS NOT NULL")).mappings().all()
     if rows:
-        from src.core.two_factor import encrypt, decrypt
+        from src.core.two_factor.crypto import encrypt, decrypt
         import pyotp
         for row in rows:
             secret = row["two_factor_secret"]

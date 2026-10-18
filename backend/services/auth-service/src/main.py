@@ -6,8 +6,12 @@ import logging
 from contextlib import asynccontextmanager
 from src.core.config import settings
 
-from src.routes import auth, oauth, account_deletion, health, internal, profile, users, two_factor, registration
-from src.core.oauth_logging import RedactOAuthCallback, RedactOAuthHTTP
+from src.routes.auth import auth, internal, register as registration
+from src.routes.oauth import oauth
+from src.routes.profile import delete_account as account_deletion, profile, users
+from src.routes import health
+from src.routes.two_factor import two_factor
+from src.core.oauth.log_redaction import RedactOAuthCallback, RedactOAuthHTTP
 
 @asynccontextmanager
 async def lifespan(app):

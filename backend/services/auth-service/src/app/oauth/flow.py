@@ -1,4 +1,4 @@
-from src.app.deletion_state import has_active_deletion
+from src.app.profile.deletion_state import has_active_deletion
 import asyncio
 import hmac
 import logging
@@ -13,28 +13,29 @@ from sqlalchemy import delete, func, select, update, tuple_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.core import browser_security as security
+from src.core.browser import browser_security as security
 from src.app.oauth import profile, linking
-from src.app.oauth.providers.base import Provider
-from src.app import two_factor
-from src.core.two_factor import utc
-from src.schemas.two_factor import ChallengeResponse, SensitiveRequest
-from src.core.rate_limit import source_limit, quota
+from src.app.oauth.base import Provider
+from src.app.two_factor import two_factor
+from src.core.shared.clock import utc
+from src.schemas.two_factor.two_factor import ChallengeResponse, SensitiveRequest
+from src.core.shared.rate_limit import source_limit, quota
 from src.core.config import settings
 
-from src.app.account_deletion import invalidated_oauth_attempt
-from src.models.deleted_oauth_identity import DeletedOAuthIdentity
-from src.core.database import get_db
-from src.core.security import generate_opaque_token, hash_token, hash_password
-from src.models.oauth_login_attempt import OAuthLoginAttempt
-from src.models.oauth_link import OAuthLink
-from src.models.user import User
-from src.routes.profile import get_current_user
-from src.schemas.auth import TokenResponse
-from src.app.auth import IssuedSession
-from src.core.session_cookie import session_response
-from src.core.password_policy import validate_new_password
-from src.schemas.oauth import OAuthSession, OAuthFinish
+from src.app.profile.delete_account import invalidated_oauth_attempt
+from src.models.oauth.deleted_oauth_identity import DeletedOAuthIdentity
+from src.core.infra.database import get_db
+from src.core.shared.tokens import generate_opaque_token, hash_token
+from src.core.auth.passwords import hash_password
+from src.models.oauth.oauth_login_attempt import OAuthLoginAttempt
+from src.models.oauth.oauth_link import OAuthLink
+from src.models.profile.user import User
+from src.routes.profile.profile import get_current_user
+from src.schemas.auth.auth import TokenResponse
+from src.app.auth.auth import IssuedSession
+from src.core.auth.session_cookie import session_response
+from src.core.auth.passwords import validate_new_password
+from src.schemas.oauth.oauth import OAuthSession, OAuthFinish
 
 FLOW_TTL_SECONDS = 600
 

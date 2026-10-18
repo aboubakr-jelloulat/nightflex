@@ -10,8 +10,8 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.app.avatar import MAX_AVATAR_BYTES, process_avatar_async
-from src.models.user import User
+from src.app.profile.avatar import MAX_AVATAR_BYTES, process_avatar_async
+from src.models.profile.user import User
 
 
 def username_base(email: str) -> str:

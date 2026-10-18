@@ -55,7 +55,6 @@ documentation/
 
 # auth-service
 backend/services/auth-service/.env
-backend/services/auth-service/.env.example
 practice-app/
 *.pid
 *.db
@@ -87,3 +86,4 @@ torrent_changes.md
 presentation.md
 .github
 DEVNOTES.md
+!README.md

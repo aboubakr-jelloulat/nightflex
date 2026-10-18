@@ -43,6 +43,13 @@ export function validateUsername(value: string): ValidationResult {
   return ok;
 }
 
+export function validateLoginIdentifier(value: string): ValidationResult {
+  const identifier = value.trim();
+  if (!identifier) return { valid: false, message: 'Email or username is required' };
+  if (identifier.length > 255) return { valid: false, message: 'Email or username must be 255 characters or fewer' };
+  return identifier.includes('@') ? validateEmail(identifier) : validateUsername(identifier);
+}
+
 export function validatePassword(value: string): ValidationResult {
   if (!value) return { valid: false, message: 'Password is required' };
   const length = Array.from(value).length;

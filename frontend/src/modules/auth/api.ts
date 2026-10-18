@@ -24,7 +24,7 @@ export interface RegisterRequest extends PolicyAcceptance {
 }
 
 interface LoginRequest {
-  username: string;
+  identifier: string;
   password: string;
 }
 
