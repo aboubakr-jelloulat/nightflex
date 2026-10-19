@@ -43,14 +43,6 @@ class TMDBClient:
         )
         return data.get("results", []) if isinstance(data, dict) else []
 
-    @cache(ttl=CACHE_TTL_LATEST, key_prefix="latest")
-    async def get_latest_movie(self):
-        data = await get_json(
-            f"{self.base_url}/movie/latest",
-            headers=self.headers,
-        )
-        return data if isinstance(data, dict) else {}
-
     @cache(ttl=CACHE_TTL_TRENDING, key_prefix="trending")
     async def get_trending_movies(self, time_window: str = "week", page: int = 1):
         data = await get_json(
