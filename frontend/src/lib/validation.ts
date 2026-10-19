@@ -26,8 +26,9 @@ export function sanitizeDisplayText(value: string | null | undefined, maxLength:
 
 export function validateEmail(value: string): ValidationResult {
   if (!value) return { valid: false, message: 'Email is required' };
-  const re = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
-  if (!re.test(value)) return { valid: false, message: 'Please enter a valid email address' };
+  // The backend owns full email validation; allow international domains here.
+  const re = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  if (!re.test(value.trim())) return { valid: false, message: 'Please enter a valid email address' };
   return ok;
 }
 
@@ -42,25 +43,21 @@ export function validateUsername(value: string): ValidationResult {
   return ok;
 }
 
+export function validateLoginIdentifier(value: string): ValidationResult {
+  const identifier = value.trim();
+  if (!identifier) return { valid: false, message: 'Email or username is required' };
+  if (identifier.length > 255) return { valid: false, message: 'Email or username must be 255 characters or fewer' };
+  return identifier.includes('@') ? validateEmail(identifier) : validateUsername(identifier);
+}
+
 export function validatePassword(value: string): ValidationResult {
   if (!value) return { valid: false, message: 'Password is required' };
-  if (value.length < 8) {
+  const length = Array.from(value).length;
+  if (length < 8) {
     return { valid: false, message: 'Password must be at least 8 characters' };
   }
-  if (value.length > 128) {
+  if (length > 128) {
     return { valid: false, message: 'Password must be 128 characters or fewer' };
-  }
-  if (!/[A-Z]/.test(value)) {
-    return { valid: false, message: 'Password must contain at least one uppercase letter' };
-  }
-  if (!/[a-z]/.test(value)) {
-    return { valid: false, message: 'Password must contain at least one lowercase letter' };
-  }
-  if (!/\d/.test(value)) {
-    return { valid: false, message: 'Password must contain at least one digit' };
-  }
-  if (!/[!@#$%^&*(),.?":{}|<>]/.test(value)) {
-    return { valid: false, message: 'Password must contain at least one special character' };
   }
   return ok;
 }
@@ -72,9 +69,12 @@ export function validatePasswordConfirm(password: string, confirm: string): Vali
 }
 
 export function validateName(value: string): ValidationResult {
+  if (/[\u0000-\u001F\u007F-\u009F]/.test(value)) {
+    return { valid: false, message: 'Names must not contain control characters' };
+  }
   const trimmed = value.trim();
   if (!trimmed) return { valid: false, message: 'This field is required' };
-  if (trimmed.length > 50) {
+  if (Array.from(trimmed).length > 50) {
     return { valid: false, message: 'Must be 50 characters or fewer' };
   }
   return ok;

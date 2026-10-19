@@ -23,8 +23,28 @@ infrastructure/secrets/
 *_secret.txt
 *_key.txt
 
-# Docs
+# Tests
+test/
+tests/
+__tests__/
+__snapshots__/
+test_*
+test-*
+*_test.*
+*-test.*
+*.test.*
+*.spec.*
+*.snap
+
+# Documentation
+doc/
 docs/
+documentation/
+*.md
+*.mdx
+*.rst
+*.adoc
+*.pdf
 
 # IDE / Editor
 .vscode/
@@ -34,11 +54,7 @@ docs/
 *.log
 
 # auth-service
-backend/services/auth-service/docs/*
 backend/services/auth-service/.env
-backend/services/auth-service/.env.example
-backend/services/auth-service/tests
-backend/services/auth-service/docs
 practice-app/
 *.pid
 *.db
@@ -70,3 +86,4 @@ torrent_changes.md
 presentation.md
 .github
 DEVNOTES.md
+!README.md

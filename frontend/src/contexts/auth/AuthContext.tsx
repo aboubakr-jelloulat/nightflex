@@ -1,168 +1,121 @@
 import { createContext, useState, useCallback, useEffect, useRef, type ReactNode } from 'react';
 import * as api from '../../modules/auth/api';
-import { setAuthClientHandlers, setStreamAccessToken, ApiError, RefreshError } from '../../lib/client';
+import { setAuthClientHandlers, setStreamAccessToken, invalidateSessionRequests, RefreshError,
+  confirmAcceptedSession, hasPendingLogout } from '../../lib/client';
 
+type SessionState = 'restoring' | 'authenticated' | 'anonymous' | 'unavailable' | 'logout-pending';
 interface AuthContextType {
   accessToken: string | null;
-  refreshToken: string | null;
   isAuthenticated: boolean;
   isRestoring: boolean;
-  login: (username: string, password: string) => Promise<api.TwoFactorChallenge | null>;
-  register: (data: api.RegisterRequest) => Promise<void>;
+  sessionState: SessionState;
+  sessionError: string | null;
+  retrySession: () => Promise<void>;
+  login: (identifier: string, password: string) => Promise<api.TwoFactorChallenge | null>;
   logout: () => Promise<void>;
   clearSession: () => void;
-  acceptOAuthSession: (tokens: api.TokenResponse) => void;
   acceptSession: (tokens: api.TokenResponse) => void;
 }
 
 export const AuthContext = createContext<AuthContextType | null>(null);
 
-interface AuthProviderProps {
-  children: ReactNode;
+function clearLegacyStorage(): void {
+  try { sessionStorage.removeItem('nightflex:refresh-token'); } catch { /* Storage may be unavailable. */ }
+  try { localStorage.removeItem('refreshToken'); } catch { /* Storage may be unavailable. */ }
 }
 
-const refreshTokenKey = 'nightflex:refresh-token';
-
-function isValidToken(value: string | null): value is string {
-  return Boolean(value && value.length >= 16 && value.length <= 8_192 && /^[A-Za-z0-9._~-]+$/.test(value));
-}
-
-function getStoredRefreshToken(): string | null {
-  try {
-    const sessionToken = sessionStorage.getItem(refreshTokenKey);
-    if (isValidToken(sessionToken)) return sessionToken;
-    sessionStorage.removeItem(refreshTokenKey);
-
-    // Migrate a previously persisted token once, then remove the durable copy.
-    const legacyToken = localStorage.getItem('refreshToken');
-    localStorage.removeItem('refreshToken');
-    if (isValidToken(legacyToken)) {
-      sessionStorage.setItem(refreshTokenKey, legacyToken);
-      return legacyToken;
-    }
-  } catch {
-    // Storage can be unavailable in private/locked-down browser contexts.
-  }
-  return null;
-}
-
-function storeRefreshToken(token: string): void {
-  try { sessionStorage.setItem(refreshTokenKey, token); } catch { /* memory auth still works for this page */ }
-}
-
-function clearStoredRefreshToken(): void {
-  try {
-    sessionStorage.removeItem(refreshTokenKey);
-    localStorage.removeItem('refreshToken');
-  } catch { /* no persisted token to clear */ }
-}
-
-export function AuthProvider({ children }: AuthProviderProps) {
+export function AuthProvider({ children }: { children: ReactNode }) {
   const [accessToken, setAccessToken] = useState<string | null>(null);
-  const [refreshToken, setRefreshToken] = useState<string | null>(() =>
-    getStoredRefreshToken()
-  );
-  const [isRestoring, setIsRestoring] = useState<boolean>(!!refreshToken);
+  const [sessionState, setSessionState] = useState<SessionState>('restoring');
+  const [sessionError, setSessionError] = useState<string | null>(null);
+  const accessRef = useRef<string | null>(null);
+  const sessionRef = useRef(0);
   const restoreRef = useRef(false);
-
-  const isAuthenticated = !!accessToken;
+  const busy = useRef(false);
 
   const clearSession = useCallback(() => {
+    sessionRef.current += 1;
+    invalidateSessionRequests();
+    accessRef.current = null;
     setAccessToken(null);
-    setRefreshToken(null);
-    setIsRestoring(false);
-    clearStoredRefreshToken();
+    setSessionState('anonymous');
+    setSessionError(null);
+    clearLegacyStorage();
     setStreamAccessToken(null);
-    setAuthClientHandlers({ getTokens: () => ({ accessToken: null, refreshToken: null }),
-      onTokensRefreshed: () => {}, onAuthenticationInvalid: () => {} });
   }, []);
 
-  const handleAuth = useCallback(function acceptSession(tokens: api.TokenResponse) {
-    if (!isValidToken(tokens.access_token) || !isValidToken(tokens.refresh_token)) {
-      throw new Error('Invalid authentication response');
-    }
+  const handleAuth = useCallback((tokens: api.TokenResponse) => {
+    sessionRef.current += 1;
+    accessRef.current = tokens.access_token;
     setAccessToken(tokens.access_token);
-    setRefreshToken(tokens.refresh_token);
-    storeRefreshToken(tokens.refresh_token);
-    setAuthClientHandlers({
-      getTokens: () => ({
-        accessToken: tokens.access_token,
-        refreshToken: tokens.refresh_token,
-      }),
-      onTokensRefreshed: acceptSession,
-      onAuthenticationInvalid: clearSession,
-    });
-  }, [clearSession]);
+    setSessionState('authenticated');
+    setSessionError(null);
+    setStreamAccessToken(tokens.access_token);
+  }, []);
 
-  const login = useCallback(async (username: string, password: string) => {
-    const result = await api.login({ username, password });
+  const acceptSession = useCallback((tokens: api.TokenResponse) => {
+    confirmAcceptedSession(tokens);
+  }, []);
+
+  const login = useCallback(async (identifier: string, password: string) => {
+    const result = await api.login({ identifier, password });
     if (api.isTwoFactorChallenge(result)) return result;
-    handleAuth(result);
+    acceptSession(result);
     return null;
-  }, [handleAuth]);
-
-  const register = useCallback(async (data: api.RegisterRequest) => {
-    const tokens = await api.register(data);
-    handleAuth(tokens);
-  }, [handleAuth]);
+  }, [acceptSession]);
 
   const logout = useCallback(async () => {
+    if (busy.current) return;
+    busy.current = true;
+    clearSession();
+    setSessionState('logout-pending');
     try {
-      if (refreshToken) {
-        await api.logout(refreshToken);
+      await api.logout();
+      setSessionState('anonymous');
+    } catch (error) {
+      setSessionState('logout-pending');
+      setSessionError(error instanceof Error ? error.message : 'Logout was not confirmed. Please retry.');
+    } finally { busy.current = false; }
+  }, [clearSession]);
+
+  const retrySession = useCallback(async () => {
+    if (busy.current) return;
+    if (hasPendingLogout()) { await logout(); return; }
+    busy.current = true;
+    setSessionState('restoring');
+    setSessionError(null);
+    const generation = sessionRef.current;
+    try { await api.refresh(); }
+    catch (error) {
+      if (generation !== sessionRef.current) return;
+      if (error instanceof RefreshError && error.status === 401) clearSession();
+      else {
+        setSessionState('unavailable');
+        setSessionError(error instanceof Error ? error.message : 'Unable to restore your session. Please retry.');
       }
-    } finally {
-      clearSession();
-    }
-  }, [refreshToken, clearSession]);
+    } finally { busy.current = false; }
+  }, [clearSession, logout]);
 
   useEffect(() => {
-    if (restoreRef.current) {
-      return;
-    }
-    restoreRef.current = true;
-
-    const stored = getStoredRefreshToken();
-    if (!stored) {
-      setIsRestoring(false);
-      return;
-    }
-
-    const refreshStored = async (): Promise<boolean> => {
-      try {
-        const tokens = await api.refresh({ refresh_token: stored });
-        handleAuth(tokens);
-        return true;
-      } catch (err) {
-        if ((err instanceof RefreshError || err instanceof ApiError) && err.status === 401) {
-          clearSession();
-          return false;
-        }
-        return false;
-      }
-    };
-
-    (async () => {
-      if (!(await refreshStored()) && getStoredRefreshToken()) {
-        await refreshStored();
-      }
-      setIsRestoring(false);
-    })();
-  }, [handleAuth, clearSession]);
-
-  useEffect(() => {
-    setStreamAccessToken(accessToken);
     setAuthClientHandlers({
-      getTokens: () => ({ accessToken, refreshToken }),
-      onTokensRefreshed: (tokens) => handleAuth(tokens),
+      getTokens: () => ({ accessToken: accessRef.current }),
+      onTokensRefreshed: handleAuth,
       onAuthenticationInvalid: clearSession,
+      onSessionNotice: (message, pending) => {
+        setSessionState(pending ? 'logout-pending' : message ? 'unavailable' : 'anonymous');
+        setSessionError(message || null);
+      },
     });
-  }, [accessToken, refreshToken, handleAuth, clearSession]);
+    if (restoreRef.current) return;
+    restoreRef.current = true;
+    clearLegacyStorage();
+    void retrySession();
+  }, [handleAuth, clearSession, retrySession]);
 
   return (
-    <AuthContext.Provider
-      value={{ accessToken, refreshToken, isAuthenticated, isRestoring, login, register, logout, clearSession, acceptOAuthSession: handleAuth, acceptSession: handleAuth }}
-    >
+    <AuthContext.Provider value={{ accessToken, isAuthenticated: !!accessToken,
+      isRestoring: sessionState === 'restoring', sessionState, sessionError, retrySession,
+      login, logout, clearSession, acceptSession }}>
       {children}
     </AuthContext.Provider>
   );

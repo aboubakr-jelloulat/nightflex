@@ -1,7 +1,8 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Link, useNavigate, Navigate, useLocation } from 'react-router-dom';
+import { Link, Navigate, useLocation } from 'react-router-dom';
 import { TwoFactorChallengeForm } from '../../../components/auth/TwoFactorChallengeForm';
 import type { TwoFactorChallenge } from '../api';
+import { getDeletionStatus } from '../../profile/api';
 import { useAuth } from '../../../hooks/auth/useAuth';
 import { AuthLayout } from '../../../components/auth/AuthLayout';
 import { OAuthButtons, OAuthError } from '../../../components/auth/OAuthButtons';
@@ -9,7 +10,7 @@ import { Button } from '../../../components/auth/Button';
 import { FormField } from '../../../components/auth/FormField';
 import { Alert } from '../../../components/auth/Alert';
 import {
-  validateUsername,
+  validateLoginIdentifier,
   type ValidationResult,
 } from '../../../lib/validation';
 
@@ -21,6 +22,10 @@ export function Login() {
     try { return sessionStorage.getItem('nightflex:email-updated') === '1'; }
     catch { return false; }
   });
+  const [deletionUnconfirmed] = useState(() => {
+    try { return sessionStorage.getItem('nightflex:deletion-unconfirmed') === '1'; }
+    catch { return false; }
+  });
   const [accountDeleted] = useState(() => {
     try { return sessionStorage.getItem('nightflex:account-deleted') === '1'; }
     catch { return false; }
@@ -28,18 +33,27 @@ export function Login() {
   useEffect(() => {
     try {
       sessionStorage.removeItem('nightflex:account-deleted');
+      sessionStorage.removeItem('nightflex:deletion-unconfirmed');
       sessionStorage.removeItem('nightflex:email-updated');
     } catch { /* Storage can be unavailable. */ }
   }, []);
-  const [username, setUsername] = useState('');
+  const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const { login, isAuthenticated, acceptSession } = useAuth();
-  const navigate = useNavigate();
+  const [destination, setDestination] = useState<string | null>(null);
+  useEffect(() => {
+    if (!isAuthenticated) { setDestination(null); return; }
+    let active = true;
+    void getDeletionStatus().then(status => {
+      if (active) setDestination(status.cleanup_pending ? '/profile' : '/dashboard');
+    }).catch(() => { if (active) setDestination('/profile'); });
+    return () => { active = false; };
+  }, [isAuthenticated]);
 
   if (isAuthenticated) {
-    return <Navigate to="/dashboard" replace />;
+    return destination ? <Navigate to={destination} replace /> : <AuthLayout><p role="status">Checking your account…</p></AuthLayout>;
   }
 
   if (challenge) return <AuthLayout><TwoFactorChallengeForm key={challenge.challenge_token} challenge={challenge}
@@ -47,7 +61,7 @@ export function Login() {
 
   function validateAll(): boolean {
     const results: ValidationResult[] = [
-      validateUsername(username),
+      validateLoginIdentifier(identifier),
       password ? { valid: true, message: '' } : { valid: false, message: 'Password is required' },
     ];
     return results.every((r) => r.valid);
@@ -61,10 +75,9 @@ export function Login() {
     setIsLoading(true);
     setError(null);
     try {
-      const result = await login(username, password);
+      const result = await login(identifier.trim(), password);
       setPassword('');
       if (result) setChallenge(result);
-      else navigate('/dashboard');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Login failed');
     } finally {
@@ -77,6 +90,7 @@ export function Login() {
       <h1 className="text-[28px] font-bold text-[#F5F5F5] mb-1">Sign in</h1>
       <p className="text-[14px] text-[#9A9AA0] mb-8">Sign in to your account</p>
 
+      {deletionUnconfirmed && <div className="mb-4"><Alert variant="error">Deletion could not be confirmed. Sign in to check your account and retry any remaining cleanup.</Alert></div>}
       {accountDeleted && <div className="mb-4"><Alert variant="success">Your account has been permanently deleted.</Alert></div>}
       {(notice || emailUpdated) && <div className="mb-4"><Alert variant="success">{notice || 'Email updated. Sign in again to continue.'}</Alert></div>}
 
@@ -90,13 +104,13 @@ export function Login() {
 
       <form onSubmit={handleSubmit} noValidate className="space-y-[16px]">
         <FormField
-          label="Username"
-          name="username"
+          label="Email or username"
+          name="identifier"
           autoComplete="username"
           type="text"
-          value={username}
-          onChange={setUsername}
-          validate={validateUsername}
+          value={identifier}
+          onChange={setIdentifier}
+          validate={validateLoginIdentifier}
         />
         <FormField
           label="Password"

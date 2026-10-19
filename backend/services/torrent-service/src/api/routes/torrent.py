@@ -113,7 +113,7 @@ async def touch_movie(tmdb_id: int): #. call this when the stream start to reset
 	await mark_touched(tmdb_id)
 	return {"status": "ok", "tmdb_id": tmdb_id}
 @router.post("/torrent/cleanup")
-async def cleanup(): # this well be running on a schetual in the start of the container and after 24 of it running
+async def cleanup(): # Manually run the same 30-day cleanup used when streaming.
 
 	removed = await cleanup_stale_movies()
 	return {"removed_count": len(removed), "removed_tmdb_ids": removed}

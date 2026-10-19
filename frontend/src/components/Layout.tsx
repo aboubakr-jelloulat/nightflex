@@ -58,7 +58,11 @@ export function Layout() {
       </main>
 
       <footer className="border-t border-[#232326] py-4 text-center text-[#8A8A8E] text-sm">
-        &copy; 2026 Nightflex
+        <p>&copy; 2026 Nightflex</p>
+        <nav aria-label="Legal" className="mt-2 flex flex-wrap justify-center gap-4 px-4">
+          <Link to="/terms-of-service" className="underline underline-offset-4 hover:text-white focus-visible:outline-2 focus-visible:outline-white">Terms of Service</Link>
+          <Link to="/privacy-policy" className="underline underline-offset-4 hover:text-white focus-visible:outline-2 focus-visible:outline-white">Privacy Policy</Link>
+        </nav>
       </footer>
     </div>
   );

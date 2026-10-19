@@ -14,9 +14,11 @@ function errorMessage(provider: OAuthProvider, code: string): string {
     cancelled: `${label} sign-in was cancelled. You can try again.`,
     expired: `${label} sign-in expired or was already completed. Please start again.`,
     failed: `${label} sign-in could not be completed. Please try again.`,
-    account_exists: 'An account already uses this email. Sign in using your existing login method. Connecting accounts is not available yet.',
+    connection_conflict: `This Nightflex account is already connected to a different ${label} account. Use your existing sign-in method.`,
+    password_required: 'Use your existing sign-in method or password recovery before connecting this provider.',
+    account_mismatch: `Use the same ${label} account you selected to start sign-in.`,
     email_required: `${label} did not provide an email address. An email is required to create your Nightflex account. Please use another sign-in method.`,
-    verification_required: 'This account needs additional verification. Use your existing sign-in method.',
+    rate_limited: 'Too many sign-in requests. Wait a few minutes before trying again.',
   };
   return errors[code] ?? errors.failed;
 }
