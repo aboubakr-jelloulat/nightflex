@@ -15,6 +15,7 @@ _NO_RESULTS_HASH = "0000000000000000000000000000000000000000"
 _TRACKERS = [
     "udp://tracker.opentrackr.org:1337/announce",
     "udp://open.tracker.cl:1337/announce",
+    "udp://tracker.torrent.eu.org:451/announce"
 ]
 
 _TMDB_FIND_URL = "https://api.themoviedb.org/3/find/{imdb_id}"
@@ -114,7 +115,6 @@ class PirateBaySource:
             if (
                 isinstance(info_hash, str)
                 and len(info_hash) == 40
-                and all(character in "0123456789abcdefABCDEF" for character in info_hash)
                 and info_hash != _NO_RESULTS_HASH
                 and seeders is not None and seeders > self.MIN_SEEDS
                 and leechers is not None and leechers > self.MIN_SEEDS
@@ -138,5 +138,5 @@ class PirateBaySource:
         total_bytes = PirateBaySource._to_int(value)
         if not total_bytes:
             return None
-        gb = total_bytes / (1024 ** 3)
+        gb = total_bytes / (1024 ** 3) # Convert bytes to GB
         return f"{gb:.1f} GB" if gb >= 1 else f"{total_bytes / (1024 ** 2):.0f} MB"
