@@ -88,7 +88,7 @@ services:
     ports:
       - "8008:80"
     volumes:
-      - /run/user/102100/docker.sock:/var/run/docker.sock:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
     restart: unless-stopped
     networks:
       - nightflex-network
