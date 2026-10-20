@@ -13,10 +13,13 @@ def cache(ttl=3600, key_prefix=""):
     def decorator(func):
 
         @wraps(func)
-        async def wrapper(self, query, page=1):
+        async def wrapper(*args, **kwargs):
 
             # generate a unique Redis key
-            raw_key = json.dumps([query, page])
+            raw_key = json.dumps(
+                [args[1:], sorted(kwargs.items())],
+                default=str,
+            )
             key_hash = hashlib.sha256(raw_key.encode()).hexdigest()
             key = f"{key_prefix}:{key_hash}"
 
@@ -30,7 +33,7 @@ def cache(ttl=3600, key_prefix=""):
                 logger.warning("Redis cache read failed")
 
             # call the original function
-            result = await func(self, query, page)
+            result = await func(*args, **kwargs)
 
             # cache only non empty search results
             if result and (isinstance(result, list)
