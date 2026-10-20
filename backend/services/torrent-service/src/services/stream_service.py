@@ -28,19 +28,6 @@ PIECE_WAIT_INTERVAL = 0.5
 logger = logging.getLogger(__name__)
 
 
-async def mp4_needs_audio_conversion(path: Path) -> bool:
-    """Check whether this MP4 needs browser-compatible audio."""
-    try:
-        probe = await asyncio.to_thread(
-            subprocess.run,
-            ["ffprobe", "-v", "error", "-select_streams", "a:0",
-             "-show_entries", "stream=codec_name", "-of", "default=noprint_wrappers=1:nokey=1", str(path)],
-            capture_output=True, text=True, timeout=5, check=False,
-        )
-        return probe.returncode == 0 and probe.stdout.strip() not in {"", "aac", "mp3"}
-    except (OSError, subprocess.TimeoutExpired):
-        return False
-
 
 
 def find_video_file(job: dict) -> Path | None:
@@ -54,7 +41,7 @@ def find_video_file(job: dict) -> Path | None:
             file for file in path.rglob("*")
             if file.is_file() and file.suffix.lower() in SUPPORTED_VIDEO_SUFFIXES
         ]
-        return max(files, key=lambda file: file.stat().st_size, default=None)
+        return max(files, key=lambda file: file.stat().st_size, default=None) # return the largest video file
     except OSError:
         return None
 
@@ -77,7 +64,7 @@ async def wait_for_streamable_job(job_id: str) -> dict:
         job = get_job(job_id)
         if not job:
             raise HTTPException(404, "Job not found")
-        if job.get("status") == "failed":
+        if job.get("status") == "failed": 
             raise HTTPException(500, f"Download failed: {job.get('error', 'unknown error')}")
         if job.get("streamable", False):
             return job
@@ -373,8 +360,7 @@ async def watch_stream(job_id: str, request: Request,
         except Exception:
             logger.exception("Movie cleanup failed during streaming")
 
-    convert_mp4 = video_path.suffix.lower() == ".mp4" and await mp4_needs_audio_conversion(video_path)
-    if video_path.suffix.lower() == ".mkv" or convert_mp4:
+    if video_path.suffix.lower() == ".mkv":
         if request.method == "HEAD":
             return FastAPIResponse(status_code=200,
                 media_type="video/mp4", headers={"Accept-Ranges": "none", "Cache-Control": "no-store"})
