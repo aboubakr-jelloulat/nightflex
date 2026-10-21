@@ -1,4 +1,3 @@
-"""Do not write OAuth callback authorization code into Uvicorn access logs."""
 import logging
 
 

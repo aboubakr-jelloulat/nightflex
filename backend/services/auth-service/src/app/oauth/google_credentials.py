@@ -1,4 +1,3 @@
-"""Server-only encryption for Google revocation credentials."""
 from cryptography.fernet import Fernet
 from fastapi import HTTPException
 from src.core.config import settings

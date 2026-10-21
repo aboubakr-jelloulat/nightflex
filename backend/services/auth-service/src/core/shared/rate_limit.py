@@ -1,4 +1,3 @@
-"""PostgreSQL counters shared by authentication features."""
 from datetime import datetime, timedelta, timezone
 from fastapi import Depends, HTTPException, Request
 from sqlalchemy import case, select

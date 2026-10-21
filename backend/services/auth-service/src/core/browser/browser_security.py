@@ -1,4 +1,3 @@
-"""Shared origin checks and purpose-bound browser CSRF digests."""
 import hashlib
 import hmac
 from urllib.parse import urlsplit

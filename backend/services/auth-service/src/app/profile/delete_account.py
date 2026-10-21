@@ -1,4 +1,3 @@
-"""Password-confirmed deletion with durable provider revocation and cleanup progress."""
 from src.app.profile.deletion_state import REVOCATION_COMPLETE_PHASES
 from datetime import datetime, timedelta, timezone
 

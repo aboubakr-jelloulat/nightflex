@@ -1,4 +1,3 @@
-"""Link an authenticated provider identity only after proving account ownership."""
 from src.core.shared.rate_limit import quota
 import asyncio
 

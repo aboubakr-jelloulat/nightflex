@@ -1,4 +1,3 @@
-"""ASGI entry point with the same validated proxy policy as application settings."""
 import uvicorn
 from src.core.config import settings
 

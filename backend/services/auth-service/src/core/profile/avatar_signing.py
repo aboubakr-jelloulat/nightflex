@@ -1,4 +1,3 @@
-"""Signed URLs for serving stored profile avatars."""
 import base64
 import binascii
 import hmac

@@ -1,4 +1,3 @@
-"""Shared second-factor lifecycle. Mutations are serialized by the account lock."""
 import asyncio
 import hmac
 import logging

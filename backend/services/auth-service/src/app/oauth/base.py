@@ -1,4 +1,3 @@
-"""Small adapter contract; browser/account lifecycle belongs to the shared flow."""
 from dataclasses import dataclass
 from typing import TypedDict
 from src.core.browser import browser_security as security

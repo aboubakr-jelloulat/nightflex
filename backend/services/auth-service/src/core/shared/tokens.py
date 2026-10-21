@@ -1,4 +1,3 @@
-"""Opaque random tokens and their non-reversible database identifiers."""
 from hashlib import sha256
 from secrets import token_urlsafe
 

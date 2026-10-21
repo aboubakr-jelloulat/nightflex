@@ -1,4 +1,3 @@
-"""42 identity retrieval; no provider tokens are persisted."""
 from urllib.parse import urlencode
 import httpx
 from src.app.oauth import profile

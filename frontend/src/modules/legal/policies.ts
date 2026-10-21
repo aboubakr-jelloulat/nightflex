@@ -1,5 +1,5 @@
-export const TERMS_VERSION = '2026-10-10';
-export const PRIVACY_VERSION = '2026-10-10';
+export const TERMS_VERSION = '2026-10-19';
+export const PRIVACY_VERSION = '2026-10-19';
 export const policyAcceptance = {
   policies_accepted: true,
   terms_version: TERMS_VERSION,

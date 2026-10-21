@@ -1,4 +1,3 @@
-"""Frontend-origin validation shared by settings and browser request checks."""
 from urllib.parse import urlsplit
 
 

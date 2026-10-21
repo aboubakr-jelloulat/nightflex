@@ -1,4 +1,3 @@
-"""Browser-bound email ownership verification before account creation."""
 from src.core.shared.rate_limit import quota
 import asyncio
 import hmac

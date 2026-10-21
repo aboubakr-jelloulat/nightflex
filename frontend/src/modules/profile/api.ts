@@ -86,7 +86,7 @@ export class PublicProfileError extends Error {
 export async function getPublicProfileById(userId: string): Promise<PublicProfile> {
   try {
     return await boundedAuthRequest(async signal => {
-      const response = await apiFetch(`/api/v1/users/by-id/${encodeURIComponent(userId)}`, { signal });
+      const response = await apiFetch(`/api/v1/users/${encodeURIComponent(userId)}`, { signal });
       if (!response.ok) throw new PublicProfileError(response.status);
       return response.json();
     });

@@ -1,9 +1,8 @@
-"""Explicit, versioned acceptance for new accounts only."""
 from pydantic import BaseModel, StrictBool, Field
 from fastapi import HTTPException
 
-TERMS_VERSION = "2026-10-10"
-PRIVACY_VERSION = "2026-10-10"
+TERMS_VERSION = "2026-10-19"
+PRIVACY_VERSION = "2026-10-19"
 
 
 class PolicyAcceptance(BaseModel):

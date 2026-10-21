@@ -1,4 +1,3 @@
-"""Short-lived registration data; not an account and never usable for login."""
 from datetime import datetime
 from uuid import uuid4
 from sqlalchemy import DateTime, Integer, String, Uuid

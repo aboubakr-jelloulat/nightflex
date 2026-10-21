@@ -1,4 +1,3 @@
-"""Password hashing and new-password policy; existing credentials keep their original rules."""
 import gzip
 from pathlib import Path
 from secrets import token_urlsafe

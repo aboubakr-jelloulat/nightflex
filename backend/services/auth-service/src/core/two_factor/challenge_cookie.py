@@ -1,8 +1,3 @@
-"""Browser binding for shared login challenges.
-
-Only challenge creation writes this cookie. Older completion/cancellation responses
-must never clear a binding installed by a newer login.
-"""
 import hmac
 from fastapi import HTTPException
 from src.core.browser import browser_security as security

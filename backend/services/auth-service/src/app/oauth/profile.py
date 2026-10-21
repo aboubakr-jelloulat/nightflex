@@ -1,4 +1,3 @@
-"""One-time profile defaults and bounded imports for all OAuth providers."""
 import asyncio
 import re
 import secrets

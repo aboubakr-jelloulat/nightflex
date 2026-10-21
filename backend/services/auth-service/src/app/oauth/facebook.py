@@ -1,4 +1,3 @@
-"""Facebook code exchange, app-bound token validation and profile retrieval."""
 import hashlib
 import hmac
 import re

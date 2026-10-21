@@ -1,4 +1,3 @@
-"""Mailbox recovery with account-serialized replacement and explicit delivery ownership."""
 import asyncio
 import logging
 from datetime import timedelta

@@ -19,7 +19,7 @@ def to_public_profile_response(user: User) -> PublicProfileResponse:
 
 
 @router.get(
-    "/by-id/{user_id}",
+    "/{user_id}",
     response_model=PublicProfileResponse,
     responses={401: {"description": "not authenticated"}, 404: {"description": "user not found"}},
 )

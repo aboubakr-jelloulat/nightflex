@@ -1,4 +1,3 @@
-"""Google identity verification and server-only revocation credentials."""
 import asyncio
 import base64
 import hashlib

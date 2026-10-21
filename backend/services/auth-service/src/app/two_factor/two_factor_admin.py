@@ -1,8 +1,3 @@
-"""Service-local preflight and explicit encryption-key rotation.
-
-Run python -m src.app.two_factor.two_factor_admin [--rotate] with the service configuration.
-Never prints keys, secrets, recovery codes, or account identifiers.
-"""
 import argparse
 import asyncio
 import pyotp

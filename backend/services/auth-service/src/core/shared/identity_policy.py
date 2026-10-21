@@ -1,4 +1,3 @@
-"""Shared name and username rules for registration and profile updates."""
 import re
 from typing import Annotated
 

@@ -37,7 +37,6 @@ async def verify(payload: RegistrationCode, request: Request, response: Response
 async def resend(request: Request, session: AsyncSession = Depends(get_db)):
     attempt = await registration.pending(session, request, lock=True)
     delivered = await signup_codes.send(session, attempt)
-    # Failed resends preserve the old code but still consume budget and cooldown.
     await session.commit()
     if not delivered:
         raise HTTPException(503, "Could not send your registration code. Please try again later.",
@@ -52,5 +51,3 @@ async def cancel(request: Request, session: AsyncSession = Depends(get_db)):
         value = registration.browser(request, csrf=True)
         await session.execute(delete(PendingRegistration).where(PendingRegistration.browser_hash == hash_token(value)))
         await session.commit()
-    # The deleted draft makes its cookie inert. A delayed response must not
-    # clear the cookie issued by a newer registration in another tab.

@@ -1,4 +1,3 @@
-"""Keyed code digests shared by purpose-separated email verification flows."""
 import base64
 import hashlib
 import hmac

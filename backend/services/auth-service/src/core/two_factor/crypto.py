@@ -1,4 +1,3 @@
-"""TOTP interoperability and versioned, authenticated secret encryption."""
 import json
 import secrets
 

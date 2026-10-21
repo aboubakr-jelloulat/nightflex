@@ -1,4 +1,3 @@
-"""Access-token issuance, decoding, and authentication-claim validation."""
 from datetime import datetime, timedelta, timezone
 from uuid import UUID, uuid4
 

@@ -1,4 +1,3 @@
-"""Purpose-bound email codes. Callers hold the account and operation locks."""
 from src.core.shared.rate_limit import quota
 import hmac
 import secrets

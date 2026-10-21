@@ -6,7 +6,6 @@ import aiosmtplib
 
 from src.core.config import settings
 
-# Inherit Uvicorn's configured handler so successful sends are visible too.
 logger = logging.getLogger("uvicorn.error").getChild(__name__)
 
 

@@ -1,4 +1,3 @@
-"""Transport committed sessions without exposing refresh credentials to JavaScript."""
 from fastapi import HTTPException
 from src.core.browser import browser_security as security
 from src.core.shared.clock import now, utc

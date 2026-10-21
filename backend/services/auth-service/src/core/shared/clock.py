@@ -1,4 +1,3 @@
-"""UTC timestamps shared by session and verification lifecycles."""
 from datetime import datetime, timezone
 
 def now():

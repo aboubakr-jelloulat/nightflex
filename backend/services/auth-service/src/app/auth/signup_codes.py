@@ -1,4 +1,3 @@
-"""Email proof for password registration; callers own draft locks/transactions."""
 import hmac
 import secrets
 from datetime import timedelta
