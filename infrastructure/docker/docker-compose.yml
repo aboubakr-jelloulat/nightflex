@@ -88,6 +88,7 @@ services:
     ports:
       - "8008:80"
     volumes:
+      # - /run/user/102100/docker.sock:/var/run/docker.sock:ro  # use this if you are running docker as a non-root user
       - /var/run/docker.sock:/var/run/docker.sock:ro
     restart: unless-stopped
     networks:
