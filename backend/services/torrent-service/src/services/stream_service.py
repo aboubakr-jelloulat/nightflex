@@ -25,6 +25,9 @@ MOOV_START_BYTES = 10 * 1024 * 1024
 MOOV_END_BYTES = 15 * 1024 * 1024
 READ_AHEAD_PIECES = 5
 PIECE_WAIT_INTERVAL = 0.5
+RANGE_WAIT_TIMEOUT = 90
+CLEANUP_INTERVAL_SECONDS = 3600
+last_cleanup_at = -CLEANUP_INTERVAL_SECONDS
 logger = logging.getLogger(__name__)
 
 
@@ -212,8 +215,11 @@ async def _wait_for_piece(handle: Any, piece: int, last_piece: int, request_star
             "User requested bytes %s-%s, missing pieces %s; setting deadline and waiting...",
             request_start, request_end, missing)
 
+    deadline = asyncio.get_running_loop().time() + RANGE_WAIT_TIMEOUT
     waited = 0.0
     while not _piece_available(handle, piece):
+        if asyncio.get_running_loop().time() >= deadline:
+            raise HTTPException(504, "Requested video segment is not available yet")
         await asyncio.sleep(PIECE_WAIT_INTERVAL)
         waited += PIECE_WAIT_INTERVAL
         if waited >= 60:
@@ -227,12 +233,15 @@ async def _wait_for_piece(handle: Any, piece: int, last_piece: int, request_star
 
 async def _wait_for_physical_bytes(path: Path, required_end: int) -> None:
     """wait until the OS has actually written bytes to disk"""
+    deadline = asyncio.get_running_loop().time() + RANGE_WAIT_TIMEOUT
     while True:
         try:
             if path.stat().st_size >= required_end:
                 return
         except OSError:
             pass
+        if asyncio.get_running_loop().time() >= deadline:
+            raise HTTPException(504, "Requested video segment is not available yet")
         await asyncio.sleep(0.2)
 
 
@@ -346,6 +355,7 @@ async def english_subtitle(job_id: str):
 
 async def watch_stream(job_id: str, request: Request,
     range_header: str | None):
+    global last_cleanup_at
 
     job = await wait_for_streamable_job(job_id)
 
@@ -355,10 +365,13 @@ async def watch_stream(job_id: str, request: Request,
 
     if request.method == "GET":
         await mark_touched(int(job["payload"]["tmdb_id"]))
-        try:
-            await cleanup_stale_movies()
-        except Exception:
-            logger.exception("Movie cleanup failed during streaming")
+        now = asyncio.get_running_loop().time()
+        if now - last_cleanup_at >= CLEANUP_INTERVAL_SECONDS:
+            last_cleanup_at = now
+            try:
+                await cleanup_stale_movies()
+            except Exception:
+                logger.exception("Movie cleanup failed during streaming")
 
     if video_path.suffix.lower() == ".mkv":
         if request.method == "HEAD":
