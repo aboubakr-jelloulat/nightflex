@@ -28,10 +28,6 @@ class MovieHandler:
         results = await self.tmdb_client.get_top_rated_movies(page)
         return attach_image_urls_many(results)
 
-    async def latest(self):
-        result = await self.tmdb_client.get_latest_movie()
-        return attach_image_url(result) if result else result
-
     async def trending(self, time_window: str = "week", page: int = 1):
         results = await self.tmdb_client.get_trending_movies(time_window, page)
         return attach_image_urls_many(results)

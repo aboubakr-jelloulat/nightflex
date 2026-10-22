@@ -1,5 +1,4 @@
 annotated-doc==0.0.5
-alembic==1.19.1
 annotated-types==0.8.0
 anyio==4.14.2
 certifi==2026.7.22
@@ -24,4 +23,3 @@ websockets==17.0.1
 SQLAlchemy==2.0.46
 asyncpg==0.30.0
 pydantic-settings==2.10.1
-psycopg2-binary==2.9.10

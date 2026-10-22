@@ -88,7 +88,7 @@ services:
     ports:
       - "8008:80"
     volumes:
-      - /run/user/102100/docker.sock:/var/run/docker.sock:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
     restart: unless-stopped
     networks:
       - nightflex-network
@@ -214,23 +214,19 @@ services:
       - "traefik.http.services.torrent.loadbalancer.server.port=8001"
 
   social-db:
-    build:
-      context: ../../backend/services/social-service/src/infrastructure/postgres
-      dockerfile: Dockerfile
+    image: postgres:16-alpine
     container_name: social-db
     environment:
       POSTGRES_DB: social_db
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD_FILE: /run/secrets/social_db_root_password
-      SOCIAL_APP_PASSWORD_FILE: /run/secrets/social_app_password
+      POSTGRES_USER: social_app
+      POSTGRES_PASSWORD_FILE: /run/secrets/social_app_password
     secrets:
-      - social_db_root_password
       - social_app_password
     volumes:
       - social-db-data:/var/lib/postgresql/data
-      - ../../backend/services/social-service/src/infrastructure/postgres/bootstrap/00-init-roles.sh:/docker-entrypoint-initdb.d/00-init-roles.sh:ro
+      - ../../backend/services/social-service/database/init.sql:/docker-entrypoint-initdb.d/01-social-schema.sql:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d social_db && psql -U postgres -d social_db -tAc \"SELECT 1 FROM pg_roles WHERE rolname = 'social_app'\" | grep -q 1"]
+      test: ["CMD-SHELL", "pg_isready -U social_app -d social_db"]
       interval: 5s
       timeout: 5s
       retries: 5
@@ -373,8 +369,6 @@ volumes:
 secrets:
   tmdb_access_token:
     file: ../secrets/tmdb_access_token.txt
-  social_db_root_password:
-    file: ../secrets/social_db_root_password.txt
   social_app_password:
     file: ../secrets/social_app_password.txt
   redis_password:

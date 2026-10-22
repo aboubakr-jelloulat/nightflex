@@ -66,6 +66,11 @@ class WatchHistoryService:
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Not your watch history",
             )
+        if data.progress_seconds is not None and data.progress_seconds > existing.movie_duration_seconds:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Progress cannot exceed movie duration",
+            )
 
         db_watch_history = await self.repository.update(watch_history_id, data)
         if not db_watch_history:

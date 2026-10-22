@@ -10,19 +10,34 @@ async def mkv_to_fmp4_stream(video_path: Path) -> AsyncIterator[bytes]:
         "-y",
         "-hide_banner",
         "-loglevel", "error",
-        *(["-re"] if video_path.suffix.lower() == ".mp4" else []),
         "-i", str(video_path),
         "-c:v", "copy",
         "-c:a", "aac",
-        *(["-ac", "2"] if video_path.suffix.lower() == ".mp4" else []),
         "-movflags", "frag_keyframe+empty_moov+faststart",
         "-f", "mp4",
         "pipe:1",
     ]
 
+    # ffmpeg : the executable command to run ffmpeg
+    # -y : automatically answers "yes" when asked to overwrite files
+    # -hide_banner : hides the banner that ffmpeg prints at the start of its output
+    # -loglevel error : only show error messages
+    # -i : specifies the input file
+    # -c:v video codec copy : copies the video stream without reencoding
+        # this process is called remuxing: changing the container without re-encoding the video.
+
+    # -c:a aac : audio codec : re-encodes the audio stream to AAC format, because some players may not support the original audio format.
+    # -movflags frag_keyframe+empty_moov+faststart : sets flags for the output MP4 file to make it streamable:
+        # frag_keyframe : creates a fragmented MP4 file, which allows playback to start before the entire file is downloaded.
+        # empty_moov : creates an empty 'moov' atom at the start of the file, which contains metadata about the file and allows playback to start before the entire file is downloaded.
+        # faststart : moves the 'moov' atom to the start of the file, which allows playback to start before the entire file is downloaded.
+    # -f mp4 : specifies the output format as MP4
+    # pipe:1 : normally, FFmpeg writes to a file,(pipe:1) sends the output bytes to Python instead of saving them to a destination file.
+
+
     proc = await asyncio.create_subprocess_exec(
         *cmd,
-        stdout=asyncio.subprocess.PIPE,
+        stdout=asyncio.subprocess.PIPE, # PIPE : create a pip to communicate with the child process allowing us to read its output.
         stderr=asyncio.subprocess.PIPE,
     )
 

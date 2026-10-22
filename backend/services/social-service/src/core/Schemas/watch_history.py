@@ -1,7 +1,7 @@
 """A schema (Pydantic model) is a data validation and serialization layer
     that sits between your API and your database models. Pydantic schemas = FluentValidation in .NET
 """
-from pydantic import BaseModel, Field, computed_field, field_validator
+from pydantic import BaseModel, Field, computed_field, field_validator, model_validator
 from uuid import UUID
 from datetime import datetime
 from typing import Optional
@@ -41,6 +41,12 @@ class WatchHistoryBase(BaseModel):
         if value <= 0:
             raise ValueError("Movie duration must be greater than 0")
         return value
+
+    @model_validator(mode="after")
+    def progress_fits_duration(self):
+        if self.progress_seconds > self.movie_duration_seconds:
+            raise ValueError("Progress cannot exceed movie duration")
+        return self
     
 
 class WatchHistoryCreate(WatchHistoryBase):

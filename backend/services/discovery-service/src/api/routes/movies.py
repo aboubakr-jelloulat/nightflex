@@ -22,11 +22,6 @@ async def get_top_rated(page: int = Query(1, ge=1, le=500)):
     return await movie_service.top_rated(page)
 
 
-@router.get("/latest")
-async def get_latest_movie():
-    return await movie_service.latest()
-
-
 @router.get("/trending")
 async def get_trending(time_window: str = Query("week", pattern="^(day|week)$"), page: int = Query(1, ge=1, le=500)):
     return await movie_service.trending(time_window, page)
