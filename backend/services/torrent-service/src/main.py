@@ -21,3 +21,28 @@ app = FastAPI(
 )
 
 app.include_router(torrent_router, prefix="/api/v1", tags=["torrent"])
+
+def check_download_storage():
+    # Use the same directory and Unix user as actual movie downloads.
+    with tempfile.TemporaryFile(prefix=".readiness-", dir=DOWNLOAD_PATH) as probe:
+        probe.write(b"ready")
+        probe.flush()
+        os.fsync(probe.fileno())
+
+async def check_dependencies():
+    async with engine.connect() as conn:
+        await conn.execute(text("SELECT 1"))
+    await asyncio.to_thread(check_download_storage)
+
+@app.get("/livez", include_in_schema=False)
+async def livez():
+    return {"status": "alive"}
+
+@app.get("/readyz", include_in_schema=False)
+async def readyz():
+    try:
+        await asyncio.wait_for(check_dependencies(), timeout=3.0)
+    except Exception:
+        return JSONResponse(status_code=503, content={"status": "not_ready"})
+    return {"status": "ready"}
+install_monitoring(app)
