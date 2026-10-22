@@ -1,0 +1,53 @@
+from fastapi import APIRouter, Depends, Request, Response, HTTPException
+from sqlalchemy import delete
+from sqlalchemy.ext.asyncio import AsyncSession
+from src.app.auth import register as registration, signup_codes
+from src.core.auth import session_cookie
+from src.core.infra.database import get_db
+from src.core.config import settings
+from src.core.shared.tokens import hash_token
+from src.models.auth.pending_registration import PendingRegistration
+from src.core.shared.rate_limit import source_limit
+from src.schemas.auth.auth import RegisterRequest, TokenResponse
+from src.schemas.auth.register import RegistrationCode, RegistrationSession
+
+router = APIRouter(prefix="/api/v1/auth/register", tags=["registration"], dependencies=[Depends(source_limit)])
+
+
+@router.post("", response_model=RegistrationSession, status_code=202)
+async def start(payload: RegisterRequest, request: Request, response: Response, session: AsyncSession = Depends(get_db)):
+    session_cookie.check_origin(request)
+    attempt, value = await registration.start(session, payload, request)
+    registration.cookie(response, value)
+    return registration.result(attempt, value)
+
+
+@router.get("/session", response_model=RegistrationSession)
+async def status(request: Request, session: AsyncSession = Depends(get_db)):
+    return registration.result(await registration.pending(session, request), registration.browser(request))
+
+
+@router.post("/verify", response_model=TokenResponse, status_code=201)
+async def verify(payload: RegistrationCode, request: Request, response: Response, session: AsyncSession = Depends(get_db)):
+    tokens = await registration.verify(session, request, payload.code)
+    return session_cookie.session_response(response, tokens)
+
+
+@router.post("/resend", response_model=RegistrationSession)
+async def resend(request: Request, session: AsyncSession = Depends(get_db)):
+    attempt = await registration.pending(session, request, lock=True)
+    delivered = await signup_codes.send(session, attempt)
+    await session.commit()
+    if not delivered:
+        raise HTTPException(503, "Could not send your registration code. Please try again later.",
+                            headers={"Retry-After": str(settings.EMAIL_CODE_RESEND_SECONDS)})
+    return registration.result(attempt, registration.browser(request))
+
+
+@router.post("/cancel", status_code=204)
+async def cancel(request: Request, session: AsyncSession = Depends(get_db)):
+    session_cookie.check_origin(request)
+    if request.cookies.get(registration.COOKIE):
+        value = registration.browser(request, csrf=True)
+        await session.execute(delete(PendingRegistration).where(PendingRegistration.browser_hash == hash_token(value)))
+        await session.commit()

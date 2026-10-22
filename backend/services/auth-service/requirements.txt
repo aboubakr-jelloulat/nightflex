@@ -1,0 +1,17 @@
+fastapi
+uvicorn[standard]
+sqlalchemy[asyncio]
+asyncpg
+alembic
+pydantic-settings
+argon2-cffi
+pyjwt
+httpx
+email-validator
+aiosmtplib
+Pillow
+python-multipart
+google-auth[requests]>=2.38,<3
+
+cryptography>=42
+pyotp>=2.9,<3

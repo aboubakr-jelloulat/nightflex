@@ -1,48 +1,31 @@
 from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
-from src.api.routes.torrent import router as torrent_router
-from infrastructure.db.database import engine, Base
 from sqlalchemy import text
+
+from infrastructure.db.database import engine, Base
+from src.api.routes.torrent import router as torrent_router
+from src.api.routes.stream import router as stream_router
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    async with engine.begin() as conn:
-        await conn.execute(text("CREATE SCHEMA IF NOT EXISTS torrent"))
-        await conn.run_sync(Base.metadata.create_all)
-        print("Database schema created (or already exists).")
-    yield
-    await engine.dispose()
+	async with engine.begin() as conn:
+		await conn.execute(text("CREATE SCHEMA IF NOT EXISTS torrent"))
+		await conn.run_sync(Base.metadata.create_all)
+	print("Database schema created (or already exists).")
+
+	yield
+
+	await engine.dispose()
+
 
 app = FastAPI(
-    title="Torrent Service",
-    description="A microservice for downloading and streaming movies",
-    version="1.0.0",
-    lifespan=lifespan
+	title="Torrent Service",
+	description="A microservice for downloading and streaming movies",
+	version="1.0.0",
+	lifespan=lifespan,
 )
 
 app.include_router(torrent_router, prefix="/api/v1", tags=["torrent"])
-
-def check_download_storage():
-    # Use the same directory and Unix user as actual movie downloads.
-    with tempfile.TemporaryFile(prefix=".readiness-", dir=DOWNLOAD_PATH) as probe:
-        probe.write(b"ready")
-        probe.flush()
-        os.fsync(probe.fileno())
-
-async def check_dependencies():
-    async with engine.connect() as conn:
-        await conn.execute(text("SELECT 1"))
-    await asyncio.to_thread(check_download_storage)
-
-@app.get("/livez", include_in_schema=False)
-async def livez():
-    return {"status": "alive"}
-
-@app.get("/readyz", include_in_schema=False)
-async def readyz():
-    try:
-        await asyncio.wait_for(check_dependencies(), timeout=3.0)
-    except Exception:
-        return JSONResponse(status_code=503, content={"status": "not_ready"})
-    return {"status": "ready"}
-install_monitoring(app)
+app.include_router(stream_router, prefix="/api/v1")

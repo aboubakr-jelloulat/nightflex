@@ -44,7 +44,6 @@ class DownloadedMovie(Base):
     )
 
     # --- Torrent / source info ---
-    info_hash: Mapped[str] = mapped_column(String, unique=True, nullable=False)
     source_type: Mapped[str] = mapped_column(String, nullable=False)  # magnet | torrent_url
     magnet_link: Mapped[str | None] = mapped_column(Text)
     torrent_url: Mapped[str | None] = mapped_column(Text)
