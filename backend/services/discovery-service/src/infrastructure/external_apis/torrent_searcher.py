@@ -36,7 +36,10 @@ class TorrentSearcher:
             await asyncio.gather(*pending, return_exceptions=True)
 
         all_torrents = []
-        for task in done:
+        # Keep TMDB candidate order and YTS-before-Pirate-Bay source order stable.
+        for task in tasks:
+            if task not in done:
+                continue
             if task.cancelled():
                 continue
             if task.exception() is not None:
