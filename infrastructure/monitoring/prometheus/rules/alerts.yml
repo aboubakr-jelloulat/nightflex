@@ -1,63 +1,22 @@
 groups:
-  - name: prometheus-self-checks
+  - name: nightflex-basic
     rules:
-
       - alert: TargetDown
         expr: up == 0
         for: 1m
         labels:
-          severity: critical
+          severity: warning
         annotations:
-          summary: "Prometheus target {{ $labels.instance }} is down"
-          description: "Job {{ $labels.job }} target {{ $labels.instance }} has been down for more than 1 minute."
+          summary: "Prometheus cannot scrape {{ $labels.job }}"
+          description: "Target {{ $labels.instance }} has failed its metrics scrape for at least 1 minute. Check the service, its metrics endpoint, and Docker networking."
 
-      - alert: PrometheusConfigReloadFailed
-        expr: prometheus_config_last_reload_successful == 0
-        for: 1m
+      - alert: HostMemoryHigh
+        expr: 100 * (1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes) > 85
+        for: 5m
         labels:
           severity: warning
         annotations:
-          summary: "Prometheus config reload failed"
-          description: "Prometheus failed to reload its configuration."
-      - alert: HTTPReadinessProbeFailed
-      expr: probe_success{job="blackbox-http"} == 0
-      for: 1m
-      labels:
-        severity: critical
-      annotations:
-        summary: "HTTP readiness or frontend probe failed for {{ $labels.instance }}"
-        description: "An application readiness endpoint or the frontend through Traefik has failed the H
-TTP 200 probe for at least 1 minute. An exporter scrape can succeed even when the endpoint probe fails."
-      - alert: PrometheusAlertDeliveryErrors
-      expr: increase(prometheus_notifications_errors_total[5m]) > 0
-      for: 2m
-      labels:
-        severity: warning
-      annotations:
-        summary: "Prometheus is failing to send alerts"
-        description: "Inspect Prometheus and Alertmanager logs and check their network connection. This
-alert cannot notify you if the delivery path is completely unavailable."
-      - alert: AlertmanagerNotificationsFailing
-      expr: increase(alertmanager_notifications_failed_total{job="alertmanager"}[5m]) > 0
-      for: 1m
-      labels:
-        severity: warning
-      annotations:
-        summary: "Alertmanager is failing to deliver notifications"
-        description: "Inspect Alertmanager logs, SMTP credentials, the sender address, TLS and outbound
-connectivity. An SMTP failure cannot be reported through the same failed email path; inspect this alert in
-  Prometheus and use an independent notification channel for production."
-      - alert: DiscoveryMetricsTargetMissing
-      expr: absent(up{job="discovery-service"})
-      for: 2m
-      labels:
-        severity: critical
-      annotations:
-        summary: "Discovery metrics target is missing"
-        description: "No discovery-service scrape target exists in the active Prometheus configuration.
-      Restore its scrape job and validate the loaded configuration."
-      - alert: TorrentMetricsTargetMissing
-      expr: absent(up{job="torrent-service"})
-      for: 2m
-      labels:
-        severity: critical
+          summary: "Host memory usage is high"
+          description: "Host {{ $labels.instance }} has less than 15% available memory for at least 5 minutes."
+          
+          

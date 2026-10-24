@@ -8,3 +8,5 @@ asyncpg>=0.29
 fastapi>=0.115
 starlette>=0.40
 prometheus-client>=0.21,<1
+prometheus-fastapi-instrumentator==8.1.0
+
