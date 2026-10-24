@@ -1,0 +1,15 @@
+.env
+.env.*
+env/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.git/
+.venv/
+venv/
+*.log
+*.db
+*.sqlite*
+movies/
+downloads/

@@ -1,0 +1,14 @@
+/* Auth/account styles are scoped to the page shell. */
+.auth-page { position: relative; isolation: isolate; display: flex; flex: 1; flex-direction: column; padding: 40px 16px; background: #101113; }
+.auth-page::before { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none; background-image: linear-gradient(#ffffff04 1px, transparent 1px), linear-gradient(90deg, #ffffff04 1px, transparent 1px); background-size: 96px 96px; }
+.auth-panel { width: 100%; max-width: 420px; margin: auto; padding: 28px 24px; border: 1px solid #343438; background: #141416; min-width: 0; }
+.auth-panel--account { max-width: 640px; }
+.auth-page :is(input, textarea, button, [role="alert"], [role="status"], dialog) { border-radius: 0; }
+.auth-page :is(button, a):focus-visible,
+.auth-page :is(input, textarea):focus { outline: 2px solid #f5f5f5; outline-offset: 3px; }
+.auth-page textarea { resize: vertical; }
+.auth-page fieldset { min-width: 0; }
+.auth-page fieldset:disabled { opacity: .7; }
+.auth-page dialog { max-height: calc(100dvh - 32px); overflow-y: auto; }
+@media (min-width: 640px) { .auth-page { padding: 48px 24px; } .auth-panel { padding: 32px; } }
+@media (max-width: 380px) { .auth-panel { padding: 24px 16px; } }

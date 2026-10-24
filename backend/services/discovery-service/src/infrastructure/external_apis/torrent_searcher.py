@@ -1,32 +1,52 @@
-import httpx
+import asyncio
+import logging
+
 from src.core.entities.torrent import Torrent
 from src.infrastructure.external_apis.sources.yts import YTSSource
+from src.infrastructure.external_apis.sources.pirate_bay import PirateBaySource
+
+
+logger = logging.getLogger(__name__)
 
 
 class TorrentSearcher:
     def __init__(self):
-        self.source = YTSSource()
-        self._client = httpx.AsyncClient(timeout=10.0, follow_redirects=True)
+        self.sources = [YTSSource(), PirateBaySource()]
+        self.search_deadline = 5.0
 
+    async def find_torrents_parallel(self, movies: list[dict]) -> list[Torrent]:
+        async def search_one(movie: dict) -> list:
+            return await asyncio.gather(
+                *[
+                    source.search(
+                        movie.get("title"),
+                        movie.get("year"),
+                        movie.get("tmdb_id"),
+                    )
+                    for source in self.sources
+                ],
+                return_exceptions=True,
+            )
 
-    async def find(self, title: str, year: str = None, tmdb_id: str = None) -> list[Torrent]:
-        async with httpx.AsyncClient() as client:  
-            results = await self.source.search(client, title, year, tmdb_id)
-            return results if results else []
-
-
-    async def find_torrents(self, movies: list[dict]) -> list[Torrent]:
-        if not movies:
-            return []
+        tasks = [asyncio.create_task(search_one(movie)) for movie in movies]
+        done, pending = await asyncio.wait(tasks, timeout=self.search_deadline)
+        for task in pending:
+            task.cancel()
+        if pending:
+            await asyncio.gather(*pending, return_exceptions=True)
 
         all_torrents = []
-        for movie in movies:
-            title = movie.get("title")
-            year = movie.get("year")
-            tmdb_id = movie.get("tmdb_id") 
+        for task in done:
+            if task.cancelled():
+                continue
+            if task.exception() is not None:
+                continue
+            group = task.result()
+            if isinstance(group, list):
+                for torrent in group:
+                    if isinstance(torrent, Torrent):
+                        all_torrents.append(torrent)
+                    elif isinstance(torrent, list):
+                        all_torrents.extend(torrent)
 
-            torrents = await self.find(title, year, tmdb_id)
-            if torrents:
-                all_torrents.extend(torrents)
-        
         return all_torrents

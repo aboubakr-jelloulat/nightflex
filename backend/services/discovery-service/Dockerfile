@@ -1,6 +1,6 @@
 FROM python:3.14-slim
 
-ENV PYTHONDONTWRITEBYTECODE=1 \
+ENV PYTHONDONTWRITEBYTECODE=1 \ 
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1
@@ -13,16 +13,20 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 COPY requirements.txt .
 
-RUN pip install --no-cache-dir -r requirements.txt
+RUN pip install --no-cache-dir -r requirements.txt && \
+    rm -rf /usr/local/lib/python3.14/site-packages/pip \
+           /usr/local/lib/python3.14/site-packages/pip-*.dist-info \
+           /usr/local/bin/pip \
+           /usr/local/bin/pip3 \
+           /usr/local/bin/pip3.14
 
-COPY . .
+RUN addgroup --system --gid 1001 nightflex && \
+    adduser --system --uid 1001 --gid 1001 --no-create-home nightflex
 
-RUN addgroup --system --gid 1001 lbobgroup && \
-    adduser --system --uid 1001 --gid 1001 lbobuser && \
-    chown -R lbobuser:lbobgroup /app
+COPY --chown=nightflex:nightflex . .
 
-USER lbobuser
+USER nightflex
 
 EXPOSE 8000
 
-CMD ["uvicorn", "src.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
+CMD ["python", "run.py"]
