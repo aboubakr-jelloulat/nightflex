@@ -1,4 +1,3 @@
-"""Keep processed provider photos across OAuth account setup."""
 from alembic import op
 import sqlalchemy as sa
 

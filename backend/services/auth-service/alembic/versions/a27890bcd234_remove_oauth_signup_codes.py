@@ -1,7 +1,3 @@
-"""Retire OAuth signup codes; leave normal registration verification intact.
-
-Deploy with the matching frontend/backend. Pending email attempts must restart.
-"""
 from alembic import op
 import sqlalchemy as sa
 
@@ -18,7 +14,6 @@ def upgrade():
 
 
 def downgrade():
-    # Restart unfinished OAuth flows rather than retroactively imposing email proof.
     op.execute("DELETE FROM oauth_login_attempts")
     op.add_column("oauth_login_attempts", sa.Column("code_digest", sa.String(128), nullable=True))
     for name in ("code_expires_at", "sent_at"):

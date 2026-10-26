@@ -8,7 +8,9 @@ from src.models.base import Base
 class AccountDeletion(Base):
     __tablename__ = "account_deletions"
     id: Mapped[object] = mapped_column(Uuid, primary_key=True, default=uuid4)
-    user_id: Mapped[object] = mapped_column(Uuid, ForeignKey("users.id", ondelete="CASCADE"), unique=True, nullable=False)
+    user_id: Mapped[object] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="CASCADE"), unique=True, nullable=False
+    )
     browser_hash: Mapped[str] = mapped_column(String(64), nullable=False)
     phase: Mapped[str] = mapped_column(String(16), nullable=False)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)

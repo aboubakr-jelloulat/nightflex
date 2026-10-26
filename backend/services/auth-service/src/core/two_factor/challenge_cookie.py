@@ -13,14 +13,25 @@ def csrf(browser):
 
 
 def set_browser(response, browser):
-    response.set_cookie(COOKIE, browser, max_age=max(settings.TWO_FACTOR_TTL_SECONDS, settings.EMAIL_CHALLENGE_TTL_SECONDS), path=PATH,
-                        httponly=True, secure=security.frontend_origin().startswith("https:"), samesite="lax")
+    response.set_cookie(
+        COOKIE,
+        browser,
+        max_age=max(settings.TWO_FACTOR_TTL_SECONDS, settings.EMAIL_CHALLENGE_TTL_SECONDS),
+        path=PATH,
+        httponly=True,
+        secure=security.frontend_origin().startswith("https:"),
+        samesite="lax",
+    )
 
 
 def verify_browser(request):
     browser = request.cookies.get(COOKIE, "")
     supplied = request.headers.get("x-2fa-csrf", "")
-    if (not allowed_origin(request) or not 32 <= len(browser) <= 128 or not supplied.isascii()
-            or not hmac.compare_digest(csrf(browser), supplied)):
+    if (
+        not allowed_origin(request)
+        or not 32 <= len(browser) <= 128
+        or not supplied.isascii()
+        or not hmac.compare_digest(csrf(browser), supplied)
+    ):
         raise HTTPException(403, "Invalid sign-in request.")
     return browser

@@ -15,7 +15,6 @@ async def health() -> dict:
 
 @router.get("/ready")
 async def ready(session: AsyncSession = Depends(get_db)) -> dict:
-    # Fresh registration always needs code encryption and email, even with no 2FA users.
     await session.execute(select(1))
     keys()
     if not email_available():

@@ -1,4 +1,3 @@
-"""Keep the verified Google picture URL until automatic account creation."""
 from alembic import op
 import sqlalchemy as sa
 

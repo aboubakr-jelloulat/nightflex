@@ -12,21 +12,31 @@ from src.core.infra.database import get_db
 from src.core.browser.browser_security import allowed_origin
 from src.core.shared.rate_limit import source_limit
 from src.core.two_factor.challenge_cookie import verify_browser
-from src.models.two_factor.two_factor_operation import TwoFactorOperation
+from src.models.two_factor_operation import TwoFactorOperation
 from src.models.profile.user import User
 from src.routes.profile.profile import get_current_user
 from src.schemas.auth.auth import TokenResponse
-from src.schemas.two_factor.two_factor import PasswordConfirmation, StatusResponse, VerifyRequest, ChallengeTokenRequest, EmailChallengeResponse, SecurityChallengeRequest
-
+from src.schemas.two_factor import (
+    PasswordConfirmation,
+    StatusResponse,
+    VerifyRequest,
+    ChallengeTokenRequest,
+    EmailChallengeResponse,
+    SecurityChallengeRequest,
+)
 
 router = APIRouter(prefix="/api/v1/auth/2fa", tags=["two-factor authentication"], dependencies=[Depends(source_limit)])
 
 
 @router.get("/status", response_model=StatusResponse)
 async def status(user: User = Depends(get_current_user), session: AsyncSession = Depends(get_db)):
-    return StatusResponse(enabled=user.is_2fa_enabled, enabled_at=user.two_factor_enabled_at,
-        method=user.two_factor_method, masked_email=email_codes.masked(user.email),
-        enrollment_available=settings.TWO_FACTOR_ENROLLMENT_ENABLED and email_available())
+    return StatusResponse(
+        enabled=user.is_2fa_enabled,
+        enabled_at=user.two_factor_enabled_at,
+        method=user.two_factor_method,
+        masked_email=email_codes.masked(user.email),
+        enrollment_available=settings.TWO_FACTOR_ENROLLMENT_ENABLED and email_available(),
+    )
 
 
 def check_origin(request):
@@ -35,16 +45,24 @@ def check_origin(request):
 
 
 @router.post("/enable", response_model=TokenResponse)
-async def enable(request: Request, response: Response,
-                 user: User = Depends(get_current_user), session: AsyncSession = Depends(get_db)):
+async def enable(
+    request: Request,
+    response: Response,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db),
+):
     check_origin(request)
     claims = decode_access_token(request.headers["authorization"].split()[1])
     return session_response(response, await flow.enable_email(session, user, claims))
 
 
 @router.post("/security-challenge", response_model=EmailChallengeResponse)
-async def security_challenge(payload: SecurityChallengeRequest, request: Request,
-                             user: User = Depends(get_current_user), session: AsyncSession = Depends(get_db)):
+async def security_challenge(
+    payload: SecurityChallengeRequest,
+    request: Request,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db),
+):
     check_origin(request)
     if payload.purpose != "deletion":
         await flow.available(session, user)
@@ -52,18 +70,30 @@ async def security_challenge(payload: SecurityChallengeRequest, request: Request
         raise HTTPException(409, "Email verification is not enabled.")
     if (payload.purpose == "email_change") != (payload.target_email is not None):
         raise HTTPException(400, "Provide the new address only for an email change.")
-    token, operation = await email_codes.create(session, user, payload.purpose, ["session"],
-        target_email=str(payload.target_email) if payload.target_email else None)
+    token, operation = await email_codes.create(
+        session,
+        user,
+        payload.purpose,
+        ["session"],
+        target_email=str(payload.target_email) if payload.target_email else None,
+    )
     await session.commit()
     return email_codes.result(token, operation)
 
 
 @router.post("/security-challenge/resend", response_model=EmailChallengeResponse)
-async def resend_security(payload: ChallengeTokenRequest, request: Request,
-                          user: User = Depends(get_current_user), session: AsyncSession = Depends(get_db)):
+async def resend_security(
+    payload: ChallengeTokenRequest,
+    request: Request,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db),
+):
     check_origin(request)
-    candidate = await session.scalar(select(TwoFactorOperation).where(
-        TwoFactorOperation.token_hash == hash_token(payload.challenge_token), TwoFactorOperation.user_id == user.id))
+    candidate = await session.scalar(
+        select(TwoFactorOperation).where(
+            TwoFactorOperation.token_hash == hash_token(payload.challenge_token), TwoFactorOperation.user_id == user.id
+        )
+    )
     if candidate is None or candidate.purpose not in {"deletion", "connection", "email_change", "email_new"}:
         raise HTTPException(410, "Verification is no longer valid. Start again.")
     _, operation = await flow.get_operation(session, payload.challenge_token, candidate.purpose, user)
@@ -76,8 +106,11 @@ async def resend_security(payload: ChallengeTokenRequest, request: Request,
 async def resend_login(payload: ChallengeTokenRequest, request: Request, session: AsyncSession = Depends(get_db)):
     browser = verify_browser(request)
     user, operation = await flow.get_operation(session, payload.challenge_token, "login")
-    if (user.two_factor_method != "email" or not operation.email_destination
-            or not hmac.compare_digest(operation.browser_hash or "", hash_token(browser))):
+    if (
+        user.two_factor_method != "email"
+        or not operation.email_destination
+        or not hmac.compare_digest(operation.browser_hash or "", hash_token(browser))
+    ):
         raise HTTPException(403, "Invalid sign-in request.")
     await email_codes.send(session, user, operation)
     await session.commit()
@@ -85,8 +118,13 @@ async def resend_login(payload: ChallengeTokenRequest, request: Request, session
 
 
 @router.post("/disable", response_model=TokenResponse)
-async def disable(payload: PasswordConfirmation, request: Request, response: Response,
-                  user: User = Depends(get_current_user), session: AsyncSession = Depends(get_db)):
+async def disable(
+    payload: PasswordConfirmation,
+    request: Request,
+    response: Response,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db),
+):
     check_origin(request)
     claims = decode_access_token(request.headers["authorization"].split()[1])
     return session_response(response, await flow.disable(session, user, claims, payload))
@@ -99,12 +137,13 @@ async def verify(payload: VerifyRequest, request: Request, response: Response, s
 
 
 @router.post("/cancel", status_code=204)
-async def cancel_login(payload: ChallengeTokenRequest, request: Request,
-                       session: AsyncSession = Depends(get_db)):
+async def cancel_login(payload: ChallengeTokenRequest, request: Request, session: AsyncSession = Depends(get_db)):
     browser = verify_browser(request)
-    candidate = await session.scalar(select(TwoFactorOperation).where(
-        TwoFactorOperation.token_hash == hash_token(payload.challenge_token),
-        TwoFactorOperation.purpose == "login"))
+    candidate = await session.scalar(
+        select(TwoFactorOperation).where(
+            TwoFactorOperation.token_hash == hash_token(payload.challenge_token), TwoFactorOperation.purpose == "login"
+        )
+    )
     if candidate is not None:
         if not hmac.compare_digest(candidate.browser_hash or "", hash_token(browser)):
             raise HTTPException(403, "Invalid sign-in request.")

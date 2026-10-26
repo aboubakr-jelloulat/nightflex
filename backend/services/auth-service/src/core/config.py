@@ -37,7 +37,7 @@ class Settings(BaseSettings):
 
     TWO_FACTOR_ENROLLMENT_ENABLED: bool = False
     TWO_FACTOR_KEYS_FILE: str = "/run/secrets/auth_2fa_keys"
-    # JSON map of key IDs to Fernet keys; environment fallback is development-only.
+
     TWO_FACTOR_KEYS_LOCAL: str = ""
     TWO_FACTOR_ACTIVE_KEY: str = "v1"
     TWO_FACTOR_TTL_SECONDS: int = Field(default=300, ge=30, le=600)
@@ -73,7 +73,7 @@ class Settings(BaseSettings):
     GOOGLE_CLIENT_ID: str = ""
     GOOGLE_CLIENT_SECRET: str = ""
     GOOGLE_REDIRECT_URI: str = ""
-    # Exact Origin supplied by a trusted development tunnel, if it rewrites Origin.
+
     GOOGLE_PROXY_ORIGIN: str = ""
 
     FACEBOOK_CLIENT_ID: str = ""
@@ -85,11 +85,16 @@ class Settings(BaseSettings):
     INTRA42_CLIENT_ID: str = ""
     INTRA42_CLIENT_SECRET: str = ""
     INTRA42_REDIRECT_URI: str = ""
-    # Exact loopback Origin supplied by a trusted development tunnel.
+
     INTRA42_PROXY_ORIGIN: str = ""
 
-    @field_validator("GOOGLE_CLIENT_SECRET", "GOOGLE_TOKEN_ENCRYPTION_KEY",
-                     "FACEBOOK_CLIENT_SECRET", "INTRA42_CLIENT_SECRET", mode="before")
+    @field_validator(
+        "GOOGLE_CLIENT_SECRET",
+        "GOOGLE_TOKEN_ENCRYPTION_KEY",
+        "FACEBOOK_CLIENT_SECRET",
+        "INTRA42_CLIENT_SECRET",
+        mode="before",
+    )
     @classmethod
     def oauth_secret(cls, value, info):
         return read_secret_file("/run/secrets/" + info.field_name.lower()) or value
@@ -102,7 +107,9 @@ class Settings(BaseSettings):
             if any(peer.prefixlen == 0 for peer in peers):
                 raise ValueError()
         except ValueError:
-            raise ValueError("FORWARDED_ALLOW_IPS must contain explicit trusted IP addresses or CIDRs; wildcard trust is forbidden.") from None
+            raise ValueError(
+                "FORWARDED_ALLOW_IPS must contain explicit trusted IP addresses or CIDRs; wildcard trust is forbidden."
+            ) from None
         return ",".join(str(peer) for peer in peers)
 
     @model_validator(mode="after")
@@ -110,7 +117,9 @@ class Settings(BaseSettings):
         try:
             validate_frontend_origin(self.FRONTEND_URL, allow_http_loopback=self.ENVIRONMENT != "production")
         except ValueError:
-            raise ValueError("FRONTEND_URL must be an HTTPS origin (HTTP loopback is allowed only in development/test).") from None
+            raise ValueError(
+                "FRONTEND_URL must be an HTTPS origin (HTTP loopback is allowed only in development/test)."
+            ) from None
         if not self.JWT_ISSUER.strip() or not self.JWT_AUDIENCE.strip():
             raise ValueError("JWT_ISSUER and JWT_AUDIENCE must be nonempty.")
         if self.EMAIL_CODE_RESEND_SECONDS >= self.EMAIL_CHALLENGE_TTL_SECONDS:
@@ -118,16 +127,18 @@ class Settings(BaseSettings):
         return self
 
     def validate_runtime(self) -> None:
-        # Called at ASGI startup, not while importing migration/tool modules.
         self.JWT_SECRET_KEY
         self.postgres_password
         if self.ENVIRONMENT == "production":
             if all(ip_network(peer).is_loopback for peer in self.FORWARDED_ALLOW_IPS.split(",")):
-                raise ValueError("Set FORWARDED_ALLOW_IPS to the trusted reverse proxy peers before production startup.")
+                raise ValueError(
+                    "Set FORWARDED_ALLOW_IPS to the trusted reverse proxy peers before production startup."
+                )
             if not (self.EMAIL_ENABLED and self.SMTP_HOST and self.SMTP_FROM and self.SMTP_USE_TLS):
-                raise ValueError("Registration requires EMAIL_ENABLED, SMTP_HOST, SMTP_FROM and SMTP_USE_TLS in production.")
+                raise ValueError(
+                    "Registration requires EMAIL_ENABLED, SMTP_HOST, SMTP_FROM and SMTP_USE_TLS in production."
+                )
             from src.core.two_factor.crypto import keys
-            # Validate the same key-ring parser used for registration codes.
             keys(self.TWO_FACTOR_KEYS, self.TWO_FACTOR_ACTIVE_KEY)
 
     @property
@@ -141,9 +152,14 @@ class Settings(BaseSettings):
 
     @property
     def DATABASE_URL(self) -> URL:
-        return URL.create("postgresql+asyncpg", username=self.postgres_user,
-                          password=self.postgres_password, host=self.postgres_host,
-                          port=self.postgres_port, database=self.postgres_db)
+        return URL.create(
+            "postgresql+asyncpg",
+            username=self.postgres_user,
+            password=self.postgres_password,
+            host=self.postgres_host,
+            port=self.postgres_port,
+            database=self.postgres_db,
+        )
 
     @property
     def JWT_SECRET_KEY(self) -> str:

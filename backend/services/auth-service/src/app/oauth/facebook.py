@@ -22,12 +22,22 @@ class Facebook(Provider):
         return "https://graph.facebook.com/" + settings.FACEBOOK_GRAPH_API_VERSION
 
     def authorization_url(self, state, nonce=None, verifier=None, *, consent=False):
-        return "https://www.facebook.com/" + settings.FACEBOOK_GRAPH_API_VERSION + "/dialog/oauth?" + urlencode({
-            "client_id": self.setting("CLIENT_ID"), "redirect_uri": self.setting("REDIRECT_URI"),
-            "response_type": "code", "scope": "public_profile,email", "state": state})
+        return (
+            "https://www.facebook.com/"
+            + settings.FACEBOOK_GRAPH_API_VERSION
+            + "/dialog/oauth?"
+            + urlencode(
+                {
+                    "client_id": self.setting("CLIENT_ID"),
+                    "redirect_uri": self.setting("REDIRECT_URI"),
+                    "response_type": "code",
+                    "scope": "public_profile,email",
+                    "state": state,
+                }
+            )
+        )
 
     def allowed_picture_url(self, value):
-        # Graph returns a direct CDN URL when picture is requested as a field.
         return profile.picture_url(value, hosts=("fbcdn.net", "fbsbx.com"), suffixes=(".fbcdn.net", ".fbsbx.com"))
 
     def validate_token(self, data):
@@ -42,7 +52,9 @@ class Facebook(Provider):
         if type(expiry) is not int or expiry <= time.time():
             raise ValueError("Expired Facebook token")
         data_expiry = data.get("data_access_expires_at")
-        if data_expiry is not None and (type(data_expiry) is not int or (data_expiry != 0 and data_expiry <= time.time())):
+        if data_expiry is not None and (
+            type(data_expiry) is not int or (data_expiry != 0 and data_expiry <= time.time())
+        ):
             raise ValueError("Expired Facebook data access")
         return subject
 
@@ -52,24 +64,41 @@ class Facebook(Provider):
         email = profile.email(data.get("email"), optional=True)
         picture = data.get("picture")
         picture = picture.get("data") if isinstance(picture, dict) else None
-        return {"subject": subject, "email": email, "email_verified": False, "username_seed": email,
-                "first_name": profile.name(data.get("first_name")), "last_name": profile.name(data.get("last_name")),
-                "picture_url": self.allowed_picture_url(picture.get("url")) if isinstance(picture, dict) else None}
+        return {
+            "subject": subject,
+            "email": email,
+            "email_verified": False,
+            "username_seed": email,
+            "first_name": profile.name(data.get("first_name")),
+            "last_name": profile.name(data.get("last_name")),
+            "picture_url": (self.allowed_picture_url(picture.get("url")) if isinstance(picture, dict) else None),
+        }
 
     async def exchange(self, code, attempt):
         async with httpx.AsyncClient(timeout=15, follow_redirects=False) as client:
-            response = await client.get(self.graph_url + "/oauth/access_token", params={
-                "client_id": self.setting("CLIENT_ID"), "client_secret": self.setting("CLIENT_SECRET"),
-                "redirect_uri": self.setting("REDIRECT_URI"), "code": code})
+            response = await client.get(
+                self.graph_url + "/oauth/access_token",
+                params={
+                    "client_id": self.setting("CLIENT_ID"),
+                    "client_secret": self.setting("CLIENT_SECRET"),
+                    "redirect_uri": self.setting("REDIRECT_URI"),
+                    "code": code,
+                },
+            )
             response.raise_for_status()
             token = profile.access_token(response.json().get("access_token"))
-            # App credential stays in the Authorization header, never in a redirect.
-            response = await client.get(self.graph_url + "/debug_token", params={"input_token": token},
-                headers={"Authorization": "Bearer " + self.setting("CLIENT_ID") + "|" + self.setting("CLIENT_SECRET")})
+            response = await client.get(
+                self.graph_url + "/debug_token",
+                params={"input_token": token},
+                headers={"Authorization": "Bearer " + self.setting("CLIENT_ID") + "|" + self.setting("CLIENT_SECRET")},
+            )
             response.raise_for_status()
             subject = self.validate_token(response.json().get("data"))
             proof = hmac.new(self.setting("CLIENT_SECRET").encode(), token.encode(), hashlib.sha256).hexdigest()
-            response = await client.get(self.graph_url + "/me", headers={"Authorization": "Bearer " + token},
-                params={"fields": "id,email,first_name,last_name,picture.type(large)", "appsecret_proof": proof})
+            response = await client.get(
+                self.graph_url + "/me",
+                headers={"Authorization": "Bearer " + token},
+                params={"fields": "id,email,first_name,last_name,picture.type(large)", "appsecret_proof": proof},
+            )
             response.raise_for_status()
             return Exchange(self.normalize_identity(response.json(), subject))

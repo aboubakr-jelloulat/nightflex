@@ -20,15 +20,19 @@ AUTHORIZATION_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 TOKEN_URL = "https://oauth2.googleapis.com/token"
 
 
-def authorization_url(state: str, nonce: str, verifier: str, *, consent: bool = False, login_hint: str | None = None) -> str:
+def authorization_url(
+    state: str, nonce: str, verifier: str, *, consent: bool = False, login_hint: str | None = None
+) -> str:
     challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
     params = {
         "client_id": settings.GOOGLE_CLIENT_ID,
         "redirect_uri": settings.GOOGLE_REDIRECT_URI,
         "response_type": "code",
         "scope": "openid email profile",
-        "state": state, "nonce": nonce,
-        "code_challenge": challenge, "code_challenge_method": "S256",
+        "state": state,
+        "nonce": nonce,
+        "code_challenge": challenge,
+        "code_challenge_method": "S256",
         "access_type": "offline",
         "prompt": "select_account consent" if consent else "select_account",
     }
@@ -39,21 +43,23 @@ def authorization_url(state: str, nonce: str, verifier: str, *, consent: bool = 
 
 
 def _verify_id_token(token: str) -> dict:
-    # Run Google's signature/audience/issuer/expiry verification off the event loop.
     request = partial(GoogleRequest(), timeout=10)
     return id_token.verify_oauth2_token(token, request, settings.GOOGLE_CLIENT_ID)
 
 
 async def exchange_identity(code: str, verifier: str, nonce_hash: str) -> Exchange:
     async with httpx.AsyncClient(timeout=15, follow_redirects=False) as client:
-        response = await client.post(TOKEN_URL, data={
-            "code": code,
-            "client_id": settings.GOOGLE_CLIENT_ID,
-            "client_secret": settings.GOOGLE_CLIENT_SECRET,
-            "redirect_uri": settings.GOOGLE_REDIRECT_URI,
-            "grant_type": "authorization_code",
-            "code_verifier": verifier,
-        })
+        response = await client.post(
+            TOKEN_URL,
+            data={
+                "code": code,
+                "client_id": settings.GOOGLE_CLIENT_ID,
+                "client_secret": settings.GOOGLE_CLIENT_SECRET,
+                "redirect_uri": settings.GOOGLE_REDIRECT_URI,
+                "grant_type": "authorization_code",
+                "code_verifier": verifier,
+            },
+        )
         response.raise_for_status()
         data = response.json()
         token = data.get("id_token") if isinstance(data, dict) else None
@@ -71,19 +77,25 @@ async def exchange_identity(code: str, verifier: str, nonce_hash: str) -> Exchan
     if claims.get("email_verified") is not True:
         raise ValueError("Email not verified")
     email = profile.email(claims.get("email"))
-    # A verified external mailbox may have changed owners since Google checked it.
     hosted_domain = claims.get("hd")
     authoritative = email.rsplit("@", 1)[1] == "gmail.com" or (
-        isinstance(hosted_domain, str) and bool(hosted_domain.strip())
-        and hosted_domain == hosted_domain.strip() and "." in hosted_domain
-        and not any(c.isspace() or c in "/:@" for c in hosted_domain))
-    identity = {"subject": sub, "email": email, "email_verified": authoritative, "username_seed": email,
-                "first_name": profile.name(claims.get("given_name")), "last_name": profile.name(claims.get("family_name")),
-                "picture_url": profile.picture_url(claims.get("picture"), suffixes=(".googleusercontent.com",))}
-
+        isinstance(hosted_domain, str)
+        and bool(hosted_domain.strip())
+        and hosted_domain == hosted_domain.strip()
+        and "." in hosted_domain
+        and not any(c.isspace() or c in "/:@" for c in hosted_domain)
+    )
+    identity = {
+        "subject": sub,
+        "email": email,
+        "email_verified": authoritative,
+        "username_seed": email,
+        "first_name": profile.name(claims.get("given_name")),
+        "last_name": profile.name(claims.get("family_name")),
+        "picture_url": profile.picture_url(claims.get("picture"), suffixes=(".googleusercontent.com",)),
+    }
     refresh_token = data.get("refresh_token")
     if isinstance(refresh_token, str) and 0 < len(refresh_token) <= 8192:
-        # Returned only to backend callers after identity validation.
         return Exchange(identity, refresh_token)
     return Exchange(identity)
 

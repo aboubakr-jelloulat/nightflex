@@ -44,7 +44,7 @@ test('real public and authenticated API paths preserve cooldowns and stable erro
   const page = browser(async () => json({ detail: 'Wait', code: 'rate_limited' }, 429, { 'Retry-After': '60' }));
   const calls = [() => page.auth.login({ username: 'tester', password: 'password' }),
     () => page.profile.startDeletion('password'), () => page.profile.confirmEmailChange({ challenge_token: 'x' }, '123456'),
-    () => page.auth.startSecurityChallenge('deletion'), () => page.auth.confirmEmailEnrollment({ challenge_token: 'x' }, '123456')];
+    () => page.auth.startSecurityChallenge('deletion'), () => page.auth.enableTwoFactor()];
   for (const call of calls) await assert.rejects(call(), error =>
     error instanceof page.client.ApiError && error.status === 429 && error.retryAfter === 60 && error.code === 'rate_limited');
   assert.equal(page.timers.size, 0);
