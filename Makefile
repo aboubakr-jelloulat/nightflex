@@ -1,4 +1,4 @@
-COMPOSE	:= docker compose -f infrastructure/docker/docker-compose.yml
+COMPOSE := docker compose -f infrastructure/docker/docker-compose.yml -f infrastructure/docker/docker-compose.monitoring.yml
 SETUP_PATH := scripts/setup-download-path.sh
 
 

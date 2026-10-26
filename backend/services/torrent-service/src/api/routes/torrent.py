@@ -16,6 +16,7 @@ from src.services.torrent_service import (
 	cleanup_stale_movies,
 	mark_touched,
 	run_download,
+	select_torrent_payload,
 	validate_magnet,
 )
 
@@ -36,10 +37,6 @@ async def start_torrent(payload: TorrentPayload, background_tasks: BackgroundTas
 
 
 async def _start_torrent(payload, background_tasks, db):
-	if not payload.magnet and not payload.torrent_url:
-		raise HTTPException(status_code=400, detail="magnet or torrent_url is required")
-	if payload.magnet:
-		validate_magnet(payload.magnet)
 	if not payload.tmdb_id:
 		raise HTTPException(status_code=400, detail="tmdb_id is required")
 
@@ -49,6 +46,11 @@ async def _start_torrent(payload, background_tasks, db):
 			raise ValueError()
 	except (TypeError, ValueError):
 		raise HTTPException(400, "tmdb_id must be a positive integer") from None
+	payload = select_torrent_payload(payload, tmdb_id_int)
+	if not payload.magnet and not payload.torrent_url:
+		raise HTTPException(status_code=400, detail="magnet or torrent_url is required")
+	if payload.magnet:
+		validate_magnet(payload.magnet)
 	for job in reversed(all_jobs()):
 		if str(job.get("payload", {}).get("tmdb_id")) == str(tmdb_id_int) and job.get("status") in {"queued", "downloading", "complete"}:
 			if job["status"] != "complete" or Path(job.get("video_path") or job["download_path"]).exists():
@@ -58,9 +60,6 @@ async def _start_torrent(payload, background_tasks, db):
 	existing = await get_by_tmdb_id(db, tmdb_id_int)
 	if existing is not None and existing.status == "complete" and existing.file_path and Path(existing.file_path).exists():
 		return build_existing_job_response(payload, existing)
-
-	if sum(job.get("status") in {"queued", "downloading"} for job in all_jobs()) >= 20:
-		raise HTTPException(429, "Download queue is full. Try again shortly.")
 
 	if existing is None:
 		try:

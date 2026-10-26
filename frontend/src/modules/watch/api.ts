@@ -56,7 +56,7 @@ export interface WatchHistoryEntry {
  * Start streaming a movie by sending a request to the streaming API.
  */
 export async function startStreaming(movie: BrowseMovie): Promise<StreamJob> {
-  if (!movie.tmdbId || (!movie.magnet && !movie.torrentUrl)) {
+  if (!movie.tmdbId || (!movie.magnet && !movie.torrentUrl && !movie.torrents?.length)) {
     throw new Error('STREAM_UNAVAILABLE');
   }
 
@@ -70,6 +70,7 @@ export async function startStreaming(movie: BrowseMovie): Promise<StreamJob> {
       size: movie.size ?? undefined,
       poster: movie.posterUrl,
       tmdb_id: movie.tmdbId,
+      torrents: movie.torrents,
       year: Number.isInteger(numericYear) ? numericYear : undefined,
     }),
   });

@@ -22,18 +22,16 @@ from infrastructure.db.repository import (
 	mark_streamable,
 	touch_last_accessed,
 )
-from src.core.config import (DOWNLOAD_PATH, DOWNLOAD_TIMEOUT_SECONDS, STREAM_PROGRESS,
-	MAX_ACTIVE_DOWNLOADS, DOWNLOAD_STALL_SECONDS, DOWNLOAD_RATE_LIMIT, UPLOAD_RATE_LIMIT)
+from src.core.config import DOWNLOAD_PATH, STREAM_PROGRESS
 from src.core.job_store import all_jobs, get_handle, get_job, remove_handle, save_job, set_handle
 from src.schemas.torrent import TorrentPayload
 
 torrent_session = lt.session({
-	"download_rate_limit": DOWNLOAD_RATE_LIMIT,
-	"upload_rate_limit": UPLOAD_RATE_LIMIT,
-	"connections_limit": 60,
+	"download_rate_limit": 0,
+	"upload_rate_limit": 0,
+	# Let libtorrent use the platform's open-file limit instead of an app cap.
+	"connections_limit": 0,
 })
-download_slots = asyncio.Semaphore(MAX_ACTIVE_DOWNLOADS)
-download_executor = ThreadPoolExecutor(max_workers=MAX_ACTIVE_DOWNLOADS, thread_name_prefix="torrent")
 torrent_session.listen_on(6881, 6891)
 
 STALE_AFTER_DAYS = 30
@@ -44,6 +42,47 @@ MP4_END_BYTES = 15 * 1024 * 1024
 def validate_magnet(magnet: str) -> None:
 	if urlparse(magnet).scheme != "magnet":
 		raise HTTPException(status_code=400, detail="magnet must start with magnet:?")
+
+
+def select_torrent_payload(payload: TorrentPayload, tmdb_id: int) -> TorrentPayload:
+	"""Choose a matching YTS source, then a matching Pirate Bay source."""
+	if payload.torrents is None:
+		# Existing clients and saved sources still submit one torrent directly.
+		return payload.model_copy(update={"tmdb_id": str(tmdb_id)})
+
+	matching = []
+	for candidate in payload.torrents:
+		try:
+			if int(candidate.tmdb_id) != tmdb_id:
+				continue
+		except (TypeError, ValueError):
+			continue
+		magnet = candidate.magnet
+		torrent_url = candidate.torrent_url
+		try:
+			if magnet:
+				validate_magnet(magnet)
+			if torrent_url:
+				url = urlparse(torrent_url)
+				if url.scheme not in {"http", "https"} or not url.hostname:
+					torrent_url = None
+		except (HTTPException, ValueError):
+			continue
+		if magnet or torrent_url:
+			matching.append((candidate, magnet, torrent_url))
+
+	for sources in ({"yts"}, {"the pirate bay", "pirate bay", "tpb"}):
+		for candidate, magnet, torrent_url in matching:
+			if (candidate.source or "").strip().casefold() in sources:
+				return payload.model_copy(update={
+					"tmdb_id": str(tmdb_id),
+					"source": candidate.source,
+					"magnet": magnet,
+					"torrent_url": torrent_url,
+					"size": candidate.size,
+					"torrents": None,
+				})
+	raise HTTPException(400, "No playable YTS or Pirate Bay torrent matches the requested tmdb_id")
 
 
 def build_existing_job_response(payload: TorrentPayload, existing) -> dict:
@@ -98,7 +137,7 @@ def _add_torrent(payload: TorrentPayload, save_path: Path) -> lt.torrent_handle:
 	else:
 		if not payload.torrent_url:
 			raise ValueError("torrent_url is required when magnet is missing")
-		with httpx.Client(follow_redirects=True, timeout=60.0) as client:
+		with httpx.Client(follow_redirects=True, timeout=None) as client:
 			response = client.get(payload.torrent_url)
 			response.raise_for_status()
 			with tempfile.NamedTemporaryFile(suffix=".torrent", delete=False) as temp_file:
@@ -170,8 +209,7 @@ def _download_torrent_sync(loop, job_id: str, payload: TorrentPayload, job: dict
 	streamable_set = False
 	mp4_start_pieces = None
 	last_mp4_probe = 0.0
-	last_update_time = start_time = time.time()
-	last_received, last_progress_time = -1, start_time
+	last_update_time = time.time()
 
 	while True:
 		status = handle.status()
@@ -179,11 +217,6 @@ def _download_torrent_sync(loop, job_id: str, payload: TorrentPayload, job: dict
 		now = time.time()
 		if status.errc.value():
 			raise RuntimeError(status.errc.message())
-		if status.total_wanted_done != last_received:
-			last_received, last_progress_time = status.total_wanted_done, now
-		if now - last_progress_time > DOWNLOAD_STALL_SECONDS:
-			raise TimeoutError("Download stalled. Try a source with active seeders.")
-
 		if progress != last_reported_progress or (now - last_update_time) > 10:
 			update_job(
 				progress=progress,
@@ -216,9 +249,6 @@ def _download_torrent_sync(loop, job_id: str, payload: TorrentPayload, job: dict
 
 		if status.is_finished:
 			break
-		if now - start_time > DOWNLOAD_TIMEOUT_SECONDS:
-			raise TimeoutError(f"Torrent download timed out after {DOWNLOAD_TIMEOUT_SECONDS} seconds")
-
 		time.sleep(1)
 
 	update_job(status="complete", progress=100, streamable=True, video_path=file_info(handle.status())[0])
@@ -279,8 +309,12 @@ async def run_download(job_id: str, payload: TorrentPayload, tmdb_id: int):
 		return
 	try:
 		loop = asyncio.get_running_loop()
-		async with download_slots:
+		# Each download gets a worker immediately, without a shared concurrency cap.
+		download_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix=f"torrent-{job_id}")
+		try:
 			await loop.run_in_executor(download_executor, _download_torrent_sync, loop, job_id, payload, job, tmdb_id)
+		finally:
+			download_executor.shutdown(wait=False)
 		print(f"job {job_id}: finished")
 	except httpx.HTTPStatusError as exc:
 		error_message = f"torrent_url returned HTTP {exc.response.status_code}: {exc.request.url}"

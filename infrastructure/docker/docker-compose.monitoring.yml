@@ -1,0 +1,63 @@
+# # Merge after docker-compose.yml; all relative paths use that base file's folder.
+# x-monitoring-defaults: &monitoring-defaults
+#   restart: unless-stopped
+#   networks:
+#     - nightflex-network
+
+# # services:
+# #   prometheus:
+# #     image: prom/prometheus:v3.13.5
+# #     <<: *monitoring-defaults
+# #     command:
+# #       - --config.file=/etc/prometheus/prometheus.yml
+# #       - --storage.tsdb.path=/prometheus
+# #       - --storage.tsdb.retention.time=7d
+# #     volumes:
+# #       - ../monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+# #       - ../monitoring/prometheus/rules:/etc/prometheus/rules:ro
+# #       - prometheus-beginner-data:/prometheus
+
+#   # grafana:
+#   #   image: grafana/grafana:13.2.4
+#   #   <<: *monitoring-defaults
+#   #   env_file:
+#   #     - ../monitoring/.env
+#   #   ports:
+#   #     - "127.0.0.1:3001:3000"
+#   #   volumes:
+#   #     - ../monitoring/grafana/grafana.ini:/etc/grafana/grafana.ini:ro
+#   #     - ../monitoring/tls/grafana.crt:/etc/grafana/tls/grafana.crt:ro
+#   #     - ../monitoring/tls/grafana.key:/etc/grafana/tls/grafana.key:ro
+#   #     - ../monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+#   #     - ../monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+#   #     - grafana-beginner-data:/var/lib/grafana
+
+#   node-exporter:
+#     image: quay.io/prometheus/node-exporter:v1.12.1
+#     <<: *monitoring-defaults
+#     pid: host
+#     command:
+#       - --path.rootfs=/host
+#       - --path.procfs=/host/proc
+#       - --path.sysfs=/host/sys
+#     volumes:
+#       - /:/host:ro,rslave
+
+#   # Requires a Linux Docker host with /dev/kmsg and these host paths accessible.
+#   cadvisor:
+#     image: ghcr.io/google/cadvisor:0.60.6
+#     <<: *monitoring-defaults
+#     privileged: true
+#     devices:
+#       - /dev/kmsg:/dev/kmsg
+#     volumes:
+#       - /:/rootfs:ro,rslave
+#       - /var/run:/var/run:ro
+#       - /sys:/sys:ro
+#       - /var/lib/docker:/var/lib/docker:ro
+#       - /dev/disk:/dev/disk:ro
+
+# volumes:
+#   prometheus-beginner-data:
+#   grafana-beginner-data:
+

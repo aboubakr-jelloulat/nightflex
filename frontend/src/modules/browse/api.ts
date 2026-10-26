@@ -7,6 +7,14 @@ const SAVED_MOVIES_API = '/api/v1/saved-movies';
 
 export type BrowseFilter = 'trending' | 'popular' | 'topRated' | 'continue' | 'saved';
 
+export interface TorrentCandidate {
+  tmdb_id: string | null;
+  source: string | null;
+  magnet: string | null;
+  torrent_url: string | null;
+  size: string | null;
+}
+
 export interface BrowseMovie {
   id: string;
   title: string;
@@ -31,6 +39,7 @@ export interface BrowseMovie {
   seeders: number | null;
   leechers: number | null;
   savedMovieId?: string;
+  torrents?: TorrentCandidate[];
 }
 
 interface DiscoveryMovie {
@@ -391,8 +400,18 @@ export async function findStreamingMovie(movie: BrowseMovie): Promise<BrowseMovi
       return {
         ...candidate,
         id: movie.id,
+        title: movie.title,
+        tmdbId: movie.tmdbId ?? candidate.tmdbId,
         magnet: movie.magnet ?? candidate.magnet,
         torrentUrl: movie.torrentUrl ?? candidate.torrentUrl,
+        // Send every candidate; source selection belongs to the torrent service.
+        torrents: playableMovies.map((item) => ({
+          tmdb_id: item.tmdbId,
+          source: item.source,
+          magnet: item.magnet,
+          torrent_url: item.torrentUrl,
+          size: item.size,
+        })),
         progressPercentage: movie.progressPercentage,
         progressSeconds: movie.progressSeconds,
         completed: movie.completed,
