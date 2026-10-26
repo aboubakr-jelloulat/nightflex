@@ -2,13 +2,12 @@ import { useEffect, useRef, useState } from 'react';
 import * as api from '../../modules/auth/api';
 import { ApiError } from '../../lib/client';
 import { useExpiry } from '../../hooks/auth/useExpiry';
-import { SecondFactorInput } from './SecondFactorInput';
 import { EmailCodeInput } from './EmailCodeInput';
 import { Button } from './Button';
 import { Alert } from './Alert';
 
-export function SecurityFactorInput({ method, purpose, value, onChange, targetEmail, disabled = false, onBusyChange }: {
-  method: 'email' | 'totp'; purpose: api.SecurityPurpose; value: api.SecondFactorProof;
+export function SecurityFactorInput({ purpose, value, onChange, targetEmail, disabled = false, onBusyChange }: {
+  purpose: api.SecurityPurpose; value: api.SecondFactorProof;
   onChange: (proof: api.SecondFactorProof) => void; targetEmail?: string; disabled?: boolean;
   onBusyChange?: (busy: boolean) => void;
 }) {
@@ -21,7 +20,6 @@ export function SecurityFactorInput({ method, purpose, value, onChange, targetEm
   const pending = useRef(false);
   const mounted = useRef(false);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
-  if (method === 'totp') return <SecondFactorInput value={value} onChange={onChange} disabled={disabled} />;
   async function send(resend = false) {
     if (pending.current || disabled || cooldown) return;
     pending.current = true; setSending(true); setError(null); onBusyChange?.(true);

@@ -14,7 +14,6 @@ class ProfileUpdateRequest(BaseModel):
     @field_validator("first_name", "last_name", "username", mode="before")
     @classmethod
     def supplied_fields_are_not_null(cls, value):
-        # Omission means unchanged; only bio may explicitly be cleared.
         if value is None:
             raise ValueError("This field cannot be null")
         return value

@@ -23,8 +23,7 @@ function page(enabled, method = enabled ? 'email' : null) {
     useRef(initial) { return slots[cursor++] ??= {current:initial}; },
   };
   const api = {
-    startEmailEnrollment:async (...args) => { calls.push(['start',args]); return challenge; },
-    confirmEmailEnrollment:async (...args) => { calls.push(['confirm',args]); return tokens; },
+    enableTwoFactor:async (...args) => { calls.push(['enable',args]); return tokens; },
     disableTwoFactor:async (...args) => { calls.push(['disable',args]); return tokens; },
   };
   const exports = {}, jsx = (type,props) => ({type,props});
@@ -35,29 +34,21 @@ function page(enabled, method = enabled ? 'email' : null) {
     if (name.endsWith('/useAuth')) return {useAuth:()=>({acceptSession:tokens=>accepted.push(tokens)})};
     if (name.endsWith('/useExpiry')) return {useExpiry:()=>0};
     if (name.endsWith('/client')) return {ApiError:class extends Error {}};
-    if (name.endsWith('/twoFactor')) return {emptyProof:()=>({method:'totp',code:''}),validProof:proof=>/^\d{6}$/.test(proof.code)};
+    if (name.endsWith('/twoFactor')) return {emptyProof:()=>({method:'email_code',code:''}),validProof:proof=>/^\d{6}$/.test(proof.code)};
     const component=name.split('/').at(-1);return {[component]:component};
   }});
   return {calls,accepted,render() { cursor=0; return exports.TwoFactorSettings({status:{enabled,method,enrollment_available:true},statusError:null,onRefresh:async()=>{}}); }};
 }
 
-test('activation starts without password and still confirms the setup email code', async () => {
-  const h=page(false);find(h.render(),'Switch').props.onChange();
-  let tree=h.render();
-  assert.equal(find(tree,'Input'),undefined);
-  assert.equal(find(tree,'SecondFactorInput'),undefined);
-  find(tree,'form').props.onSubmit({preventDefault(){}});await tick();
-  assert.equal(h.calls[0][0],'start');assert.equal(h.calls[0][1].length,0);
-  assert.equal(h.accepted.length,0);
-  tree=h.render();const input=find(tree,'EmailCodeInput');
-  assert.ok(input);assert.equal(find(tree,'Input'),undefined);
-  input.props.onChange({method:'email_code',code:'123456',challenge_token:'challenge'});
-  find(h.render(),'form').props.onSubmit({preventDefault(){}});await tick();
-  assert.equal(h.calls[1][0],'confirm');assert.equal(h.calls[1][1][1],'123456');
+test('email activation issues the updated session without an authenticator setup', async () => {
+  const h=page(false);find(h.render(),'Switch').props.onChange();await tick();
+  assert.equal(find(h.render(),'Input'),undefined);
+  assert.equal(find(h.render(),'SecondFactorInput'),undefined);
+  assert.equal(h.calls[0][0],'enable');assert.equal(h.calls[0][1].length,0);
   assert.equal(h.accepted.length,1);
 });
 
-for (const method of ['email','totp']) test(`${method} deactivation asks only for the password`, async () => {
+for (const method of ['email']) test(`${method} deactivation asks only for the password`, async () => {
   const h=page(true,method);find(h.render(),'Switch').props.onChange();
   const tree=h.render();
   assert.ok(find(tree,'Input'));

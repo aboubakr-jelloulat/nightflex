@@ -9,14 +9,20 @@ REVOCATION_COMPLETE_PHASES = frozenset({"revoked", "deleting"})
 
 
 def is_active_deletion(job) -> bool:
-    return bool(job and (job.phase in IRREVERSIBLE_DELETION_PHASES
-                        or (job.phase == "ready" and utc(job.expires_at) > now())))
+    return bool(
+        job and (job.phase in IRREVERSIBLE_DELETION_PHASES or (job.phase == "ready" and utc(job.expires_at) > now()))
+    )
 
 
 async def has_active_deletion(session: AsyncSession, user_id) -> bool:
-    # Expired authorization releases an unstarted request, never partial cleanup.
-    return bool(await session.scalar(select(AccountDeletion.id).where(
-        AccountDeletion.user_id == user_id,
-        or_(AccountDeletion.phase.in_(IRREVERSIBLE_DELETION_PHASES),
-            and_(AccountDeletion.phase == "ready", AccountDeletion.expires_at > now())),
-    )))
+    return bool(
+        await session.scalar(
+            select(AccountDeletion.id).where(
+                AccountDeletion.user_id == user_id,
+                or_(
+                    AccountDeletion.phase.in_(IRREVERSIBLE_DELETION_PHASES),
+                    and_(AccountDeletion.phase == "ready", AccountDeletion.expires_at > now()),
+                ),
+            )
+        )
+    )

@@ -6,9 +6,10 @@ from pydantic import BaseModel, ConfigDict, Field, EmailStr, field_validator
 
 class Proof(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    method: Literal["totp", "email_code"]
+    method: Literal["email_code"]
     code: str = Field(pattern=r"^[0-9]{6}$")
     challenge_token: str | None = Field(default=None, min_length=32, max_length=128)
+
 
 class PasswordConfirmation(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -27,7 +28,7 @@ class ChallengeResponse(BaseModel):
     status: Literal["two_factor_required"] = "two_factor_required"
     challenge_token: str
     expires_in: int
-    methods: list[str] = ["totp"]
+    methods: list[str] = ["email_code"]
     csrf_token: str
     masked_email: str | None = None
     resend_after: int = 0
@@ -71,6 +72,6 @@ class EmailCodeConfirmation(ChallengeTokenRequest):
 class StatusResponse(BaseModel):
     enabled: bool
     enabled_at: datetime | None
-    method: Literal["email", "totp"] | None
+    method: Literal["email"] | None
     masked_email: str
     enrollment_available: bool

@@ -1,4 +1,3 @@
-"""Record explicit policy acceptance without claiming existing users accepted."""
 from alembic import op
 import sqlalchemy as sa
 

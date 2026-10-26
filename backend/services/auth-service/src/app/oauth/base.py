@@ -45,8 +45,11 @@ class Provider:
 
     def configured(self):
         try:
-            return bool(self.setting("CLIENT_ID").strip() and self.setting("CLIENT_SECRET").strip()
-                        and self.setting("REDIRECT_URI") == security.frontend_origin() + self.path + "/callback")
+            return bool(
+                self.setting("CLIENT_ID").strip()
+                and self.setting("CLIENT_SECRET").strip()
+                and self.setting("REDIRECT_URI") == security.frontend_origin() + self.path + "/callback"
+            )
         except ValueError:
             return False
 

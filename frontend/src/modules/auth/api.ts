@@ -138,7 +138,7 @@ export function oauthStartUrl(provider: OAuthProvider, source: 'login' | 'regist
 }
 
 export interface SecondFactorProof {
-  method: 'totp' | 'email_code';
+  method: 'email_code';
   challenge_token?: string;
   code: string;
 }
@@ -164,7 +164,7 @@ export function isTwoFactorChallenge(value: LoginResponse): value is TwoFactorCh
 export interface TwoFactorStatus {
   enabled: boolean;
   enabled_at: string | null;
-  method: 'email' | 'totp' | null;
+  method: 'email' | null;
   masked_email: string;
   enrollment_available: boolean;
 }

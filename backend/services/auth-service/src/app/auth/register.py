@@ -26,8 +26,15 @@ PATH = "/api/v1/auth/register"
 
 
 def cookie(response, browser):
-    response.set_cookie(COOKIE, browser, path=PATH, max_age=settings.EMAIL_CHALLENGE_TTL_SECONDS,
-        httponly=True, secure=security.frontend_origin().startswith("https:"), samesite="lax")
+    response.set_cookie(
+        COOKIE,
+        browser,
+        path=PATH,
+        max_age=settings.EMAIL_CHALLENGE_TTL_SECONDS,
+        httponly=True,
+        secure=security.frontend_origin().startswith("https:"),
+        samesite="lax",
+    )
 
 
 def browser(request, *, csrf=False):
@@ -50,24 +57,25 @@ async def pending(session, request, *, lock=False):
     attempt = await session.scalar(query)
     if attempt is None or utc(attempt.expires_at) <= now():
         raise HTTPException(410, "Registration expired. Please start again.")
-    # Read-only restoration must remain available so an exhausted draft can be cancelled.
     if lock and attempt.attempts >= settings.TWO_FACTOR_MAX_ATTEMPTS:
         raise HTTPException(429, "Too many incorrect codes. Cancel registration and try again later.")
     return attempt
 
 
 def result(attempt, value):
-    return RegistrationSession(csrf_token=security.csrf_token("registration", value),
-        **signup_codes.details(attempt), registration=RegistrationDetails.model_validate(attempt))
+    return RegistrationSession(
+        csrf_token=security.csrf_token("registration", value),
+        **signup_codes.details(attempt),
+        registration=RegistrationDetails.model_validate(attempt)
+    )
 
 
 async def available_identity(session, email, username):
-    exists = await session.scalar(select(User.id).where(or_(
-        func.lower(User.email) == email.lower(), User.username == username)).limit(1))
+    exists = await session.scalar(
+        select(User.id).where(or_(func.lower(User.email) == email.lower(), User.username == username)).limit(1)
+    )
     if exists is not None:
         raise HTTPException(409, "Email or username already exists. Sign in or choose different registration details.")
-
-
 
 
 async def start(session, payload, request):
@@ -75,7 +83,6 @@ async def start(session, payload, request):
     email_codes.available()
     email = str(payload.email).lower()
     await available_identity(session, email, payload.username)
-    # Persist abuse counters before expensive password hashing or SMTP work.
     await quota(session, "registration-start:" + email, settings.EMAIL_CODE_SEND_LIMIT)
     await session.commit()
     password_hash = await asyncio.to_thread(hash_password, payload.password)
@@ -84,17 +91,27 @@ async def start(session, payload, request):
     previous = request.cookies.get(COOKIE)
     previous_attempt = None
     if previous:
-        previous_attempt = await session.scalar(select(PendingRegistration).where(
-            PendingRegistration.browser_hash == hash_token(previous)).with_for_update())
+        previous_attempt = await session.scalar(
+            select(PendingRegistration)
+            .where(PendingRegistration.browser_hash == hash_token(previous))
+            .with_for_update()
+        )
     value = generate_opaque_token()
-    attempt = PendingRegistration(browser_hash=hash_token(value), email=email, username=payload.username,
-        first_name=payload.first_name, last_name=payload.last_name, password_hash=password_hash,
-        terms_version=payload.terms_version, privacy_version=payload.privacy_version, policies_accepted_at=now(),
-        expires_at=now()+timedelta(seconds=settings.EMAIL_CHALLENGE_TTL_SECONDS))
+    attempt = PendingRegistration(
+        browser_hash=hash_token(value),
+        email=email,
+        username=payload.username,
+        first_name=payload.first_name,
+        last_name=payload.last_name,
+        password_hash=password_hash,
+        terms_version=payload.terms_version,
+        privacy_version=payload.privacy_version,
+        policies_accepted_at=now(),
+        expires_at=now() + timedelta(seconds=settings.EMAIL_CHALLENGE_TTL_SECONDS),
+    )
     session.add(attempt)
     await session.flush()
     if not await signup_codes.send(session, attempt):
-        # Charge the failed send but leave no draft whose browser cookie was never issued.
         await session.delete(attempt)
         await session.commit()
         raise HTTPException(503, "Could not send your registration code. Please try again later.")
@@ -106,14 +123,25 @@ async def start(session, payload, request):
 
 async def verify(session, request, code):
     attempt = await pending(session, request, lock=True)
-    if (attempt.policies_accepted_at is None or attempt.terms_version != TERMS_VERSION
-            or attempt.privacy_version != PRIVACY_VERSION):
+    if (
+        attempt.policies_accepted_at is None
+        or attempt.terms_version != TERMS_VERSION
+        or attempt.privacy_version != PRIVACY_VERSION
+    ):
         raise HTTPException(400, "Cancel this registration and start again to review and accept the current policies.")
     await signup_codes.verify(session, attempt, code)
     await available_identity(session, attempt.email, attempt.username)
-    user = User(email=attempt.email, username=attempt.username, first_name=attempt.first_name,
-        last_name=attempt.last_name, password_hash=attempt.password_hash, is_verified=True,
-        terms_version=attempt.terms_version, privacy_version=attempt.privacy_version, policies_accepted_at=attempt.policies_accepted_at)
+    user = User(
+        email=attempt.email,
+        username=attempt.username,
+        first_name=attempt.first_name,
+        last_name=attempt.last_name,
+        password_hash=attempt.password_hash,
+        is_verified=True,
+        terms_version=attempt.terms_version,
+        privacy_version=attempt.privacy_version,
+        policies_accepted_at=attempt.policies_accepted_at,
+    )
     try:
         session.add(user)
         await session.flush()
@@ -122,5 +150,7 @@ async def verify(session, request, code):
         await session.commit()
     except IntegrityError:
         await session.rollback()
-        raise HTTPException(409, "Email or username was just registered. Sign in or start again with different details.") from None
+        raise HTTPException(
+            409, "Email or username was just registered. Sign in or start again with different details."
+        ) from None
     return tokens
