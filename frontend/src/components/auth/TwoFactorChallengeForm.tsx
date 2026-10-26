@@ -3,7 +3,6 @@ import { verifyTwoFactor, resendLoginChallenge, cancelLoginChallenge, type Token
 import { ApiError } from '../../lib/client';
 import { EmailCodeInput } from './EmailCodeInput';
 import { useExpiry } from '../../hooks/auth/useExpiry';
-import { SecondFactorInput } from './SecondFactorInput';
 import { emptyProof, validProof } from '../../modules/auth/twoFactor';
 import { Alert } from './Alert';
 import { Button } from './Button';
@@ -12,9 +11,8 @@ export function TwoFactorChallengeForm({ challenge, onVerified, onCancel }: {
   challenge: TwoFactorChallenge; onVerified: (tokens: TokenResponse) => void; onCancel: () => void;
 }) {
   const [current, setCurrent] = useState(challenge);
-  const email = current.methods.includes('email_code');
-  const supported = email || current.methods.includes('totp');
-  const [proof, setProof] = useState(() => emptyProof(email ? 'email_code' : 'totp'));
+  const supported = current.methods.includes('email_code');
+  const [proof, setProof] = useState(() => emptyProof());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const submitting = useRef(false);
@@ -66,7 +64,7 @@ export function TwoFactorChallengeForm({ challenge, onVerified, onCancel }: {
   }
 
   return <div className="space-y-4">
-    <h1 className="text-[28px] font-bold text-[#F5F5F5]">{email ? 'Check your email' : 'Two-factor verification'}</h1>
+    <h1 className="text-[28px] font-bold text-[#F5F5F5]">Check your email</h1>
     <p className="text-sm text-[#9A9AA0]">Complete verification to sign in to Nightflex.</p>
     {error && <Alert variant="error">{error}</Alert>}
     {cooldown > 0 && <p role="status">Try again in {cooldown}s.</p>}
@@ -74,12 +72,11 @@ export function TwoFactorChallengeForm({ challenge, onVerified, onCancel }: {
       : terminal || !remaining ? <Alert variant="error">Verification expired. Start a new sign-in.</Alert> : <>
       <p className="text-xs text-[#9A9AA0]">Expires in {Math.floor(remaining / 60)}:{String(remaining % 60).padStart(2, '0')}</p>
       <form onSubmit={(event) => { void submit(event); }} className="space-y-4">
-        {email ? <EmailCodeInput key={`${current.challenge_token}:${current.generation ?? 0}`} value={proof} onChange={setProof} disabled={busy || cooldown > 0}
+        <EmailCodeInput key={`${current.challenge_token}:${current.generation ?? 0}`} value={proof} onChange={setProof} disabled={busy || cooldown > 0}
           challenge={{ expires_in: current.expires_in,
             challenge_expires_in: current.challenge_expires_in ?? current.expires_in, masked_email: current.masked_email ?? '',
             resend_after: current.resend_after ?? 0, generation: current.generation ?? 0 }}
           onResend={resend} />
-          : <SecondFactorInput value={proof} onChange={setProof} disabled={busy || cooldown > 0} />}
         <Button type="submit" isLoading={busy} disabled={busy || cooldown > 0 || !validProof(proof)} className="w-full">Verify and sign in</Button>
       </form>
     </>}

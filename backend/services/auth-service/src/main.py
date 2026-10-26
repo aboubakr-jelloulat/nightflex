@@ -7,11 +7,12 @@ from contextlib import asynccontextmanager
 from src.core.config import settings
 
 from src.routes.auth import auth, internal, register as registration
-from src.routes.oauth import oauth
+from src.routes import oauth
 from src.routes.profile import delete_account as account_deletion, profile, users
 from src.routes import health
-from src.routes.two_factor import two_factor
-from src.core.oauth.log_redaction import RedactOAuthCallback, RedactOAuthHTTP
+from src.routes import two_factor
+from src.core.log_redaction import RedactOAuthCallback, RedactOAuthHTTP
+
 
 @asynccontextmanager
 async def lifespan(app):
@@ -24,23 +25,42 @@ app = FastAPI(title="auth-service", lifespan=lifespan)
 
 @app.exception_handler(RequestValidationError)
 async def validation_error(request, exc):
-    # Pydantic errors can echo credentials through the default "input" field.
-    return JSONResponse(status_code=422, content={"detail": [
-        {"loc": list(error["loc"]), "msg": error["msg"], "type": error["type"]} for error in exc.errors()]})
+    return JSONResponse(
+        status_code=422,
+        content={
+            "detail": [
+                {"loc": list(error["loc"]), "msg": error["msg"], "type": error["type"]} for error in exc.errors()
+            ]
+        },
+    )
 
 
 @app.exception_handler(HTTPException)
 async def http_error(request, exc):
     body = {"detail": exc.detail}
     if request.url.path.startswith(("/api/v1/auth/google/", "/api/v1/auth/facebook/", "/api/v1/auth/42/")):
-        body["code"] = {400: "invalid_input", 403: "request_rejected", 409: "restart_required",
-            410: "attempt_expired", 429: "rate_limited" if (exc.headers or {}).get("Retry-After") else "attempt_exhausted",
-            503: "temporarily_unavailable"}.get(exc.status_code, "request_failed")
+        body["code"] = {
+            400: "invalid_input",
+            403: "request_rejected",
+            409: "restart_required",
+            410: "attempt_expired",
+            429: "rate_limited" if (exc.headers or {}).get("Retry-After") else "attempt_exhausted",
+            503: "temporarily_unavailable",
+        }.get(exc.status_code, "request_failed")
     if request.url.path.startswith(("/api/v1/auth/2fa/", "/api/v1/profile/email-change/", "/api/v1/profile/deletion/")):
-        body["code"] = {400: "verification_failed", 401: "authentication_required", 403: "request_rejected",
-            409: "invalid_state", 410: "challenge_expired", 408: "code_expired",
-            429: "rate_limited" if (exc.headers or {}).get("Retry-After") else "attempt_exhausted", 503: "temporarily_unavailable"}.get(exc.status_code, "request_failed")
+        body["code"] = {
+            400: "verification_failed",
+            401: "authentication_required",
+            403: "request_rejected",
+            409: "invalid_state",
+            410: "challenge_expired",
+            408: "code_expired",
+            429: "rate_limited" if (exc.headers or {}).get("Retry-After") else "attempt_exhausted",
+            503: "temporarily_unavailable",
+        }.get(exc.status_code, "request_failed")
     return JSONResponse(status_code=exc.status_code, content=body, headers=exc.headers)
+
+
 logging.getLogger("uvicorn.access").addFilter(RedactOAuthCallback())
 logging.getLogger("httpx").addFilter(RedactOAuthHTTP())
 

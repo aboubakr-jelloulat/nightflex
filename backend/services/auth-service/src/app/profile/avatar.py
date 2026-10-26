@@ -7,7 +7,7 @@ import warnings
 import anyio
 from PIL import Image, UnidentifiedImageError
 
-from src.core.profile.avatar_signing import sign_avatar_url
+from src.core.avatar_signing import sign_avatar_url
 
 AVATAR_TTL_SECONDS = 7 * 24 * 60 * 60
 
@@ -23,7 +23,6 @@ MAX_AVATAR_BYTES = 2 * 1024 * 1024
 ALLOWED_AVATAR_TYPES = {"image/jpeg", "image/png", "image/webp"}
 
 
-# Limit decoded memory as well as compressed bytes; shared with OAuth imports.
 MAX_AVATAR_PIXELS = 16_000_000
 MAX_AVATAR_DIMENSION = 8192
 AVATAR_WORKERS = anyio.CapacityLimiter(2)
@@ -31,14 +30,12 @@ _avatar_jobs: set[asyncio.Task] = set()
 
 
 async def process_avatar_async(data: bytes, content_type: str) -> bytes:
-    # Native asyncio cancellation (including OAuth's timeout) must not release a
-    # slot while its decoder thread still runs. The shielded job owns the slot.
     job = asyncio.create_task(anyio.to_thread.run_sync(process_avatar, data, content_type, limiter=AVATAR_WORKERS))
     _avatar_jobs.add(job)
     def finished(task):
         _avatar_jobs.discard(task)
         if not task.cancelled():
-            task.exception()  # Retrieve failures even when the requester disconnected.
+            task.exception()
     job.add_done_callback(finished)
     return await asyncio.shield(job)
 
@@ -55,8 +52,11 @@ def process_avatar(data: bytes, content_type: str) -> bytes:
                 if original.format not in {"JPEG", "PNG", "WEBP"}:
                     raise ValueError("avatar must be a JPEG, PNG, or WebP image")
                 width, height = original.size
-                if (min(width, height) < 1 or max(width, height) > MAX_AVATAR_DIMENSION
-                        or width * height > MAX_AVATAR_PIXELS):
+                if (
+                    min(width, height) < 1
+                    or max(width, height) > MAX_AVATAR_DIMENSION
+                    or width * height > MAX_AVATAR_PIXELS
+                ):
                     raise ValueError("avatar must be at most 16 megapixels and 8192 pixels per side")
                 with original.convert("RGB") as rgb:
                     side = min(width, height)

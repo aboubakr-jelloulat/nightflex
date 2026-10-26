@@ -24,9 +24,7 @@ def to_public_profile_response(user: User) -> PublicProfileResponse:
     responses={401: {"description": "not authenticated"}, 404: {"description": "user not found"}},
 )
 async def get_public_profile_by_id(
-    user_id: UUID,
-    current_user: User = Depends(get_current_user),
-    session: AsyncSession = Depends(get_db),
+    user_id: UUID, current_user: User = Depends(get_current_user), session: AsyncSession = Depends(get_db)
 ) -> PublicProfileResponse:
     user = await session.get(User, user_id)
     if user is None:

@@ -15,7 +15,9 @@ class OAuthLink(Base):
     )
 
     id: Mapped[object] = mapped_column(Uuid, primary_key=True, default=uuid4)
-    user_id: Mapped[object] = mapped_column(Uuid, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    user_id: Mapped[object] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
     provider: Mapped[str] = mapped_column(String(50), nullable=False)
     provider_user_id: Mapped[str] = mapped_column(String(255), nullable=False)
     google_refresh_token: Mapped[str | None] = mapped_column(Text)

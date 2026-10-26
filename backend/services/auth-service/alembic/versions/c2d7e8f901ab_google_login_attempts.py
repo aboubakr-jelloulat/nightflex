@@ -1,4 +1,3 @@
-"""Add expiring, browser-bound Google sign-in attempts."""
 from alembic import op
 import sqlalchemy as sa
 

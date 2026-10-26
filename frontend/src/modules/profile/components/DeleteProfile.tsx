@@ -42,7 +42,7 @@ export function DeleteProfile({ onOpen, twoFactorStatus }: { onOpen: () => void;
 
   function receive(value: api.DeletionStatus) { setStatus(value); setReceivedAt(Date.now()); }
   function clearProof() {
-    setPassword(''); setProof(emptyProof(twoFactorStatus?.method === 'email' ? 'email_code' : 'totp'));
+    setPassword(''); setProof(emptyProof());
   }
   function outcomeNotice(pending: boolean) {
     try {
@@ -182,7 +182,7 @@ export function DeleteProfile({ onOpen, twoFactorStatus }: { onOpen: () => void;
         <label className="block my-4">Current password
           <input type="password" autoComplete="current-password" maxLength={128} value={password} disabled={blocked} onChange={event => setPassword(event.target.value)} className="block w-full mt-2 rounded-none border border-[#343438] bg-[#1A1A1D] p-3" />
         </label>
-        {needsFactor && <SecurityFactorInput key={opening} method={twoFactorStatus?.method === 'email' ? 'email' : 'totp'} purpose="connection" value={proof} onChange={setProof} disabled={busy || loading || cooldown > 0}
+        {needsFactor && <SecurityFactorInput key={opening} purpose="connection" value={proof} onChange={setProof} disabled={busy || loading || cooldown > 0}
           onBusyChange={value => { factorPending.current = value; setFactorBusy(value); }} />}
         {mode === 'connection' && protectedAccount === null && <p className="my-4 text-sm">Load your profile security settings before continuing.</p>}
       </>}

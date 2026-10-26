@@ -19,14 +19,21 @@ def check_cookie_request(request):
 
 
 def clear_cookie(response):
-    response.delete_cookie(COOKIE, path=PATH, httponly=True,
-                          secure=security.frontend_origin().startswith("https:"), samesite="lax")
+    response.delete_cookie(
+        COOKIE, path=PATH, httponly=True, secure=security.frontend_origin().startswith("https:"), samesite="lax"
+    )
 
 
 def session_response(response, issued):
-    response.set_cookie(COOKIE, issued.refresh_token, path=PATH, httponly=True,
-                        secure=security.frontend_origin().startswith("https:"), samesite="lax",
-                        max_age=max(0, int((utc(issued.absolute_expires_at) - now()).total_seconds())),
-                        expires=utc(issued.absolute_expires_at))
+    response.set_cookie(
+        COOKIE,
+        issued.refresh_token,
+        path=PATH,
+        httponly=True,
+        secure=security.frontend_origin().startswith("https:"),
+        samesite="lax",
+        max_age=max(0, int((utc(issued.absolute_expires_at) - now()).total_seconds())),
+        expires=utc(issued.absolute_expires_at),
+    )
     response.headers["Cache-Control"] = "no-store"
     return issued.public_response()

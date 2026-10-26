@@ -1,4 +1,3 @@
-"""Retire recovery codes only after existing users and sessions are clear."""
 from alembic import op
 import sqlalchemy as sa
 
@@ -9,8 +8,6 @@ depends_on = None
 
 
 def upgrade():
-    # Prevent old workers from issuing/consuming codes or rotating sessions
-    # between the inventory and cleanup. Alembic holds these locks to commit.
     op.execute("LOCK TABLE users, refresh_tokens, two_factor_operations, two_factor_recovery_codes IN EXCLUSIVE MODE")
     connection = op.get_bind()
     unused = connection.scalar(sa.text("SELECT count(*) FROM two_factor_recovery_codes WHERE NOT used"))
@@ -28,8 +25,11 @@ def upgrade():
         )
     op.execute("DELETE FROM two_factor_operations WHERE purpose IN ('recovery', 'enrollment', 'replacement')")
     op.drop_constraint("ck_2fa_purpose", "two_factor_operations", type_="check")
-    op.create_check_constraint("ck_2fa_purpose", "two_factor_operations",
-                               "purpose IN ('login', 'disable', 'deletion', 'connection', 'email_change', 'email_new')")
+    op.create_check_constraint(
+        "ck_2fa_purpose",
+        "two_factor_operations",
+        "purpose IN ('login', 'disable', 'deletion', 'connection', 'email_change', 'email_new')",
+    )
     op.drop_table("two_factor_recovery_codes")
 
 

@@ -310,7 +310,7 @@ function ProfileForm({ profile }: { profile: api.Profile }) {
             type="email"
             value={email}
             disabled={!!profile.email_change_unavailable_reason}
-            onChange={(e) => { setEmail(e.target.value); setEmailProof(emptyProof(twoFactorStatus?.method === 'email' ? 'email_code' : 'totp')); }}
+            onChange={(e) => { setEmail(e.target.value); setEmailProof(emptyProof()); }}
             required
           />
           {profile.email_change_unavailable_reason && <p className="text-sm text-[#9A9AA0]">{profile.email_change_unavailable_reason}</p>}
@@ -325,7 +325,7 @@ function ProfileForm({ profile }: { profile: api.Profile }) {
               required
             />
           )}
-          {emailChanged && twoFactorStatus?.enabled && <SecurityFactorInput key={email.trim()} method={twoFactorStatus.method === 'email' ? 'email' : 'totp'} purpose="email_change" targetEmail={email.trim()} value={emailProof} onChange={setEmailProof} onBusyChange={(busy) => { factorPending.current = busy; setFactorBusy(busy); }} disabled={isSaving || emailBusy} />}
+          {emailChanged && twoFactorStatus?.enabled && <SecurityFactorInput key={email.trim()} purpose="email_change" targetEmail={email.trim()} value={emailProof} onChange={setEmailProof} onBusyChange={(busy) => { factorPending.current = busy; setFactorBusy(busy); }} disabled={isSaving || emailBusy} />}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Input
               label="First name"

@@ -5,7 +5,14 @@ import jwt
 
 from src.core.config import settings
 
-def create_access_token(subject: str, expires_minutes: int | None = None, *, extra_claims: dict | None = None, absolute_expiry: datetime | None = None) -> str:
+
+def create_access_token(
+    subject: str,
+    expires_minutes: int | None = None,
+    *,
+    extra_claims: dict | None = None,
+    absolute_expiry: datetime | None = None
+) -> str:
     now = datetime.now(timezone.utc)
     expire = now + timedelta(
         minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES if expires_minutes is None else expires_minutes
@@ -28,18 +35,23 @@ def create_access_token(subject: str, expires_minutes: int | None = None, *, ext
     return jwt.encode(payload, settings.JWT_SECRET_KEY, algorithm=settings.JWT_ALGORITHM)
 
 
-AUTHENTICATION_METHODS = frozenset({"pwd", "oauth:google", "oauth:facebook", "oauth:42",
-                                    "otp", "email_code", "email_verification", "2fa_setup"})
+AUTHENTICATION_METHODS = frozenset(
+    {"pwd", "oauth:google", "oauth:facebook", "oauth:42", "email_code", "email_verification", "2fa_setup"}
+)
 
 
 def validate_session_claims(claims: dict) -> None:
-    """One explicit contract for tokens issued and accepted by Nightflex."""
     methods = claims.get("amr")
-    if (type(claims.get("ver")) is not int or claims["ver"] < 0
-            or not isinstance(methods, list) or not methods
-            or any(not isinstance(method, str) or method not in AUTHENTICATION_METHODS for method in methods)
-            or not {"pwd", "oauth:google", "oauth:facebook", "oauth:42"}.intersection(methods)
-            or type(claims.get("auth_time")) is not int or claims["auth_time"] <= 0):
+    if (
+        type(claims.get("ver")) is not int
+        or claims["ver"] < 0
+        or not isinstance(methods, list)
+        or not methods
+        or any(not isinstance(method, str) or method not in AUTHENTICATION_METHODS for method in methods)
+        or not {"pwd", "oauth:google", "oauth:facebook", "oauth:42"}.intersection(methods)
+        or type(claims.get("auth_time")) is not int
+        or claims["auth_time"] <= 0
+    ):
         raise jwt.InvalidTokenError("Invalid authentication claims")
     issued_at = claims.get("iat")
     if isinstance(issued_at, datetime):
@@ -68,6 +80,6 @@ def decode_access_token(token: str) -> dict:
 
 
 def current_authentication(user, claims: dict) -> bool:
-    # Callers supply claims returned by decode_access_token.
-    return (claims["ver"] == user.auth_version
-            and (not user.is_2fa_enabled or bool({"otp", "email_code", "2fa_setup"}.intersection(claims["amr"]))))
+    return claims["ver"] == user.auth_version and (
+        not user.is_2fa_enabled or bool({"email_code", "2fa_setup"}.intersection(claims["amr"]))
+    )

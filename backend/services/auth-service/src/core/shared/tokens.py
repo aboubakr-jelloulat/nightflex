@@ -1,6 +1,7 @@
 from hashlib import sha256
 from secrets import token_urlsafe
 
+
 def generate_opaque_token() -> str:
     return token_urlsafe(48)
 

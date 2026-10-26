@@ -15,15 +15,20 @@ def code_digest(attempt, code, generation, key_id=None):
 
 
 async def send(session, attempt) -> bool:
-    """Update sending state; the start/resend caller owns the transaction."""
     email_codes.available()
     at = now()
-    if attempt.sent_at and (at-utc(attempt.sent_at)).total_seconds() < settings.EMAIL_CODE_RESEND_SECONDS:
-        raise HTTPException(429, "Wait before requesting another code.", headers={
-            "Retry-After": str(max(1, ceil(settings.EMAIL_CODE_RESEND_SECONDS - (at-utc(attempt.sent_at)).total_seconds())))})
+    if attempt.sent_at and (at - utc(attempt.sent_at)).total_seconds() < settings.EMAIL_CODE_RESEND_SECONDS:
+        raise HTTPException(
+            429,
+            "Wait before requesting another code.",
+            headers={
+                "Retry-After": str(max(1, ceil(
+                    settings.EMAIL_CODE_RESEND_SECONDS - (at - utc(attempt.sent_at)).total_seconds()
+                )))
+            },
+        )
     if attempt.send_count >= settings.EMAIL_CODE_SEND_LIMIT:
         raise HTTPException(429, "Too many code requests. Cancel registration and try again later.")
-    # Email-wide counters prevent new drafts/browsers from bypassing send limits.
     await quota(session, "registration-send:" + attempt.email.lower(), settings.EMAIL_CODE_SEND_LIMIT)
     attempt.send_count += 1
     attempt.sent_at = at
@@ -34,8 +39,6 @@ async def send(session, attempt) -> bool:
             code = f"{secrets.randbelow(1_000_000):06d}"
     generation = attempt.generation + 1
     encoded = code_digest(attempt, code, generation)
-    # The caller holds any previous draft lock before taking the email quota lock.
-    # Failure changes only the send budget/cooldown, never the previous code.
     if not await email_codes.send_verification_code(attempt.email, code, "registration"):
         return False
     attempt.code_digest = encoded
@@ -61,7 +64,14 @@ async def verify(session, attempt, code):
 
 def details(attempt):
     at = now()
-    return dict(masked_email=email_codes.masked(attempt.email), generation=attempt.generation,
-        expires_in=max(0, int((utc(attempt.code_expires_at)-at).total_seconds())) if attempt.code_expires_at else 0,
-        challenge_expires_in=max(0, int((utc(attempt.expires_at)-at).total_seconds())),
-        resend_after=max(0, settings.EMAIL_CODE_RESEND_SECONDS-int((at-utc(attempt.sent_at)).total_seconds())) if attempt.sent_at else 0)
+    return dict(
+        masked_email=email_codes.masked(attempt.email),
+        generation=attempt.generation,
+        expires_in=(max(0, int((utc(attempt.code_expires_at) - at).total_seconds())) if attempt.code_expires_at else 0),
+        challenge_expires_in=max(0, int((utc(attempt.expires_at) - at).total_seconds())),
+        resend_after=(
+            max(0, settings.EMAIL_CODE_RESEND_SECONDS - int((at - utc(attempt.sent_at)).total_seconds()))
+            if attempt.sent_at
+            else 0
+        ),
+    )

@@ -62,13 +62,11 @@ export function TwoFactorSettings({ status, statusError, onRefresh }: {
   return <section aria-labelledby="two-factor-title" className="border-t border-[#343438] pt-5 space-y-4">
     <div className="flex items-center justify-between gap-4">
       <div><h2 id="two-factor-title" className="text-xl font-bold">Two-step verification</h2>
-        {!action && <p className="mt-2 text-sm text-[#9A9AA0]">{status?.method === 'totp' ? 'Your authenticator protection is active.' : 'Require a code sent to your email when you sign in.'}</p>}</div>
+        {!action && <p className="mt-2 text-sm text-[#9A9AA0]">Require a code sent to your email when you sign in.</p>}</div>
       <Switch label="Two-step verification" checked={status?.enabled ?? false}
         disabled={!status || busy || cooldown > 0 || !!action || (!status.enabled && !status.enrollment_available)}
         onChange={() => { if (status?.enabled) startDisable(); else void enable(); }} />
     </div>
-    {status?.method === 'totp' && <Button type="button" variant="secondary" disabled={busy || cooldown > 0 || !!action || !status.enrollment_available}
-      onClick={() => { void enable(); }}>Switch to email verification</Button>}
     {status && !status.enabled && !status.enrollment_available && <Alert variant="error">Email verification is not available yet.</Alert>}
     {statusError && <><Alert variant="error">{statusError}</Alert><Button type="button" variant="secondary" onClick={() => { void onRefresh().catch(() => {}); }}>Retry security settings</Button></>}
     {!status && !statusError && <p role="status">Loading security settings…</p>}
