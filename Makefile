@@ -1,4 +1,6 @@
 COMPOSE := docker compose -f infrastructure/docker/docker-compose.yml -f infrastructure/docker/docker-compose.monitoring.yml
+# Include local Docker settings when present (explicit -f disables automatic overrides).
+COMPOSE += $(foreach file,$(wildcard infrastructure/docker/docker-compose.override.yml),-f $(file))
 SETUP_PATH := scripts/setup-download-path.sh
 
 

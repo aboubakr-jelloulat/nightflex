@@ -10,6 +10,5 @@ def install_monitoring(app: FastAPI) -> None:
         excluded_handlers=[
             r"^/metrics$",
             r"^/livez$",
-            r"^/api/v1/torrent/health$",
         ],
     ).instrument(app).expose(app, include_in_schema=False)

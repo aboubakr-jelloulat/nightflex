@@ -11,11 +11,15 @@ from uuid import uuid4
 
 import httpx
 import libtorrent as lt
-from fastapi import HTTPException
+from fastapi import BackgroundTasks, HTTPException
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from infrastructure.db.database import AsyncSessionLocal
 from infrastructure.db.repository import (
+	create_downloading_record,
 	delete_movie,
+	get_by_tmdb_id,
 	get_stale_movies,
 	mark_completed,
 	mark_failed,
@@ -33,6 +37,7 @@ torrent_session = lt.session({
 	"connections_limit": 0,
 })
 torrent_session.listen_on(6881, 6891)
+start_lock = asyncio.Lock()
 
 STALE_AFTER_DAYS = 30
 MP4_START_BYTES = 10 * 1024 * 1024
@@ -109,6 +114,69 @@ def build_queued_job(job_id: str, payload: TorrentPayload) -> dict:
 		"download_path": str(DOWNLOAD_PATH / job_id),
 		"payload": payload.model_dump(),
 	}
+
+
+async def start_torrent(payload: TorrentPayload, background_tasks: BackgroundTasks, db: AsyncSession) -> dict:
+	"""Reuse or queue a download for an internal caller with an explicit DB session."""
+	# Serialize lookup + creation, including repeated requests for an active movie.
+	async with start_lock:
+		return await _start_torrent(payload, background_tasks, db)
+
+
+async def _start_torrent(payload: TorrentPayload, background_tasks: BackgroundTasks, db: AsyncSession) -> dict:
+	if not payload.tmdb_id:
+		raise HTTPException(status_code=400, detail="tmdb_id is required")
+
+	try:
+		tmdb_id_int = int(payload.tmdb_id)
+		if tmdb_id_int <= 0:
+			raise ValueError()
+	except (TypeError, ValueError):
+		raise HTTPException(400, "tmdb_id must be a positive integer") from None
+	payload = select_torrent_payload(payload, tmdb_id_int)
+	if not payload.magnet and not payload.torrent_url:
+		raise HTTPException(status_code=400, detail="magnet or torrent_url is required")
+	if payload.magnet:
+		validate_magnet(payload.magnet)
+	for job in reversed(all_jobs()):
+		if str(job.get("payload", {}).get("tmdb_id")) == str(tmdb_id_int) and job.get("status") in {"queued", "downloading", "complete"}:
+			if job["status"] != "complete" or Path(job.get("video_path") or job["download_path"]).exists():
+				return job
+
+	# Only completed files are safe to reuse without a live torrent handle.
+	existing = await get_by_tmdb_id(db, tmdb_id_int)
+	if existing is not None and existing.status == "complete" and existing.file_path and Path(existing.file_path).exists():
+		return build_existing_job_response(payload, existing)
+
+	if existing is None:
+		try:
+			await create_downloading_record(
+				db,
+				tmdb_id=tmdb_id_int,
+				title=payload.title,
+				year=payload.year,
+				source_type="magnet" if payload.magnet else "torrent_url",
+				magnet_link=payload.magnet,
+				torrent_url=payload.torrent_url,
+			)
+		except IntegrityError:
+			await db.rollback()
+			existing = await get_by_tmdb_id(db, tmdb_id_int)
+			if existing is None:
+				raise HTTPException(500, "Concurrency conflict while creating movie record")
+			if existing.status == "complete" and existing.file_path and Path(existing.file_path).exists():
+				return build_existing_job_response(payload, existing)
+			raise HTTPException(
+				status_code=409,
+				detail=f"Movie with tmdb_id {tmdb_id_int} is already being downloaded",
+			)
+
+	job_id = str(uuid4())
+	initial_job = build_queued_job(job_id, payload)
+	save_job(job_id, initial_job)
+	background_tasks.add_task(run_download, job_id, payload, tmdb_id_int)
+
+	return initial_job
 
 
 def _mark_completed_sync(loop, tmdb_id: int, file_path: str, file_name: str, size_bytes: int | None) -> None:

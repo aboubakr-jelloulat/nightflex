@@ -10,12 +10,11 @@ from fastapi import BackgroundTasks, HTTPException, Request, Response as FastAPI
 from fastapi.responses import Response, StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.api.routes.torrent import start_torrent
 from src.core.config import DOWNLOAD_PATH
 from src.core.job_store import get_handle, get_job
 from src.schemas.torrent import TorrentPayload
 from src.services.remux_on_fly import mkv_to_fmp4_stream
-from src.services.torrent_service import cleanup_stale_movies, mark_touched
+from src.services.torrent_service import cleanup_stale_movies, mark_touched, start_torrent
 
 WAIT_TIMEOUT = 300
 POLL_INTERVAL = 3
