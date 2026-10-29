@@ -1,4 +1,5 @@
 const pendingTokenRequests = new Map();
+const pendingRefreshRequests = new Map();
 const accessTokensByClient = new Map();
 const refreshesByClient = new Map();
 
@@ -15,6 +16,14 @@ self.addEventListener('message', (event) => {
       accessTokensByClient.delete(clientId);
     }
     event.ports[0]?.postMessage({ type: 'NIGHTFLEX_STREAM_TOKEN_ACK' });
+    return;
+  }
+  if (data?.type === 'NIGHTFLEX_STREAM_TOKEN_REFRESH_RESPONSE' && data.requestId) {
+    const pending = pendingRefreshRequests.get(data.requestId);
+    if (pending && pending.clientId === event.source?.id) {
+      pendingRefreshRequests.delete(data.requestId);
+      pending.resolve(typeof data.accessToken === 'string' ? data.accessToken : null);
+    }
     return;
   }
   if (data?.type !== 'NIGHTFLEX_STREAM_TOKEN_RESPONSE' || !data.requestId) return;
@@ -39,6 +48,23 @@ async function requestToken(clientId) {
       resolve(token);
     }});
     client.postMessage({ type: 'NIGHTFLEX_STREAM_TOKEN_REQUEST', requestId });
+  });
+}
+
+async function requestRefreshFromPage(clientId) {
+  const client = clientId ? await self.clients.get(clientId) : null;
+  if (!client) return null;
+  return new Promise((resolve) => {
+    const requestId = crypto.randomUUID();
+    const timeout = setTimeout(() => {
+      pendingRefreshRequests.delete(requestId);
+      resolve(null);
+    }, 15000);
+    pendingRefreshRequests.set(requestId, { clientId, resolve: (token) => {
+      clearTimeout(timeout);
+      resolve(token);
+    }});
+    client.postMessage({ type: 'NIGHTFLEX_STREAM_TOKEN_REFRESH_REQUEST', requestId });
   });
 }
 
@@ -91,37 +117,21 @@ async function replacementTokenFromPage(clientId, rejectedToken) {
   return null;
 }
 
-async function withSessionRefreshLock(operation) {
-  // The page client uses this same origin-wide lock for refresh-token
-  // rotation. Workers support Web Locks too; retain the fallback for older
-  // browsers, where the page cannot perform locked refreshes either.
-  if (!self.navigator?.locks) return operation();
-  return self.navigator.locks.request('nightflex:session', operation);
-}
-
 async function refreshStreamToken(clientId, rejectedToken) {
   if (!clientId) return null;
   const activeRefresh = refreshesByClient.get(clientId);
   if (activeRefresh) return activeRefresh;
 
-  const refresh = withSessionRefreshLock(async () => {
+  const refresh = (async () => {
     // A normal apiFetch may have renewed the page while this 401 was in
     // flight. Reuse that token rather than rotating the refresh cookie again.
     const currentToken = await replacementTokenFromPage(clientId, rejectedToken);
     if (currentToken) return currentToken;
 
-    const response = await fetch(new Request(new URL('/api/v1/auth/refresh', self.location.origin), {
-      method: 'POST',
-      mode: 'same-origin',
-      credentials: 'same-origin',
-      cache: 'no-store',
-      headers: { 'X-Nightflex-Auth': '1' },
-    }));
-    if (!response.ok) return null;
-    const tokens = await response.json().catch(() => null);
-    const accessToken = tokens?.access_token;
-    if (typeof accessToken !== 'string' || accessToken.length === 0 || accessToken.length > 8192
-        || tokens?.token_type !== 'bearer' || !isSameAccountToken(accessToken, rejectedToken)) return null;
+    // The page owns refresh-token rotation.  That keeps AuthContext, normal
+    // API requests, and the media worker on one current access token.
+    const accessToken = await requestRefreshFromPage(clientId);
+    if (!accessToken || !isSameAccountToken(accessToken, rejectedToken)) return null;
     accessTokensByClient.set(clientId, accessToken);
     return accessToken;
   })().catch(() => null).finally(() => {
