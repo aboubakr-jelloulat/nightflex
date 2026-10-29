@@ -1,63 +1,140 @@
-# # Merge after docker-compose.yml; all relative paths use that base file's folder.
-# x-monitoring-defaults: &monitoring-defaults
-#   restart: unless-stopped
-#   networks:
-#     - nightflex-network
+# Merge after docker-compose.yml; all relative paths use that base file's folder.
+x-monitoring-defaults: &monitoring-defaults
+  restart: unless-stopped
+  networks:
+    - monitoring-network
 
-# # services:
-# #   prometheus:
-# #     image: prom/prometheus:v3.13.5
-# #     <<: *monitoring-defaults
-# #     command:
-# #       - --config.file=/etc/prometheus/prometheus.yml
-# #       - --storage.tsdb.path=/prometheus
-# #       - --storage.tsdb.retention.time=7d
-# #     volumes:
-# #       - ../monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
-# #       - ../monitoring/prometheus/rules:/etc/prometheus/rules:ro
-# #       - prometheus-beginner-data:/prometheus
+services:
+  prometheus:
+    image: prom/prometheus:v3.13.5
+    <<: *monitoring-defaults
+    networks: [monitoring-network, metrics-network]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=7d
+    volumes:
+      - ../monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ../monitoring/prometheus/rules:/etc/prometheus/rules:ro
+      - prometheus-beginner-data:/prometheus
 
-#   # grafana:
-#   #   image: grafana/grafana:13.2.4
-#   #   <<: *monitoring-defaults
-#   #   env_file:
-#   #     - ../monitoring/.env
-#   #   ports:
-#   #     - "127.0.0.1:3001:3000"
-#   #   volumes:
-#   #     - ../monitoring/grafana/grafana.ini:/etc/grafana/grafana.ini:ro
-#   #     - ../monitoring/tls/grafana.crt:/etc/grafana/tls/grafana.crt:ro
-#   #     - ../monitoring/tls/grafana.key:/etc/grafana/tls/grafana.key:ro
-#   #     - ../monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
-#   #     - ../monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
-#   #     - grafana-beginner-data:/var/lib/grafana
+  grafana:
+    image: grafana/grafana:13.2.4
+    <<: *monitoring-defaults
+    networks: [monitoring-network, monitoring-access]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    env_file:
+      - ../monitoring/.env
+    volumes:
+      - ../monitoring/grafana/grafana.ini:/etc/grafana/grafana.ini:ro
+      - ../monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ../monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-beginner-data:/var/lib/grafana
 
-#   node-exporter:
-#     image: quay.io/prometheus/node-exporter:v1.12.1
-#     <<: *monitoring-defaults
-#     pid: host
-#     command:
-#       - --path.rootfs=/host
-#       - --path.procfs=/host/proc
-#       - --path.sysfs=/host/sys
-#     volumes:
-#       - /:/host:ro,rslave
+  node-exporter:
+    image: quay.io/prometheus/node-exporter:v1.12.1
+    <<: *monitoring-defaults
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    pid: host
+    command:
+      - --path.rootfs=/host
+      - --path.procfs=/host/proc
+      - --path.sysfs=/host/sys
+      - --collector.textfile.directory=/textfile
+    volumes:
+      - /:/host:ro,rslave
+      - container-metadata-textfiles:/textfile:ro
 
-#   # Requires a Linux Docker host with /dev/kmsg and these host paths accessible.
-#   cadvisor:
-#     image: ghcr.io/google/cadvisor:0.60.6
-#     <<: *monitoring-defaults
-#     privileged: true
-#     devices:
-#       - /dev/kmsg:/dev/kmsg
-#     volumes:
-#       - /:/rootfs:ro,rslave
-#       - /var/run:/var/run:ro
-#       - /sys:/sys:ro
-#       - /var/lib/docker:/var/lib/docker:ro
-#       - /dev/disk:/dev/disk:ro
+  # No daemon API or host root/runtime mounts: collect only Docker cgroups.
+  # This Linux deployment uses the systemd cgroup driver and cgroup v2.
+  cadvisor:
+    image: ghcr.io/google/cadvisor:0.60.6
+    <<: *monitoring-defaults
+    privileged: false
+    user: "65534:65534"
+    read_only: true
+    cgroup: host
+    cpus: 0.5
+    mem_limit: 128m
+    pids_limit: 64
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    command:
+      - --docker=unix:///nonexistent
+      - --docker_only=true
+      - --raw_cgroup_prefix_whitelist=/system.slice/docker-
+      - --enable_metrics=cpu,memory
+      - --store_container_labels=false
+      - --housekeeping_interval=5s
+      - --allow_dynamic_housekeeping=false
+      - --global_housekeeping_interval=10s
+      - --logtostderr=true
+    volumes:
+      - /sys:/sys:ro
 
-# volumes:
-#   prometheus-beginner-data:
-#   grafana-beginner-data:
+  # This small trusted helper is the sole monitoring daemon-socket consumer.
+  # A read-only bind does not make the Docker API read-only; keep its code fixed,
+  # no network, no listener, and export only the four projected metadata fields.
+  container-metadata:
+    build: ../monitoring/container-metadata
+    restart: unless-stopped
+    network_mode: none
+    user: "0:0"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    cpus: 0.25
+    mem_limit: 64m
+    pids_limit: 32
+    healthcheck:
+      test: [CMD, python, -c, "from pathlib import Path; import time; p=Path('/textfile/container-metadata.prom'); assert time.time()-p.stat().st_mtime<60 and 'docker_container_metadata_collection_success 1\\n' in p.read_text()"]
+      interval: 30s
+      timeout: 5s
+      retries: 2
+      start_period: 20s
+    volumes:
+      - /var/run/docker.sock:/run/docker.sock:ro
+      - container-metadata-textfiles:/textfile
+
+  # Only the scrape endpoints join this network; exporters and their host
+  # mounts are reachable solely from the monitoring network.
+  discovery-service:
+    networks: [nightflex-network, discovery-cache-network, metrics-network]
+    # Existing upstream endpoint: process liveness, not dependency readiness.
+    # Both upstream metrics wrappers exclude /livez from HTTP application charts.
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/livez', timeout=3).read()"]
+      interval: 20s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+  torrent-service:
+    networks: [nightflex-network, torrent-database, metrics-network]
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/livez', timeout=3).read()"]
+      interval: 20s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+  traefik:
+    networks:
+      nightflex-network: {}
+      monitoring-access: {}
+
+networks:
+  monitoring-network:
+    internal: true
+  metrics-network:
+    internal: true
+  monitoring-access:
+    internal: true
+
+volumes:
+  prometheus-beginner-data:
+  grafana-beginner-data:
+  container-metadata-textfiles:
 
