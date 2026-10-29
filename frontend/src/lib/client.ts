@@ -44,6 +44,12 @@ function stored(key: string): string | null {
 export function hasPendingLogout(): boolean {
   return pendingLogout || stored(LOGOUT_KEY) !== null;
 }
+// Startup optimization only; the server still validates the HttpOnly refresh cookie.
+export function hasSessionHint(): boolean {
+  try {
+    return document.cookie.split(';').some(cookie => cookie.trim() === 'session_hint=1');
+  } catch { return false; }
+}
 function changeEpoch(): void {
   try { localStorage.setItem(EPOCH_KEY, crypto.randomUUID()); } catch { /* Identity checks remain authoritative for retries. */ }
 }

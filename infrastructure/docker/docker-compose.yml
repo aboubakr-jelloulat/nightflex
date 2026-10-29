@@ -37,7 +37,7 @@ services:
       - google_client_secret
       - google_token_encryption_key
       - intra42_client_secret
-      - factor_enrollment_secret_key
+      # - two_factor_enrollment_secret_key
       - source: two_factor_keys_local
         target: auth_2fa_keys
     depends_on:
@@ -88,8 +88,8 @@ services:
     ports:
       - "8008:80"
     volumes:
-      - /run/user/102100/docker.sock:/var/run/docker.sock:ro  # use this if you are running docker as a non-root user
-      # - /var/run/docker.sock:/var/run/docker.sock:ro
+      # - /run/user/102100/docker.sock:/var/run/docker.sock:ro  # use this if you are running docker as a non-root user
+       - /var/run/docker.sock:/var/run/docker.sock:ro
     restart: unless-stopped
     networks:
       - nightflex-network
@@ -341,6 +341,6 @@ secrets:
   intra42_client_secret:
     file: ../secrets/intra42_client_secret.txt
   factor_enrollment_secret_key:
-    file: ../secrets/two-factor_enrollment_secret_key.txt
+    file: ../secrets/two_factor_enrollment_secret_key.txt
   two_factor_keys_local:
     file: ../secrets/two_factor_keys_local.txt

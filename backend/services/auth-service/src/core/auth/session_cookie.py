@@ -5,6 +5,8 @@ from src.core.browser.browser_security import allowed_origin
 
 COOKIE = "nightflex_refresh_token"
 PATH = "/api/v1/auth"
+HINT_COOKIE = "session_hint"
+HINT_PATH = "/"
 
 
 def check_origin(request):
@@ -19,21 +21,39 @@ def check_cookie_request(request):
 
 
 def clear_cookie(response):
+    secure = security.frontend_origin().startswith("https:")
     response.delete_cookie(
-        COOKIE, path=PATH, httponly=True, secure=security.frontend_origin().startswith("https:"), samesite="lax"
+        COOKIE, path=PATH, httponly=True, secure=secure, samesite="lax"
+    )
+    response.delete_cookie(
+        HINT_COOKIE, path=HINT_PATH, httponly=False, secure=secure, samesite="lax"
     )
 
 
 def session_response(response, issued):
+    secure = security.frontend_origin().startswith("https:")
+    expires = utc(issued.absolute_expires_at)
+    max_age = max(0, int((expires - now()).total_seconds()))
     response.set_cookie(
         COOKIE,
         issued.refresh_token,
         path=PATH,
         httponly=True,
-        secure=security.frontend_origin().startswith("https:"),
+        secure=secure,
         samesite="lax",
-        max_age=max(0, int((utc(issued.absolute_expires_at) - now()).total_seconds())),
-        expires=utc(issued.absolute_expires_at),
+        max_age=max_age,
+        expires=expires,
+    )
+    # Readable startup hint only; authentication always validates the refresh token.
+    response.set_cookie(
+        HINT_COOKIE,
+        "1",
+        path=HINT_PATH,
+        httponly=False,
+        secure=secure,
+        samesite="lax",
+        max_age=max_age,
+        expires=expires,
     )
     response.headers["Cache-Control"] = "no-store"
     return issued.public_response()
