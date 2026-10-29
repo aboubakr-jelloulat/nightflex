@@ -337,8 +337,6 @@ async def english_subtitle(job_id: str):
         raise HTTPException(404, "Job not found")
     subtitle = find_english_subtitle(job)
     if not subtitle:
-        # Subtitle files are optional. Returning a successful empty response
-        # keeps a native <track> request from producing a console error.
         return Response(status_code=204)
 
     try:
