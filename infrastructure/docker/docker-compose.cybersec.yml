@@ -1,0 +1,63 @@
+services:
+  auth-service:
+    environment:
+      FRONTEND_URL: https://localhost:8443
+      FORWARDED_ALLOW_IPS: "172.30.51.2,172.30.50.2"
+
+  discovery-service:
+    environment:
+      FORWARDED_ALLOW_IPS: "172.30.51.2"
+
+  social-service:
+    environment:
+      FORWARDED_ALLOW_IPS: "172.30.51.2"
+
+  torrent-service:
+    environment:
+      FORWARDED_ALLOW_IPS: "172.30.51.2"
+
+  traefik:
+    networks:
+      nightflex-network:
+        ipv4_address: 172.30.51.2
+      cybersec-edge:
+        ipv4_address: 172.30.50.3
+
+  waf:
+    image: ghcr.io/coreruleset/modsecurity-crs:4.30.0-nginx-202610180210@sha256:7698c48a41a43138ae317feeec964d1515b861cc1d9e50617bc1cdfe9f314e1d
+    restart: unless-stopped
+    env_file: ../waf/waf.env
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    ports:
+      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:8443:8443"
+    volumes:
+      - ../waf/templates/default.conf.template:/etc/nginx/templates/conf.d/default.conf.template:ro
+      - ../waf/templates/logging.conf.template:/etc/nginx/templates/conf.d/logging.conf.template:ro
+      - ../waf/rules/grafana-promql-exclusions.conf:/etc/modsecurity.d/owasp-crs/rules/REQUEST-900-EXCLUSION-RULES-BEFORE-CRS.conf:ro
+      - ../cybersec/tls/edge.crt:/etc/nginx/conf/server.crt:ro
+      - ../cybersec/tls/edge.key:/etc/nginx/conf/server.key:ro
+      - ../cybersec/tls/ca.crt:/etc/nginx/conf/ca.crt:ro
+    depends_on: [traefik]
+    healthcheck:
+      test: [CMD, curl, --fail, --silent, --show-error, --cacert, /etc/nginx/conf/ca.crt, "https://127.0.0.1:8443/healthz"]
+      interval: 20s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    networks:
+      cybersec-edge:
+        ipv4_address: 172.30.50.2
+
+networks:
+  nightflex-network:
+    ipam:
+      config:
+        - subnet: 172.30.51.0/24
+          ip_range: 172.30.51.128/25
+  cybersec-edge:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.30.50.0/29
