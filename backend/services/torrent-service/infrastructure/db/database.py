@@ -26,6 +26,7 @@ DATABASE_URL = (
 
 engine = create_async_engine(
     DATABASE_URL,
+    connect_args={"ssl": False},
     echo=False,
     pool_pre_ping=True,
     pool_size=20,           # maximum persistent connections
