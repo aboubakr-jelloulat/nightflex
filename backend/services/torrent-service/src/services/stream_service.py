@@ -174,8 +174,8 @@ def _prioritize_pieces(handle: Any, pieces: range) -> list[int]:
     requested: list[int] = []
     for piece in pieces:
         try:
-            handle.set_piece_deadline(piece, 0)
-            handle.piece_priority(piece, 7)
+            handle.set_piece_deadline(piece, 0) # 0 mean download immediately, no delay
+            handle.piece_priority(piece, 7) # 7 is the highest priority in libtorrent
             requested.append(piece)
         except (AttributeError, RuntimeError, TypeError, ValueError):
             logger.warning("Could not prioritize torrent piece %s", piece, exc_info=True)
@@ -337,8 +337,6 @@ async def english_subtitle(job_id: str):
         raise HTTPException(404, "Job not found")
     subtitle = find_english_subtitle(job)
     if not subtitle:
-        # Subtitle files are optional. Returning a successful empty response
-        # keeps a native <track> request from producing a console error.
         return Response(status_code=204)
 
     try:

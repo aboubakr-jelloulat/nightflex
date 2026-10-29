@@ -252,6 +252,23 @@ export function setStreamAccessToken(accessToken: string | null): void {
         requestId: data.requestId,
         accessToken: currentStreamAccessToken,
       });
+      return;
+    }
+    if (data?.type === 'NIGHTFLEX_STREAM_TOKEN_REFRESH_REQUEST' && data.requestId) {
+      // Do not rotate the HttpOnly refresh cookie inside the worker.  The page
+      // owns refreshSession(), so AuthContext receives the replacement token
+      // and all normal API requests stay synchronized with media playback.
+      void refreshSession()
+        .then((tokens) => event.source?.postMessage({
+          type: 'NIGHTFLEX_STREAM_TOKEN_REFRESH_RESPONSE',
+          requestId: data.requestId,
+          accessToken: tokens.access_token,
+        }))
+        .catch(() => event.source?.postMessage({
+          type: 'NIGHTFLEX_STREAM_TOKEN_REFRESH_RESPONSE',
+          requestId: data.requestId,
+          accessToken: null,
+        }));
     }
   });
   void navigator.serviceWorker.register('/stream-auth-worker.js').catch(() => {
@@ -480,4 +497,3 @@ async function parseResponse<T>(response: Response): Promise<T> {
 
   return response.json();
 }
-
