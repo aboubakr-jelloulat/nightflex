@@ -1,5 +1,6 @@
 from uuid import UUID
 from fastapi import HTTPException, status
+from sqlalchemy.exc import IntegrityError
 from src.infrastructure.repositories.saved_movie_repository import SavedMovieRepository
 from src.core.Schemas.saved_movie import (
     SavedMovieCreate,
@@ -23,7 +24,15 @@ class SavedMovieService:
                 status_code=status.HTTP_409_CONFLICT,
                 detail="Movie already saved by this user"
             )
-        db_saved_movie = await self.repository.create(data, user.user_id)
+        try:
+            db_saved_movie = await self.repository.create(data, user.user_id)
+        except IntegrityError as exc:
+            # 23505 when unique constraint violation occurs duplicate entry
+            if getattr(exc.orig, "sqlstate", None) == "23505":
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="Movie already saved by this user") from None
+            raise
         return SavedMovieResponse.model_validate(db_saved_movie)
 
 

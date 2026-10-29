@@ -1,5 +1,5 @@
 from uuid import UUID
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, Path, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from src.infrastructure.repositories.watch_history_repository import WatchHistoryRepository
 from src.application.watch_history import WatchHistoryService
@@ -35,7 +35,7 @@ async def get_my_watch_history(user: CurrentUser = Depends(get_current_user), of
 
 
 @router.get("/me/movie/{tmdb_id}", response_model=WatchHistoryResponse | None)
-async def get_my_movie_progress(tmdb_id: int, user: CurrentUser = Depends(get_current_user), service: WatchHistoryService = Depends(get_watch_history_service)):
+async def get_my_movie_progress(tmdb_id: int = Path(..., gt=0), user: CurrentUser = Depends(get_current_user), service: WatchHistoryService = Depends(get_watch_history_service)):
     """Get the authenticated user's progress for a specific movie, if any."""
 
     return await service.get_user_movie_progress(user.user_id, tmdb_id)
