@@ -4,7 +4,8 @@ import { DeleteProfile } from '../components/DeleteProfile';
 import { TwoFactorSettings } from '../components/TwoFactorSettings';
 import { getTwoFactorStatus, type TwoFactorStatus, type EmailChallenge } from '../../auth/api';
 import { SecurityFactorInput } from '../../../components/auth/SecurityFactorInput';
-import { EmailChangeConfirmation } from '../components/EmailChangeConfirmation';
+import { EmailChangeConfirmation, type EmailChangeConfirmationHandle } from '../components/EmailChangeConfirmation';
+import { AuthDialog } from '../../../components/auth/AuthDialog';
 import { emptyProof, validProof } from '../../auth/twoFactor';
 import { useAuth } from '../../../hooks/auth/useAuth';
 import { useSearchParams, useNavigate } from 'react-router-dom';
@@ -13,7 +14,7 @@ import { Button } from '../../../components/auth/Button';
 import { Input } from '../../../components/auth/Input';
 import { Alert } from '../../../components/auth/Alert';
 import { Avatar } from '../../../components/auth/Avatar';
-import { validateUsername, validateName } from '../../../lib/validation';
+import { validateEmail, validateUsername, validateName } from '../../../lib/validation';
 import { useCurrentProfile } from '../../../hooks/profile/useCurrentProfile';
 
 function initials(firstName: string): string {
@@ -44,6 +45,9 @@ function ProfileForm({ profile }: { profile: api.Profile }) {
   const [emailProof, setEmailProof] = useState(emptyProof);
   const [pendingEmail, setPendingEmail] = useState<EmailChallenge | null>(null);
   const [emailBusy, setEmailBusy] = useState(false);
+  const [emailDialogOpen, setEmailDialogOpen] = useState(false);
+  const [confirmationBusy, setConfirmationBusy] = useState(false);
+  const emailConfirmation = useRef<EmailChangeConfirmationHandle>(null);
   const [factorBusy, setFactorBusy] = useState(false);
   const factorPending = useRef(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -122,6 +126,7 @@ function ProfileForm({ profile }: { profile: api.Profile }) {
     if (isSaving || emailBusy || factorPending.current) return;
     setNotice(unconfirmed ? 'You left verification. Server cancellation was not confirmed; the pending request may remain valid until it expires.' : null);
     setPendingEmail(null);
+    setEmailDialogOpen(false); setConfirmationBusy(false);
     if (profile) {
       setUsername(profile.username);
       setFirstName(profile.first_name);
@@ -139,10 +144,11 @@ function ProfileForm({ profile }: { profile: api.Profile }) {
 
   const emailChanged = email.trim().toLowerCase() !== profile.email.toLowerCase();
 
-  const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (event: React.FormEvent<HTMLFormElement>, confirmEmail = false) => {
     event.preventDefault();
     if (isSaving || submitting.current || factorPending.current || pendingEmail) return;
-    if (!email.trim()) return;
+    const emailResult = validateEmail(email);
+    if (!emailResult.valid) { setError(emailResult.message); return; }
     const usernameResult = validateUsername(username.trim());
     if (!usernameResult.valid) {
       setError(usernameResult.message);
@@ -155,6 +161,7 @@ function ProfileForm({ profile }: { profile: api.Profile }) {
     if (emailChanged && profile.email_change_unavailable_reason) {
       setError(profile.email_change_unavailable_reason); return;
     }
+    if (emailChanged && !confirmEmail) { setError(null); setEmailDialogOpen(true); return; }
     if (emailChanged && !emailPassword) {
       setError('Enter your current password to change email');
       return;
@@ -204,6 +211,12 @@ function ProfileForm({ profile }: { profile: api.Profile }) {
     }
   };
 
+  function closeEmailDialog() {
+    if (submitting.current || emailBusy || factorPending.current || confirmationBusy) return;
+    if (pendingEmail) emailConfirmation.current?.cancel();
+    else { setEmailDialogOpen(false); setEmailPassword(''); setEmailProof(emptyProof()); setError(null); }
+  }
+
   const handleFileSelect = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     event.target.value = '';
@@ -247,13 +260,14 @@ function ProfileForm({ profile }: { profile: api.Profile }) {
 
       {connectionError && <Alert variant="error">{connectionError}</Alert>}
       {searchParams.get('google_connection') === 'updated' && <Alert variant="success">Google connection updated. You can now continue account deletion.</Alert>}
-      {error && <Alert variant="error">{error}</Alert>}
+      {!emailDialogOpen && error && <Alert variant="error">{error}</Alert>}
       {notice && <Alert variant="success">{notice}</Alert>}
       {saved && <Alert variant="success">Profile updated</Alert>}
       {isSaving && <p role="status" className="text-sm text-[#9A9AA0]">Saving…</p>}
 
       <form
         onSubmit={handleSubmit}
+        noValidate
         onChange={markEdited}
         aria-busy={isSaving}
         className="space-y-5"
@@ -306,7 +320,7 @@ function ProfileForm({ profile }: { profile: api.Profile }) {
           <Input
             label="Email"
             name="email"
-            autoComplete="email"
+            autoComplete="off"
             type="email"
             value={email}
             disabled={!!profile.email_change_unavailable_reason}
@@ -314,18 +328,6 @@ function ProfileForm({ profile }: { profile: api.Profile }) {
             required
           />
           {profile.email_change_unavailable_reason && <p className="text-sm text-[#9A9AA0]">{profile.email_change_unavailable_reason}</p>}
-          {emailChanged && (
-            <Input
-              label="Current password"
-              name="password"
-              autoComplete="current-password"
-              type="password"
-              value={emailPassword}
-              onChange={(e) => setEmailPassword(e.target.value)}
-              required
-            />
-          )}
-          {emailChanged && twoFactorStatus?.enabled && <SecurityFactorInput key={email.trim()} purpose="email_change" targetEmail={email.trim()} value={emailProof} onChange={setEmailProof} onBusyChange={(busy) => { factorPending.current = busy; setFactorBusy(busy); }} disabled={isSaving || emailBusy} />}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Input
               label="First name"
@@ -365,12 +367,29 @@ function ProfileForm({ profile }: { profile: api.Profile }) {
           </div>
         </fieldset>
       </form>
-      {pendingEmail && <EmailChangeConfirmation key={pendingEmail.challenge_token} challenge={pendingEmail} email={email} onCancel={handleCancel}
+      <AuthDialog open={emailDialogOpen} title={pendingEmail ? 'Verify your new email' : 'Confirm email change'}
+        description={pendingEmail ? 'Enter the code sent to your new email address.' : `Confirm your account to change your email to ${email.trim()}.`}
+        busy={emailBusy || factorBusy || confirmationBusy} onCancel={closeEmailDialog}>
+      {pendingEmail ? <EmailChangeConfirmation ref={emailConfirmation} onBusyChange={setConfirmationBusy}
+        key={pendingEmail.challenge_token} challenge={pendingEmail} email={email} onCancel={handleCancel}
         onSignIn={() => { clearSession(); navigate('/login', { replace: true, state: { message: 'Sign in again to check your current account email.' } }); }}
         onConfirmed={() => {
           try { sessionStorage.setItem('nightflex:email-updated', '1'); } catch { /* Notification is optional. */ }
           clearSession(); navigate('/login', { replace: true, state: { message: 'Email updated. Sign in again to continue.' } });
-        }} />}
+        }} /> : <form onSubmit={event => { void handleSubmit(event, true); }} className="space-y-4">
+        {error && <Alert variant="error">{error}</Alert>}
+        <Input label="Current password" name="password" type="password" autoComplete="current-password" required maxLength={128}
+          disabled={emailBusy || factorBusy} value={emailPassword} onChange={event => setEmailPassword(event.target.value)} />
+        {twoFactorStatus?.enabled && <SecurityFactorInput key={email.trim()} purpose="email_change" targetEmail={email.trim()}
+          value={emailProof} onChange={setEmailProof} onBusyChange={value => { factorPending.current = value; setFactorBusy(value); }} disabled={emailBusy} />}
+        {!twoFactorStatus && <p role="status">{twoFactorError || 'Loading verification settings…'}</p>}
+        {!twoFactorStatus && twoFactorError && <Button type="button" variant="secondary" onClick={() => { void reloadTwoFactor().catch(() => {}); }}>Retry</Button>}
+        <div className="flex flex-wrap gap-3">
+          <Button type="submit" isLoading={emailBusy} disabled={!emailPassword || !twoFactorStatus || factorBusy || (twoFactorStatus.enabled && !validProof(emailProof))}>Confirm</Button>
+          <Button type="button" variant="secondary" disabled={emailBusy || factorBusy} onClick={closeEmailDialog}>Cancel</Button>
+        </div>
+      </form>}
+      </AuthDialog>
       <TwoFactorSettings status={twoFactorStatus} statusError={twoFactorError} onRefresh={reloadTwoFactor} />
       <div className="border-t border-[#343438] pt-5">
         <DeleteProfile onOpen={clearConnectionMessage} twoFactorStatus={twoFactorStatus} />

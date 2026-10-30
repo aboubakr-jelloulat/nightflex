@@ -30,6 +30,9 @@ Compose files are combined consistently.
    cp backend/services/auth-service/.env.example backend/services/auth-service/.env
    ```
 
+2. Fill in `backend/services/auth-service/.env`. Configure the database, SMTP, frontend URL, OAuth providers, and 2FA settings for your environment.
+
+3. Create `infrastructure/secrets/` and add the files used by Docker Compose:
    Configure its database, SMTP, OAuth and email-verification settings. Use
    `https://localhost:8443` for the local frontend URL and matching provider
    callback/origin settings.
@@ -229,7 +232,7 @@ older audit reports do not prove that peer application fixes are present.
 | Login | Role | Responsibilities |
 |---|---|---|
 | `achat` | Product Owner, Developer | (achat pls fill in) |
-| `ael-krai` | Project Manager, Scrum Master, Developer | (ael-krai pls fill in) |
+| `ael-krai` | Project Manager, Scrum Master, Developer | Coordinate project planning, organize tasks, follow up on development progress, and facilitate team communication. Design and develop the authentication service, including user registration, email verification, login, OAuth 2.0, email-based two-factor authentication, session management, password recovery |
 | `ajelloul` | Technical Lead, Developer | Take responsibility for choosing the tech stack and distributing task delivery responsibilities among team members. Develop the discovery streaming and social service.|
 | `aqrafi` | Architect, Developer | (aqrafi pls fill in) |
 
@@ -254,6 +257,7 @@ Work is divided by service ownership and integrated through GitHub pull requests
 ## Database Schema
 
 You can see the database schema [here](https://dbdiagram.io/d/6a7728e2829f06bdc8ad2d95).
+see auth database at: https://dbdiagram.io/d/Copy-of-Untitled-Diagram-6ae3cb6bed134e407e4814f8
 
 ## Features
 
@@ -307,6 +311,21 @@ In this pipeline, FFmpeg copies video with `-c:v copy` and re-encodes audio to A
 
 FFmpeg produces fragmented MP4 and sends it through standard output. The service reads chunks and streams them to the browser as they arrive.
 
+
+#### The authentication challenge
+
+Nightflex uses Argon2id to hash and verify passwords. However, Argon2id is computationally expensive, requiring significant CPU and memory resources.
+
+FastAPI uses an asynchronous event loop to handle concurrent requests. Running password verification directly inside an asynchronous endpoint would block the event loop until verification finishes, potentially delaying other users requests.
+
+#### How Nightflex solves it
+
+Nightflex uses asyncio.to_thread() to execute Argon2id password verification in a separate worker thread.
+
+This allows the event loop to continue processing other requests while password verification runs. Once verification completes, the authentication process resumes with the result.
+
+This approach improves server responsiveness without weakening password security or changing the Argon2id verification process.
+
 ### WEBRip
 
 #### The streaming challenge
@@ -324,6 +343,10 @@ When the service starts streaming, it first gets the final chunk of the file and
 - [Matroska streaming](https://www.matroska.org/technical/streaming.html)
 - [Blog: How Does BitTorrent Work?](https://skerritt.blog/bit-torrent/#%F0%9F%93%91-high-level-overview)
 - [Medium: Integrating Redis Caching in FastAPI](https://medium.com/@dronarajgyawali/integrating-redis-caching-in-fastapi-the-right-way-edb212183d45)
+
+- [OAuth 2.0 — RFC 6749](https://www.rfc-editor.org/rfc/rfc6749)
+- [JWT — RFC 7519](https://www.rfc-editor.org/rfc/rfc7519)
+- [OWASP Authentication Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html)
 
 ### AI Usage
 

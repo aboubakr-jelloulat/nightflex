@@ -1,4 +1,5 @@
 from src.core.shared.rate_limit import quota
+from src.core.shared.email_delivery import check_email_domain
 import asyncio
 import hmac
 from datetime import timedelta
@@ -82,6 +83,7 @@ async def start(session, payload, request):
     require_policy_acceptance(payload)
     email_codes.available()
     email = str(payload.email).lower()
+    await check_email_domain(email)
     await available_identity(session, email, payload.username)
     await quota(session, "registration-start:" + email, settings.EMAIL_CODE_SEND_LIMIT)
     await session.commit()

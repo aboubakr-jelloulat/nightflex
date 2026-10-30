@@ -32,7 +32,7 @@ def allowed_request_origin(origin: str | None, proxy: str = "") -> bool:
 
 def csrf_token(provider: str, browser_token: str) -> str:
     return hmac.new(
-        settings.JWT_SECRET_KEY.encode(), (provider + "-csrf:" + browser_token).encode(), hashlib.sha256
+        settings.CSRF_SECRET.encode(), (provider + "-csrf:" + browser_token).encode(), hashlib.sha256
     ).hexdigest()
 
 

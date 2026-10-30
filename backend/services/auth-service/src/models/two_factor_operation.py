@@ -10,6 +10,7 @@ from src.models.base import Base
 class TwoFactorOperation(Base):
     __tablename__ = "two_factor_operations"
     __table_args__ = (
+        CheckConstraint("attempts >= 0 AND send_count >= 0 AND code_generation >= 0", name="ck_2fa_counters"),
         CheckConstraint(
             "purpose IN ('login', 'disable', 'deletion', 'connection', 'email_change', 'email_new', 'enrollment')",
             name="ck_2fa_purpose",
@@ -42,6 +43,7 @@ class TwoFactorOperation(Base):
 
 class AuthenticationThrottle(Base):
     __tablename__ = "authentication_throttles"
+    __table_args__ = (CheckConstraint("count >= 0", name="ck_throttle_count"),)
 
     key: Mapped[str] = mapped_column(String(64), primary_key=True)
     count: Mapped[int] = mapped_column(Integer, default=0)

@@ -172,7 +172,7 @@ export function Register() {
         <FormField
           label="Email"
           name="email"
-          autoComplete="email"
+          autoComplete="off"
           type="email"
           value={formData.email}
           onChange={(v) => updateField('email', v)}

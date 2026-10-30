@@ -2,6 +2,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from pydantic import Field, field_validator, model_validator
 from typing import Literal
 from ipaddress import ip_network
+import hmac
 from sqlalchemy import URL
 from src.core.browser.origins import validate_frontend_origin
 
@@ -28,6 +29,7 @@ class Settings(BaseSettings):
 
     jwt_secret_key_local_env: str = ""
     smtp_password_local_env: str = ""
+    CSRF_SECRET: str = Field(default="", repr=False)
 
     JWT_ALGORITHM: Literal["HS256"] = "HS256"
     JWT_ISSUER: str = "auth-service"
@@ -88,6 +90,12 @@ class Settings(BaseSettings):
 
     INTRA42_PROXY_ORIGIN: str = ""
 
+    @field_validator("CSRF_SECRET", mode="before")
+    @classmethod
+    def csrf_secret(cls, value):
+        secret = read_secret_file("/run/secrets/auth_csrf_secret") or value
+        return secret.strip() if isinstance(secret, str) else secret
+
     @field_validator(
         "GOOGLE_CLIENT_SECRET",
         "GOOGLE_TOKEN_ENCRYPTION_KEY",
@@ -127,7 +135,11 @@ class Settings(BaseSettings):
         return self
 
     def validate_runtime(self) -> None:
-        self.JWT_SECRET_KEY
+        jwt_secret = self.JWT_SECRET_KEY
+        if len(self.CSRF_SECRET.encode("utf-8")) < 32:
+            raise ValueError("CSRF_SECRET must contain at least 32 bytes; generate a cryptographically random secret.")
+        if hmac.compare_digest(self.CSRF_SECRET.encode("utf-8"), jwt_secret.encode("utf-8")):
+            raise ValueError("CSRF_SECRET must differ from the JWT signing key.")
         self.postgres_password
         if self.ENVIRONMENT == "production":
             if all(ip_network(peer).is_loopback for peer in self.FORWARDED_ALLOW_IPS.split(",")):

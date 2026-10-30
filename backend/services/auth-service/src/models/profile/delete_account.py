@@ -1,12 +1,15 @@
 from datetime import datetime
 from uuid import uuid4
-from sqlalchemy import DateTime, ForeignKey, String, Uuid, Integer
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, String, Uuid, Integer
 from sqlalchemy.orm import Mapped, mapped_column
 from src.models.base import Base
 
 
 class AccountDeletion(Base):
     __tablename__ = "account_deletions"
+    __table_args__ = (
+        CheckConstraint("phase IN ('ready', 'revoking', 'revoked', 'deleting', 'blocked')", name="ck_deletion_phase"),
+    )
     id: Mapped[object] = mapped_column(Uuid, primary_key=True, default=uuid4)
     user_id: Mapped[object] = mapped_column(
         Uuid, ForeignKey("users.id", ondelete="CASCADE"), unique=True, nullable=False

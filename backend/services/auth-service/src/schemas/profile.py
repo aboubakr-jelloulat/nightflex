@@ -11,6 +11,13 @@ class ProfileUpdateRequest(BaseModel):
     bio: str | None = Field(default=None, max_length=2000)
     username: Username | None = None
 
+    @field_validator("bio")
+    @classmethod
+    def bio_has_no_nul(cls, value):
+        if value is not None and "\x00" in value:
+            raise ValueError("Bio must not contain a null character.")
+        return value
+
     @field_validator("first_name", "last_name", "username", mode="before")
     @classmethod
     def supplied_fields_are_not_null(cls, value):

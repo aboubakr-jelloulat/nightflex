@@ -18,11 +18,10 @@ const registrationOperations: Operations = {
   load: getRegistrationSession, verify: verifyRegistration, resend: resendRegistrationCode, cancel: cancelRegistration,
 };
 
-export function RegistrationVerification({ session, onVerified, onBack, operations = registrationOperations,
-  restartLabel = 'Change email or start again' }: {
+export function RegistrationVerification({ session, onVerified, onBack, operations = registrationOperations }: {
   session: VerificationSession; onVerified: (tokens: TokenResponse) => void;
   onBack: (destination: 'form' | 'login', message?: string, details?: RegistrationSession['registration']) => void;
-  operations?: Operations; restartLabel?: string;
+  operations?: Operations;
 }) {
   const [{ current, receivedAt }, setSnapshot] = useState(() => ({ current: session, receivedAt: Date.now() }));
   const [proof, setProof] = useState<SecondFactorProof>({ method: 'email_code', code: '' });
@@ -99,8 +98,6 @@ export function RegistrationVerification({ session, onVerified, onBack, operatio
 
   return <div className="space-y-4">
     <h1 className="text-[28px] font-bold text-[#F5F5F5]">Verify your email</h1>
-    <p className="text-sm text-[#9A9AA0]">Enter the code we emailed you to finish creating your Nightflex account.</p>
-    {current.registration && <p className="text-sm text-[#9A9AA0]">Username: {current.registration.username}</p>}
     {error && <Alert variant="error">{error}</Alert>}
     {retryRemaining > 0 && <p role="status">Try again in {retryRemaining}s.</p>}
     {terminal && <a href="/login" className="text-[#E5342A]">Start sign-in again</a>}
@@ -123,9 +120,6 @@ export function RegistrationVerification({ session, onVerified, onBack, operatio
         Verify and create account
       </Button>
     </form>
-    <div className="flex justify-between gap-4">
-      <button type="button" disabled={busy || needsRefresh} className="text-[#E5342A]" onClick={() => { void cancel('form'); }}>{restartLabel}</button>
-      <button type="button" disabled={busy || needsRefresh} className="text-[#E5342A]" onClick={() => { void cancel('login'); }}>Cancel registration</button>
-    </div>
+    <Button type="button" variant="secondary" className="w-full" disabled={busy || needsRefresh} onClick={() => { void cancel('login'); }}>Cancel</Button>
   </div>;
 }

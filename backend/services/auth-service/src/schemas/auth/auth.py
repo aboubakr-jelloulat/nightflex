@@ -7,6 +7,7 @@ from uuid import UUID
 from src.core.auth.passwords import NewPassword
 
 from pydantic import BaseModel, EmailStr, Field, ConfigDict, field_validator
+from email_validator import validate_email, EmailNotValidError
 
 
 class RegisterRequest(PolicyAcceptance):
@@ -42,7 +43,12 @@ class LoginRequest(BaseModel):
     def normalize_identifier(cls, value):
         if isinstance(value, str):
             value = value.strip()
-            return value.lower() if "@" in value else value
+            if "@" in value:
+                try:
+                    return validate_email(value, check_deliverability=False).normalized.lower()
+                except EmailNotValidError:
+                    return value.lower()
+            return value
         return value
 
     password: str = Field(max_length=128)

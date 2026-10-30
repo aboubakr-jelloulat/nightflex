@@ -1,7 +1,7 @@
 import { createContext, useState, useCallback, useEffect, useRef, type ReactNode } from 'react';
 import * as api from '../../modules/auth/api';
 import { setAuthClientHandlers, setStreamAccessToken, invalidateSessionRequests, RefreshError,
-  confirmAcceptedSession, hasPendingLogout } from '../../lib/client';
+  confirmAcceptedSession, hasPendingLogout, hasSessionHint } from '../../lib/client';
 
 type SessionState = 'restoring' | 'authenticated' | 'anonymous' | 'unavailable' | 'logout-pending';
 interface AuthContextType {
@@ -26,7 +26,8 @@ function clearLegacyStorage(): void {
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [accessToken, setAccessToken] = useState<string | null>(null);
-  const [sessionState, setSessionState] = useState<SessionState>('restoring');
+  const [sessionState, setSessionState] = useState<SessionState>(() =>
+    hasPendingLogout() ? 'logout-pending' : hasSessionHint() ? 'restoring' : 'anonymous');
   const [sessionError, setSessionError] = useState<string | null>(null);
   const accessRef = useRef<string | null>(null);
   const sessionRef = useRef(0);
@@ -81,6 +82,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const retrySession = useCallback(async () => {
     if (busy.current) return;
     if (hasPendingLogout()) { await logout(); return; }
+    if (accessRef.current) {
+      setSessionState('authenticated');
+      setSessionError(null);
+      return;
+    }
+    if (!hasSessionHint()) { clearSession(); return; }
     busy.current = true;
     setSessionState('restoring');
     setSessionError(null);

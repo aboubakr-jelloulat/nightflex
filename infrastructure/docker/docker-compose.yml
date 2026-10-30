@@ -259,6 +259,8 @@ secrets:
     file: ../secrets/postgres_password.txt
   auth_jwt_secret:
     file: ../secrets/auth_jwt_secret.txt
+  auth_csrf_secret:
+    file: ../secrets/auth_csrf_secret.txt
   auth_db_password:
     file: ../secrets/auth_db_password.txt
   auth_smtp_password:
@@ -272,6 +274,6 @@ secrets:
   intra42_client_secret:
     file: ../secrets/intra42_client_secret.txt
   factor_enrollment_secret_key:
-    file: ../secrets/two-factor_enrollment_secret_key.txt
+    file: ../secrets/two_factor_enrollment_secret_key.txt
   two_factor_keys_local:
     file: ../secrets/two_factor_keys_local.txt

@@ -97,7 +97,14 @@ async def import_avatar(picture_url: str | None, *, validate_url, access_token: 
 
 
 def name(value: object) -> str:
-    return "".join(c for c in value if ord(c) >= 32 and ord(c) != 127).strip()[:50] if isinstance(value, str) else ""
+    from src.core.shared.identity_policy import normalize_name
+    if not isinstance(value, str):
+        return ""
+    cleaned = "".join(c for c in value if not (ord(c) < 32 or 127 <= ord(c) <= 159 or ord(c) in (0x2028, 0x2029) or 0x202a <= ord(c) <= 0x202e or 0x2066 <= ord(c) <= 0x2069)).strip()[:50]
+    try:
+        return normalize_name(cleaned)
+    except ValueError:
+        return ""
 
 
 def email(value: object, *, optional: bool = False) -> str | None:
