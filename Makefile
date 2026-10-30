@@ -2,16 +2,19 @@ COMPOSE := docker compose -f infrastructure/docker/docker-compose.yml -f infrast
 # Preserve upstream support for optional local Docker settings.
 COMPOSE += $(foreach file,$(wildcard infrastructure/docker/docker-compose.override.yml),-f $(file))
 VAULT := docker compose -f infrastructure/docker/docker-compose.vault.yml
-PRIVATE := infrastructure/cybersec/private
 APPS := frontend auth-service auth-db traefik discovery-cache discovery-service postgres torrent-service social-db social-service prometheus grafana node-exporter cadvisor container-metadata waf
 
-# Export first; recreate consumers so their file mounts use the exported files.
-# Vault stays running: recreating it would seal it again.
-all: certs vault-export
+
+# `make` performs the complete local setup. Existing Vault data is preserved;
+# a new Vault is initialized only after all ignored inputs have been validated.
+all: certs vault-ready
 		$(COMPOSE) up -d --build --force-recreate $(APPS)
 
 certs:
 		sh infrastructure/cybersec/create-local-certs.sh
+
+vault-ready:
+		python3 infrastructure/vault/setup.py
 
 config:
 		$(COMPOSE) config --quiet
@@ -45,10 +48,7 @@ vault-status:
 
 # Only for a NEW Vault. Existing initialized Vaults keep their existing keys.
 vault-init:
-		@mkdir -p $(PRIVATE)
-		@chmod 700 $(PRIVATE)
-		@umask 077; set -C; $(VAULT) exec -T vault vault operator init -key-shares=1 -key-threshold=1 -format=json > $(PRIVATE)/vault-init.json
-		@echo "Initialization saved privately. Open vault-init.json locally; do not commit it."
+		@echo "Use 'make' or 'make vault-ready'; initialization is automatic only for a new Vault."
 
 vault-unseal:
 		$(VAULT) exec vault vault operator unseal
@@ -78,4 +78,4 @@ vault-logout:
 vault-shell:
 		$(VAULT) exec vault sh
 
-.PHONY: all certs config check logs stop clean restart re vault-up vault-status vault-init vault-unseal vault-login vault-bootstrap vault-import vault-token vault-export vault-logout vault-shell
+.PHONY: all certs vault-ready config check logs stop clean restart re vault-up vault-status vault-init vault-unseal vault-login vault-bootstrap vault-import vault-token vault-export vault-logout vault-shell
