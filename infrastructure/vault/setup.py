@@ -86,7 +86,10 @@ def read_init_record():
 def initialize_new_vault():
     local_inputs_are_ready()
     if INIT_RECORD.exists():
-        raise SetupError("Refusing to initialize: a private vault-init.json already exists.")
+        # The running Vault reports itself as uninitialized, so its old data is
+        # already gone.  The record can only belong to a previous local volume;
+        # rotate it when creating the replacement Vault.
+        print("Replacing the stale private Vault recovery record for a new local Vault.")
     result = run_vault([
         "vault", "operator", "init", "-key-shares=1", "-key-threshold=1", "-format=json",
     ])

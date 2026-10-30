@@ -96,7 +96,8 @@ export function Watch() {
   const resumeAppliedForHistoryRef = useRef<string | null>(null);
   const hasPlaybackStartedRef = useRef(false);
   const hasRetriedVideoNetworkErrorRef = useRef(false);
-  const persistProgressRef = useRef<(completed: boolean) => Promise<void>>(async () => undefined);
+  const lastProgressCheckpointRef = useRef(0);
+  const persistProgressRef = useRef<(completed: boolean, keepalive?: boolean) => Promise<void>>(async () => undefined);
   const [jobId, setJobId] = useState<string | null>(null);
   const [streamState, setStreamState] = useState<StreamState>('starting');
   const [streamError, setStreamError] = useState<string | null>(null);
@@ -155,6 +156,7 @@ export function Watch() {
   useEffect(() => {
     resumeAppliedForHistoryRef.current = null;
     hasPlaybackStartedRef.current = false;
+    lastProgressCheckpointRef.current = 0;
     return undefined;
   }, [validTmdbId]);
 
@@ -232,7 +234,7 @@ export function Watch() {
   }, [history, videoDuration]);
 
   // persistProgress = save current progress of movie , called when user leaves the page or video is paused or ended
-  const persistProgress = useCallback(async (completed: boolean) => {
+  const persistProgress = useCallback(async (completed: boolean, keepalive = false) => {
     const video = videoRef.current;
     if (!video || !isAuthenticated || !validTmdbId || !movie || !Number.isFinite(video.duration) || video.duration <= 0) return;
     if (isPersistingProgressRef.current) return;
@@ -241,7 +243,7 @@ export function Watch() {
     const durationSeconds = Math.max(1, Math.floor(video.duration));
     try {
       if (history) { // if there is an existing history entry, update it
-        const updated = await updateWatchHistory(history.id, { progressSeconds, completed });
+        const updated = await updateWatchHistory(history.id, { progressSeconds, completed }, keepalive);
         setHistory(updated);
       } else { // create a new one
         const created = await createWatchHistory({
@@ -253,7 +255,7 @@ export function Watch() {
           progressSeconds,
           durationSeconds,
           completed,
-        });
+        }, keepalive);
         setHistory(created);
       }
     } catch {
@@ -269,7 +271,7 @@ export function Watch() {
 
   useEffect(() => {
     const saveProgressWhenLeaving = () => {
-      if (hasPlaybackStartedRef.current) void persistProgressRef.current(false);
+      if (hasPlaybackStartedRef.current) void persistProgressRef.current(false, true);
     };
 
     window.addEventListener('pagehide', saveProgressWhenLeaving);
@@ -282,6 +284,13 @@ export function Watch() {
   const onLoadedMetadata = (event: SyntheticEvent<HTMLVideoElement>) => {
     setVideoDuration(event.currentTarget.duration);
     resumeFromHistory(event.currentTarget);
+  };
+
+  const checkpointProgress = (event: SyntheticEvent<HTMLVideoElement>) => {
+    const progressSeconds = Math.floor(event.currentTarget.currentTime);
+    if (progressSeconds - lastProgressCheckpointRef.current < 10) return;
+    lastProgressCheckpointRef.current = progressSeconds;
+    void persistProgress(false);
   };
 
   const attemptPlayback = () => {
@@ -372,9 +381,18 @@ export function Watch() {
                 src={streamUrl(jobId)}
                 onLoadedMetadata={onLoadedMetadata}
                 onCanPlay={attemptPlayback}
+                onTimeUpdate={checkpointProgress}
                 onPause={() => void persistProgress(false)} // persist progress when the video is paused
                 onWaiting={() => setStreamState('waiting')}
-                onPlaying={() => { hasPlaybackStartedRef.current = true; hasRetriedVideoNetworkErrorRef.current = false; setStreamState('playing'); }}
+                onPlaying={() => {
+                  hasPlaybackStartedRef.current = true;
+                  hasRetriedVideoNetworkErrorRef.current = false;
+                  setStreamState('playing');
+                  // Create the history row while the page is still active.
+                  // Saving only on pagehide is unreliable because browsers can
+                  // cancel asynchronous requests during navigation.
+                  void persistProgress(false);
+                }}
                 onEnded={() => void persistProgress(true)} // persist progress when the video ends and mark it as completed
                 onError={handleVideoError}
               >

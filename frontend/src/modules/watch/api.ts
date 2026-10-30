@@ -156,9 +156,10 @@ export function createWatchHistory(data: {
   progressSeconds: number;
   durationSeconds: number;
   completed: boolean;
-}): Promise<WatchHistoryEntry> {
+}, keepalive = false): Promise<WatchHistoryEntry> {
   return apiJson<WatchHistoryEntry>(WATCH_HISTORY_COLLECTION_API, {
     method: 'POST',
+    keepalive,
     body: JSON.stringify({
       tmdb_id: data.tmdbId,
       movie_title: data.movieTitle,
@@ -179,7 +180,7 @@ export function createWatchHistory(data: {
         return updateWatchHistory(existing.id, {
           progressSeconds: data.progressSeconds,
           completed: data.completed,
-        });
+        }, keepalive);
       }
     }
     throw error;
@@ -189,9 +190,11 @@ export function createWatchHistory(data: {
 export function updateWatchHistory(
   watchHistoryId: string,
   data: { progressSeconds: number; completed: boolean },
+  keepalive = false,
 ): Promise<WatchHistoryEntry> {
   return apiJson<WatchHistoryEntry>(`${WATCH_HISTORY_API}/${encodeURIComponent(watchHistoryId)}`, {
     method: 'PATCH',
+    keepalive,
     body: JSON.stringify({ progress_seconds: data.progressSeconds, completed: data.completed }),
   });
 }
