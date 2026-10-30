@@ -23,7 +23,7 @@ class WatchHistoryBase(BaseModel):
 
     progress_seconds: int = Field(0, ge=0)
 
-    movie_duration_seconds: int = Field(..., gt=0, description="Total movie length in seconds") 
+    movie_duration_seconds: int = Field(..., gt=0, description="Total movie length in seconds")
 
     completed: bool = Field(False, description= "the movie is fully watched")
 

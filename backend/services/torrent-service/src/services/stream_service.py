@@ -10,12 +10,11 @@ from fastapi import BackgroundTasks, HTTPException, Request, Response as FastAPI
 from fastapi.responses import Response, StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.api.routes.torrent import start_torrent
 from src.core.config import DOWNLOAD_PATH
 from src.core.job_store import get_handle, get_job
 from src.schemas.torrent import TorrentPayload
 from src.services.remux_on_fly import mkv_to_fmp4_stream
-from src.services.torrent_service import cleanup_stale_movies, mark_touched
+from src.services.torrent_service import cleanup_stale_movies, mark_touched, start_torrent
 
 WAIT_TIMEOUT = 300
 POLL_INTERVAL = 3
@@ -175,8 +174,8 @@ def _prioritize_pieces(handle: Any, pieces: range) -> list[int]:
     requested: list[int] = []
     for piece in pieces:
         try:
-            handle.set_piece_deadline(piece, 0)
-            handle.piece_priority(piece, 7)
+            handle.set_piece_deadline(piece, 0) # 0 mean download immediately, no delay
+            handle.piece_priority(piece, 7) # 7 is the highest priority in libtorrent
             requested.append(piece)
         except (AttributeError, RuntimeError, TypeError, ValueError):
             logger.warning("Could not prioritize torrent piece %s", piece, exc_info=True)
@@ -338,8 +337,6 @@ async def english_subtitle(job_id: str):
         raise HTTPException(404, "Job not found")
     subtitle = find_english_subtitle(job)
     if not subtitle:
-        # Subtitle files are optional. Returning a successful empty response
-        # keeps a native <track> request from producing a console error.
         return Response(status_code=204)
 
     try:

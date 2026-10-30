@@ -14,6 +14,8 @@ env/
 # Environment Variables
 .env
 .env.local
+.env.*
+!.env.example
 
 # Docker secrets
 secrets/
@@ -89,3 +91,37 @@ DEVNOTES.md
 !README.md
 !backend/services/auth-service/tests/
 !backend/services/auth-service/tests/test_email_only_two_factor.py
+
+# Monitoring and cybersecurity module files.
+!/.github/
+!/.github/workflows/
+!/.github/workflows/infrastructure-checks.yml
+!/infrastructure/monitoring/prometheus/tests/
+!/infrastructure/monitoring/prometheus/tests/alerts.yml
+/infrastructure/cybersec/tls/
+/infrastructure/cybersec/.certificates.*/
+/infrastructure/cybersec/private/
+/infrastructure/vault/.vault-token
+.pytest_cache/
+
+# Generated local keys, operator records, backups and rotated logs.
+*.key
+*.pem
+*.p12
+*.pfx
+*.token
+*.token.*
+*.dump
+*.sql.gz
+*.tar
+*.tar.*
+*.tgz
+*.log.*
+.vault-init*
+.vault-token
+vault-init*.json*
+vault-current-recovery*.json*
+vault-reader*.token*
+pending-rekey*.json*
+original-initialization*.json*
+/infrastructure/vault/init/init.json*

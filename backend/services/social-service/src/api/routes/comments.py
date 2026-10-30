@@ -1,5 +1,5 @@
 from uuid import UUID
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, Path, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from src.infrastructure.repositories.comment_repository import CommentRepository
 from src.application.comment import CommentService
@@ -34,7 +34,7 @@ async def get_my_comments(user: CurrentUser = Depends(get_current_user), offset:
 
 
 @router.get("/movie/{tmdb_id}", response_model=CommentListResponse)
-async def get_movie_comments(tmdb_id: int, user: CurrentUser = Depends(get_current_user), offset: int = Query(0, ge=0), limit: int = Query(20, ge=1, le=100), service: CommentService = Depends(get_comment_service),):
+async def get_movie_comments(tmdb_id: int = Path(..., gt=0), user: CurrentUser = Depends(get_current_user), offset: int = Query(0, ge=0), limit: int = Query(20, ge=1, le=100), service: CommentService = Depends(get_comment_service),):
     """Get all comments for a movie"""
 
     return await service.get_movie_comments(tmdb_id, offset, limit)

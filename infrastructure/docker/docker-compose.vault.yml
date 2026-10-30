@@ -1,0 +1,34 @@
+services:
+  vault:
+    build:
+      context: ../vault
+      dockerfile: Dockerfile
+    environment:
+      VAULT_ADDR: http://vault:8200
+      SKIP_SETCAP: "true"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [vault-network]
+    restart: unless-stopped
+    # The official entrypoint adds -config=/vault/config itself.
+    command: [server]
+    volumes:
+      - ../vault/config/vault.hcl:/vault/config/vault.hcl:ro
+      - ../vault/policies/runtime-read.hcl:/vault/policies/runtime-read.hcl:ro
+      - ../vault/init/bootstrap.sh:/vault/scripts/bootstrap.sh:ro
+      - vault-cybersec-data:/vault/file
+    healthcheck:
+      test: [CMD, vault, status]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+networks:
+  vault-network:
+    driver: bridge
+    internal: true
+
+volumes:
+  vault-cybersec-data:
+                         

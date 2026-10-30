@@ -8,7 +8,6 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
 from infrastructure.db.database import engine, Base
-from src.api.routes.torrent import router as torrent_router
 from src.api.routes.stream import router as stream_router
 from src.core.config import DOWNLOAD_PATH
 from src.monitoring import install_monitoring
@@ -32,11 +31,10 @@ app = FastAPI(
 	lifespan=lifespan,
 )
 
-app.include_router(torrent_router, prefix="/api/v1", tags=["torrent"])
 app.include_router(stream_router, prefix="/api/v1")
 
 @app.get("/livez", include_in_schema=False)
 async def livez():
     return {"status": "alive"}
 
-install_monitoring(app) 
+install_monitoring(app)

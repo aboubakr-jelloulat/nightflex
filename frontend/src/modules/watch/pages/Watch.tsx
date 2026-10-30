@@ -95,6 +95,7 @@ export function Watch() {
   const isPersistingProgressRef = useRef(false);
   const resumeAppliedForHistoryRef = useRef<string | null>(null);
   const hasPlaybackStartedRef = useRef(false);
+  const hasRetriedVideoNetworkErrorRef = useRef(false);
   const persistProgressRef = useRef<(completed: boolean) => Promise<void>>(async () => undefined);
   const [jobId, setJobId] = useState<string | null>(null);
   const [streamState, setStreamState] = useState<StreamState>('starting');
@@ -111,6 +112,17 @@ export function Watch() {
   }, [location.state, movieId]);
   const tmdbId = Number(movie?.tmdbId ?? movie?.id);
   const validTmdbId = Number.isSafeInteger(tmdbId) && tmdbId > 0 ? tmdbId : null;
+
+  // Stream requests originate from the native video element, so the service
+  // worker cannot use apiFetch's normal 401/refresh handling. Keep its
+  // in-memory token aligned whenever the auth client renews the session.
+  useEffect(() => {
+    if (!accessToken) return;
+    setStreamAccessToken(accessToken);
+    // The acknowledgement closes the race between a renewed token and the
+    // next media range request. Startup also waits for this explicitly.
+    void authorizeStreamWorker().catch(() => undefined);
+  }, [accessToken]);
 
   useEffect(() => {
     let cancelled = false;
@@ -187,7 +199,6 @@ export function Watch() {
         await new Promise((resolve) => window.setTimeout(resolve, 3000)); // waiting for the stream to be ready and polling every 3 seconds and see Buffering stream in the UI
       }
       if (cancelled) return;
-      setStreamAccessToken(accessToken); // set the access token for the stream worker to authorize the stream
       await waitForStreamingAuthorization(); // wait for the stream worker to authorize the stream, this will resolve when the user is authorized to stream content and reject if the user is not authorized
       await authorizeStreamWorker(); // authorize the stream worker to start streaming the movie
       if (cancelled) return;
@@ -203,10 +214,10 @@ export function Watch() {
 
     return () => {
       cancelled = true;
-      // Allow the next effect run to finish setup after a token change or Strict Mode cleanup.
+      // Allow the next retry or Strict Mode effect run to finish setup.
       if (startKeyRef.current === streamKey) startKeyRef.current = null;
     };
-  }, [accessToken, movie, streamRequestAttempt]);
+  }, [movie, streamRequestAttempt]);
 
   // Resume playback from the last watched position 
   const resumeFromHistory = (video: HTMLVideoElement) => {
@@ -281,7 +292,8 @@ export function Watch() {
       .catch(() => setStreamState('ready'));
   };
 
-  const retryStream = () => {
+  const retryStream = (preserveVideoNetworkRetry = false) => {
+    if (!preserveVideoNetworkRetry) hasRetriedVideoNetworkErrorRef.current = false;
     startKeyRef.current = null;
     setJobId(null);
     setStreamError(null);
@@ -289,7 +301,15 @@ export function Watch() {
     setStreamRequestAttempt((attempt) => attempt + 1);
   };
 
-  const handleVideoError = () => {
+  const handleVideoError = (event: SyntheticEvent<HTMLVideoElement>) => {
+    // The media API exposes failed range authorization as a generic network
+    // error. The worker has already tried an in-place refresh; retry the
+    // stream setup once so apiFetch can refresh the page session as a fallback.
+    if (event.currentTarget.error?.code === 2 && !hasRetriedVideoNetworkErrorRef.current) {
+      hasRetriedVideoNetworkErrorRef.current = true;
+      retryStream(true);
+      return;
+    }
     setStreamState('error');
     setStreamError('The stream could not be played. Please try another movie.');
   };
@@ -354,7 +374,7 @@ export function Watch() {
                 onCanPlay={attemptPlayback}
                 onPause={() => void persistProgress(false)} // persist progress when the video is paused
                 onWaiting={() => setStreamState('waiting')}
-                onPlaying={() => { hasPlaybackStartedRef.current = true; setStreamState('playing'); }}
+                onPlaying={() => { hasPlaybackStartedRef.current = true; hasRetriedVideoNetworkErrorRef.current = false; setStreamState('playing'); }}
                 onEnded={() => void persistProgress(true)} // persist progress when the video ends and mark it as completed
                 onError={handleVideoError}
               >
@@ -370,7 +390,7 @@ export function Watch() {
                 </div>
               </div>
             )}
-            {streamState === 'error' && <div className="watch-player-error" role="alert"><AlertIcon className="watch-error-icon" /><div><strong>Playback is unavailable</strong><p>{streamError ?? 'This stream could not be started right now.'}</p><div className="watch-player-error__actions"><button type="button" onClick={retryStream}>Try again</button><Link to="/browse">Back to Browse</Link></div></div></div>}
+            {streamState === 'error' && <div className="watch-player-error" role="alert"><AlertIcon className="watch-error-icon" /><div><strong>Playback is unavailable</strong><p>{streamError ?? 'This stream could not be started right now.'}</p><div className="watch-player-error__actions"><button type="button" onClick={() => retryStream()}>Try again</button><Link to="/browse">Back to Browse</Link></div></div></div>}
           </div>
 
           {movie.summary && <section className="watch-overview" aria-labelledby="overview-heading"><h2 id="overview-heading" className="watch-overview__heading">Overview</h2><p>{movie.summary}</p></section>}

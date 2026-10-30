@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../../hooks/auth/useAuth';
 import { NoTorrentDialog } from '../../../components/NoTorrentDialog';
-import { SignUpToWatchDialog } from '../../../components/SignUpToWatchDialog';
 import { findStreamingMovie, getPopularMovies, getTopRatedMovies, getTrendingMovies, getWatchHistory, type BrowseMovie } from '../../browse/api';
 import { MovieCard } from '../../browse/components/MovieCard';
 import '../../browse/browse.css';
@@ -49,7 +48,6 @@ export function Dashboard() {
   const [topRated, setTopRated] = useState<SectionState>(pending);
   const [preparingMovieId, setPreparingMovieId] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ title: string; description: string } | null>(null);
-  const [showSignUpDialog, setShowSignUpDialog] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -70,7 +68,7 @@ export function Dashboard() {
 
   const play = async (movie: BrowseMovie) => {
     if (!isAuthenticated) {
-      setShowSignUpDialog(true);
+      navigate('/login');
       return;
     }
     setPreparingMovieId(movie.id);
@@ -94,6 +92,5 @@ export function Dashboard() {
     <MovieRow title="Most Popular" {...popular} onPlay={play} preparingMovieId={preparingMovieId} empty="No popular movies are available right now." />
     <MovieRow title="Top Rated" {...topRated} onPlay={play} preparingMovieId={preparingMovieId} empty="No top-rated movies are available right now." />
     <NoTorrentDialog open={Boolean(notice)} title={notice?.title ?? ''} description={notice?.description ?? ''} onClose={() => setNotice(null)} onBrowse={() => { setNotice(null); navigate('/browse'); }} />
-    <SignUpToWatchDialog open={showSignUpDialog} onClose={() => setShowSignUpDialog(false)} />
   </section>;
 }
