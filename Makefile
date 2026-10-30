@@ -32,12 +32,12 @@ stop:
 
 # Named volumes survive this cleanup.
 clean:
-		$(COMPOSE) down
+		$(COMPOSE) down -v
 
 restart:
 		$(COMPOSE) restart $(APPS)
 
-re: all
+re: clean all
 
 # This standalone file can start Vault before application env files exist.
 vault-up:

@@ -181,7 +181,8 @@ services:
         condition: service_healthy
     restart: unless-stopped
     cpus: ${TORRENT_CPUS:-2.0}
-    mem_limit: ${TORRENT_MEMORY_LIMIT:-2g}
+    # Use bytes so both Docker Compose v2.2 and newer Compose clients accept it.
+    mem_limit: ${TORRENT_MEMORY_LIMIT:-2147483648}
     pids_limit: 128
     security_opt: ["no-new-privileges:true"]
     networks:
