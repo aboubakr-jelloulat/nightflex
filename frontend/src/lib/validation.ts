@@ -28,7 +28,9 @@ export function validateEmail(value: string): ValidationResult {
   if (!value) return { valid: false, message: 'Email is required' };
   // The backend owns full email validation; allow international domains here.
   const re = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-  if (!re.test(value.trim())) return { valid: false, message: 'Please enter a valid email address' };
+  const email = value.trim();
+  const [local, domain] = email.split('@');
+  if (!re.test(email) || email.includes('..') || local.startsWith('.') || local.endsWith('.') || domain.split('.').some(part => part.startsWith('-') || part.endsWith('-'))) return { valid: false, message: 'Please enter a valid email address' };
   return ok;
 }
 
@@ -69,11 +71,11 @@ export function validatePasswordConfirm(password: string, confirm: string): Vali
 }
 
 export function validateName(value: string): ValidationResult {
-  if (/[\u0000-\u001F\u007F-\u009F]/.test(value)) {
+  if (/[\u0000-\u001F\u007F-\u009F\u2028\u2029\u202A-\u202E\u2066-\u2069]/.test(value)) {
     return { valid: false, message: 'Names must not contain control characters' };
   }
   const trimmed = value.trim();
-  if (!trimmed) return { valid: false, message: 'This field is required' };
+  if (!trimmed || !/[^\p{C}\p{M}\s]/u.test(trimmed)) return { valid: false, message: 'Enter a visible name' };
   if (Array.from(trimmed).length > 50) {
     return { valid: false, message: 'Must be 50 characters or fewer' };
   }

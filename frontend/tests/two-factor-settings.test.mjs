@@ -11,6 +11,7 @@ const tick = () => new Promise(resolve => setImmediate(resolve));
 function find(tree, type, label) {
   if (!tree || typeof tree !== 'object') return undefined;
   if (tree.type === type && (label === undefined || tree.props.children === label)) return tree;
+  if (tree.type === 'AuthDialog' && !tree.props.open) return undefined;
   return [tree.props?.children].flat(Infinity).map(child => find(child,type,label)).find(Boolean);
 }
 function page(enabled, method = enabled ? 'email' : null) {
@@ -50,6 +51,7 @@ test('email activation issues the updated session without an authenticator setup
 test('email deactivation asks only for the password and closes after success', async () => {
   const h=page(true);find(h.render(),'Switch').props.onChange();
   const tree=h.render();
+  assert.equal(find(tree,'AuthDialog').props.open,true);
   assert.ok(find(tree,'Input'));
   assert.equal(find(tree,'SecurityFactorInput'),undefined);
   find(tree,'form').props.onSubmit({preventDefault(){}});await tick();
@@ -62,7 +64,7 @@ test('email deactivation asks only for the password and closes after success', a
   assert.equal(find(h.render(),'form'),undefined);
 });
 
-test('cancelling inline password confirmation clears the password', () => {
+test('cancelling password confirmation clears the password', () => {
   const h=page(true);find(h.render(),'Switch').props.onChange();
   find(h.render(),'Input').props.onChange({target:{value:'current-password'}});
   find(h.render(),'Button','Cancel').props.onClick();

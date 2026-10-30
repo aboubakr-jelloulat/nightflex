@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useImperativeHandle, useRef, useState, type FormEvent, type Ref } from 'react';
 import { resendSecurityChallenge, type EmailChallenge } from '../../auth/api';
 import { emptyProof, validProof } from '../../auth/twoFactor';
 import { cancelEmailChange, confirmEmailChange, getProfile } from '../api';
@@ -8,9 +8,12 @@ import { EmailCodeInput } from '../../../components/auth/EmailCodeInput';
 import { Alert } from '../../../components/auth/Alert';
 import { Button } from '../../../components/auth/Button';
 
-export function EmailChangeConfirmation({ challenge, email, onConfirmed, onCancel, onSignIn }: {
+export interface EmailChangeConfirmationHandle { cancel: () => void }
+
+export function EmailChangeConfirmation({ challenge, email, onConfirmed, onCancel, onSignIn, onBusyChange, ref }: {
   challenge: EmailChallenge; email: string; onConfirmed: () => void;
   onCancel: (unconfirmed?: boolean) => void; onSignIn: () => void;
+  onBusyChange?: (busy: boolean) => void; ref?: Ref<EmailChangeConfirmationHandle>;
 }) {
   const [current, setCurrent] = useState(challenge);
   const [proof, setProof] = useState(() => emptyProof('email_code'));
@@ -26,10 +29,11 @@ export function EmailChangeConfirmation({ challenge, email, onConfirmed, onCance
   const submitting = useRef(false);
   const mounted = useRef(false);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  useImperativeHandle(ref, () => ({ cancel: () => { void run('cancel'); } }));
 
   async function run(action: 'confirm' | 'resend' | 'cancel') {
-    if (submitting.current || cooldown || (action !== 'cancel' && (terminal || !lifetime))) return;
-    submitting.current = true; setBusy(true); setError(null);
+    if (submitting.current || (action !== 'cancel' && (cooldown || terminal || !lifetime))) return;
+    submitting.current = true; setBusy(true); setError(null); onBusyChange?.(true);
     try {
       if (action === 'confirm') {
         await confirmEmailChange(current, proof.code.trim());
@@ -65,15 +69,14 @@ export function EmailChangeConfirmation({ challenge, email, onConfirmed, onCance
       }
     } finally {
       submitting.current = false;
-      if (mounted.current) setBusy(false);
+      if (mounted.current) { setBusy(false); onBusyChange?.(false); }
     }
   }
   function submit(event: FormEvent) {
     event.preventDefault();
     if (validProof(proof)) void run('confirm');
   }
-  return <form onSubmit={submit} className="space-y-4 border border-[#343438] p-4">
-    <h2 className="text-xl font-bold">Verify your new email</h2>
+  return <form onSubmit={submit} className="space-y-4">
     {error && <Alert variant="error">{error}</Alert>}
     {cooldown > 0 && <p role="status">Try again in {cooldown}s.</p>}
     {!lifetime && <Alert variant="error">Verification expired. Cancel and start again.</Alert>}
@@ -81,7 +84,7 @@ export function EmailChangeConfirmation({ challenge, email, onConfirmed, onCance
       onChange={setProof} disabled={busy || cooldown > 0} onResend={() => run('resend')} showHint={false} />}
     <div className="flex flex-wrap gap-3">
       {!terminal && lifetime > 0 && <Button type="submit" isLoading={busy} disabled={busy || cooldown > 0 || !validProof(proof)}>Confirm</Button>}
-      <Button type="button" variant="secondary" disabled={busy || cooldown > 0} onClick={() => { void run('cancel'); }}>Cancel</Button>
+      <Button type="button" variant="secondary" disabled={busy} onClick={() => { void run('cancel'); }}>Cancel</Button>
       {cancelFailed && <Button type="button" variant="secondary" disabled={busy} onClick={() => onCancel(true)}>Leave verification</Button>}
       {uncertain && <Button type="button" variant="secondary" disabled={busy} onClick={onSignIn}>Sign in again</Button>}
     </div>

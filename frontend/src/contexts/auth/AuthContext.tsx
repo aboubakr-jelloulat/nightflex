@@ -26,7 +26,8 @@ function clearLegacyStorage(): void {
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [accessToken, setAccessToken] = useState<string | null>(null);
-  const [sessionState, setSessionState] = useState<SessionState>('restoring');
+  const [sessionState, setSessionState] = useState<SessionState>(() =>
+    hasPendingLogout() ? 'logout-pending' : hasSessionHint() ? 'restoring' : 'anonymous');
   const [sessionError, setSessionError] = useState<string | null>(null);
   const accessRef = useRef<string | null>(null);
   const sessionRef = useRef(0);

@@ -32,6 +32,7 @@ services:
     secrets:
       - auth_db_password
       - auth_jwt_secret
+      - auth_csrf_secret
       - auth_smtp_password
       - facebook_client_secret
       - google_client_secret
@@ -328,6 +329,8 @@ secrets:
     file: ../secrets/postgres_password.txt
   auth_jwt_secret:
     file: ../secrets/auth_jwt_secret.txt
+  auth_csrf_secret:
+    file: ../secrets/auth_csrf_secret.txt
   auth_db_password:
     file: ../secrets/auth_db_password.txt
   auth_smtp_password:

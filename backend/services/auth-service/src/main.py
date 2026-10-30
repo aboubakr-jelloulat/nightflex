@@ -3,8 +3,10 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException
 import logging
-from contextlib import asynccontextmanager
+import asyncio
+from contextlib import asynccontextmanager, suppress
 from src.core.config import settings
+from src.core.infra.maintenance import maintenance_loop
 
 from src.routes.auth import auth, internal, register as registration
 from src.routes import oauth
@@ -17,7 +19,13 @@ from src.core.log_redaction import RedactOAuthCallback, RedactOAuthHTTP
 @asynccontextmanager
 async def lifespan(app):
     settings.validate_runtime()
-    yield
+    cleanup = asyncio.create_task(maintenance_loop(), name="auth-expiry-cleanup")
+    try:
+        yield
+    finally:
+        cleanup.cancel()
+        with suppress(asyncio.CancelledError):
+            await cleanup
 
 
 app = FastAPI(title="auth-service", lifespan=lifespan)

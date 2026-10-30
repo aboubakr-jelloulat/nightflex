@@ -165,6 +165,8 @@ async def start_email_change(
         raise HTTPException(403, "Invalid email change request.")
     await require_email_change(session, user)
     destination = str(payload.email).lower()
+    from src.core.shared.email_delivery import check_email_domain
+    await check_email_domain(destination)
     if destination == user.email.lower():
         raise HTTPException(409, "This is already your account email.")
     if await session.scalar(select(User.id).where(func.lower(User.email) == destination)):

@@ -70,6 +70,9 @@ export function Login() {
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (!validateAll()) {
+      setError(validateLoginIdentifier(identifier).message || 'Password is required');
+      const field = e.currentTarget.querySelector<HTMLInputElement>(!validateLoginIdentifier(identifier).valid ? '[name="identifier"]' : '[name="password"]');
+      field?.focus();
       return;
     }
     setIsLoading(true);

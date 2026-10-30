@@ -1,12 +1,15 @@
 from datetime import datetime
 from uuid import uuid4
-from sqlalchemy import DateTime, Integer, String, Uuid
+from sqlalchemy import CheckConstraint, DateTime, Integer, String, Uuid
 from sqlalchemy.orm import Mapped, mapped_column
 from src.models.base import Base
 
 
 class PendingRegistration(Base):
     __tablename__ = "pending_registrations"
+    __table_args__ = (
+        CheckConstraint("generation >= 0 AND attempts >= 0 AND send_count >= 0", name="ck_registration_counters"),
+    )
 
     id: Mapped[object] = mapped_column(Uuid, primary_key=True, default=uuid4)
     browser_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)

@@ -10,5 +10,8 @@
 .auth-page fieldset { min-width: 0; }
 .auth-page fieldset:disabled { opacity: .7; }
 .auth-page dialog { max-height: calc(100dvh - 32px); overflow-y: auto; }
+.auth-page .auth-confirm-dialog { width: calc(100% - 32px); color: #F5F5F5; }
+.auth-confirm-dialog::backdrop { background: rgb(0 0 0 / 70%); }
+.auth-confirm-dialog h2:focus { outline: none; }
 @media (min-width: 640px) { .auth-page { padding: 48px 24px; } .auth-panel { padding: 32px; } }
 @media (max-width: 380px) { .auth-panel { padding: 24px 16px; } }
