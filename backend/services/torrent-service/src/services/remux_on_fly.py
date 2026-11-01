@@ -2,26 +2,18 @@ import asyncio
 from collections.abc import AsyncIterator
 from pathlib import Path
 
-from src.core.config import FFMPEG_THREADS
-
 
 async def mkv_to_fmp4_stream(video_path: Path) -> AsyncIterator[bytes]:
     """Stream an MKV or MP4 as fragmented MP4 without blocking the event loop."""
     cmd = [
         "ffmpeg",
         "-y",
-        "-nostdin",
         "-hide_banner",
         "-loglevel", "error",
         "-i", str(video_path),
-        "-map", "0:v:0",
-        "-map", "0:a?",
-        "-c:v", "libx264",
-        "-preset", "veryfast",
-        "-pix_fmt", "yuv420p",
-        "-threads", str(FFMPEG_THREADS),
+        "-c:v", "copy",
         "-c:a", "aac",
-        "-movflags", "frag_keyframe+empty_moov+default_base_moof",
+        "-movflags", "frag_keyframe+empty_moov+faststart",
         "-f", "mp4",
         "pipe:1",
     ]
@@ -46,7 +38,7 @@ async def mkv_to_fmp4_stream(video_path: Path) -> AsyncIterator[bytes]:
     proc = await asyncio.create_subprocess_exec(
         *cmd,
         stdout=asyncio.subprocess.PIPE, # PIPE : create a pip to communicate with the child process allowing us to read its output.
-        stderr=asyncio.subprocess.DEVNULL,
+        stderr=asyncio.subprocess.PIPE,
     )
 
     try:
