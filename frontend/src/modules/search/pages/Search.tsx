@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { NoTorrentDialog } from '../../../components/NoTorrentDialog';
 import { findStreamingMovie, searchMovies, type BrowseMovie, type TorrentSearchPage } from '../../browse/api';
@@ -23,6 +23,7 @@ export function Search() {
   const [error, setError] = useState(false);
   const [preparingMovieId, setPreparingMovieId] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ title: string; description: string } | null>(null);
+  const playButtonRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => setInput(query), [query]);
 
@@ -65,6 +66,7 @@ export function Search() {
 
   // handlePlay function to find streaming movie 
   const handlePlay = async (movie: BrowseMovie) => {
+    playButtonRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setPreparingMovieId(movie.id);
     try {
       const streamingMovie = await findStreamingMovie(movie);
@@ -116,6 +118,9 @@ export function Search() {
       </header>
 
       <SearchBar value={input} onChange={setInput} onSubmit={submitSearch} />
+      <p className="browse-visually-hidden" role="status" aria-atomic="true">
+        {preparingMovieId ? 'Checking movie availability…' : !query ? '' : isLoading ? 'Searching movies…' : error ? 'Search failed. Please try again.' : `${result?.totalResults ?? 0} results for ${query}. Showing ${movies.length} movies on page ${page}.`}
+      </p>
 
       {query && <div className="browse-results-header"><h2>Results for “{query}”</h2>{!isLoading && !error && <span>{result?.totalResults ?? 0} results</span>}</div>}
 
@@ -131,7 +136,7 @@ export function Search() {
           {pagination}
         </>
       )}
-      <NoTorrentDialog open={Boolean(notice)} title={notice?.title ?? ''} description={notice?.description ?? ''} onClose={() => setNotice(null)} onBrowse={() => { setNotice(null); navigate('/browse'); }} />
+      <NoTorrentDialog open={Boolean(notice)} title={notice?.title ?? ''} description={notice?.description ?? ''} returnFocusTo={playButtonRef.current} onClose={() => setNotice(null)} onBrowse={() => { setNotice(null); navigate('/browse'); }} />
     </section>
   );
 }

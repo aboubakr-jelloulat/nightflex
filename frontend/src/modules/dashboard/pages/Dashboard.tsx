@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../../hooks/auth/useAuth';
 import { NoTorrentDialog } from '../../../components/NoTorrentDialog';
@@ -13,6 +13,9 @@ function MovieRow({ title, movies, loading, error, onPlay, preparingMovieId, emp
   const headingId = `${title.replace(/\s/g, '-').toLowerCase()}-heading`;
   return <section className="home-row" aria-labelledby={headingId}>
     <div className="home-row__heading"><h2 id={headingId}>{title}</h2><Link to="/browse">See all <span aria-hidden="true">›</span></Link></div>
+    <p className="browse-visually-hidden" role="status" aria-atomic="true">
+      {loading ? `Loading ${title.toLowerCase()}…` : error ? `Could not load ${title.toLowerCase()}. Please try again.` : movies.length ? `${title}: ${Math.min(movies.length, 6)} movies loaded.` : empty}
+    </p>
     {loading ? <div className="home-row__loading">Loading {title.toLowerCase()}...</div>
       : error ? <div className="home-row__state home-row__state--error">We couldn’t load this section. Please try again.</div>
       : movies.length === 0 ? <div className="home-row__state">{empty}</div>
@@ -48,6 +51,7 @@ export function Dashboard() {
   const [topRated, setTopRated] = useState<SectionState>(pending);
   const [preparingMovieId, setPreparingMovieId] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ title: string; description: string } | null>(null);
+  const playButtonRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -71,6 +75,7 @@ export function Dashboard() {
       navigate('/login');
       return;
     }
+    playButtonRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setPreparingMovieId(movie.id);
     try {
       const streamingMovie = await findStreamingMovie(movie);
@@ -86,11 +91,12 @@ export function Dashboard() {
   };
 
   return <section className="home-page">
+    <p className="browse-visually-hidden" role="status" aria-atomic="true">{preparingMovieId ? 'Checking movie availability…' : ''}</p>
     <TrendingHero movie={trending.movies[0]} loading={trending.loading} onPlay={play} preparingMovieId={preparingMovieId} />
     {isAuthenticated && <MovieRow title="Continue Watching" {...continueWatching} onPlay={play} preparingMovieId={preparingMovieId} empty="No movies to continue watching." />}
     <MovieRow title="Trending Now" {...trending} onPlay={play} preparingMovieId={preparingMovieId} empty="No trending movies are available right now." />
     <MovieRow title="Most Popular" {...popular} onPlay={play} preparingMovieId={preparingMovieId} empty="No popular movies are available right now." />
     <MovieRow title="Top Rated" {...topRated} onPlay={play} preparingMovieId={preparingMovieId} empty="No top-rated movies are available right now." />
-    <NoTorrentDialog open={Boolean(notice)} title={notice?.title ?? ''} description={notice?.description ?? ''} onClose={() => setNotice(null)} onBrowse={() => { setNotice(null); navigate('/browse'); }} />
+    <NoTorrentDialog open={Boolean(notice)} title={notice?.title ?? ''} description={notice?.description ?? ''} returnFocusTo={playButtonRef.current} onClose={() => setNotice(null)} onBrowse={() => { setNotice(null); navigate('/browse'); }} />
   </section>;
 }
