@@ -480,6 +480,6 @@ export async function getMoviesForFilter(
 
   const history = await getWatchHistory();
   return filter === 'continue'
-    ? history.filter((movie) => !movie.completed && (movie.progressSeconds ?? 0) > 0)
+    ? history.filter((movie) => !movie.completed)
     : history;
 }

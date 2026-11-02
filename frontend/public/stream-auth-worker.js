@@ -2,6 +2,10 @@ const pendingTokenRequests = new Map();
 const pendingRefreshRequests = new Map();
 const accessTokensByClient = new Map();
 const refreshesByClient = new Map();
+// This must cover the page's 15s session-lock wait, 30s refresh request, and
+// scheduling overhead. Returning the original 401 sooner interrupts playback
+// even when the page refresh will succeed.
+const PAGE_REFRESH_TIMEOUT_MS = 50_000;
 
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim()));
@@ -59,7 +63,7 @@ async function requestRefreshFromPage(clientId) {
     const timeout = setTimeout(() => {
       pendingRefreshRequests.delete(requestId);
       resolve(null);
-    }, 15000);
+    }, PAGE_REFRESH_TIMEOUT_MS);
     pendingRefreshRequests.set(requestId, { clientId, resolve: (token) => {
       clearTimeout(timeout);
       resolve(token);
@@ -143,7 +147,8 @@ async function refreshStreamToken(clientId, rejectedToken) {
 
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
-  if (!url.pathname.startsWith('/api/v1/stream/watch/') && !url.pathname.startsWith('/api/v1/stream/subtitles/')) return;
+  if (url.origin !== self.location.origin
+      || (!url.pathname.startsWith('/api/v1/stream/watch/') && !url.pathname.startsWith('/api/v1/stream/subtitles/'))) return;
   event.respondWith((async () => {
     const clientId = event.clientId || event.resultingClientId;
     // Worker globals disappear whenever the browser stops the worker. Request

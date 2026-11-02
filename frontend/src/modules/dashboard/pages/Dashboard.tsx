@@ -56,7 +56,7 @@ export function Dashboard() {
       catch { if (!cancelled) setState({ movies: [], loading: false, error: true }); }
     };
     if (isAuthenticated) {
-      void load(getWatchHistory, setContinueWatching, (items) => items.filter((movie) => !movie.completed && (movie.progressSeconds ?? 0) > 0));
+      void load(getWatchHistory, setContinueWatching, (items) => items.filter((movie) => !movie.completed));
     } else {
       setContinueWatching({ movies: [], loading: false, error: false });
     }
