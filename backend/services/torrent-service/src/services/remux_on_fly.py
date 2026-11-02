@@ -2,6 +2,7 @@ import asyncio
 from collections.abc import AsyncIterator
 from pathlib import Path
 
+_ffmpeg_slots = asyncio.Semaphore(10)
 
 async def mkv_to_fmp4_stream(video_path: Path) -> AsyncIterator[bytes]:
     """Stream an MKV or MP4 as fragmented MP4 without blocking the event loop."""
@@ -34,21 +35,21 @@ async def mkv_to_fmp4_stream(video_path: Path) -> AsyncIterator[bytes]:
     # -f mp4 : specifies the output format as MP4
     # pipe:1 : normally, FFmpeg writes to a file,(pipe:1) sends the output bytes to Python instead of saving them to a destination file.
 
+    async with _ffmpeg_slots:
+        proc = await asyncio.create_subprocess_exec(
+            *cmd,
+            stdout=asyncio.subprocess.PIPE, # PIPE : create a pip to communicate with the child process allowing us to read its output.
+            stderr=asyncio.subprocess.PIPE,
+        )
 
-    proc = await asyncio.create_subprocess_exec(
-        *cmd,
-        stdout=asyncio.subprocess.PIPE, # PIPE : create a pip to communicate with the child process allowing us to read its output.
-        stderr=asyncio.subprocess.PIPE,
-    )
-
-    try:
-        while True:
-            chunk = await proc.stdout.read(1024 ** 2)
-            if not chunk:
-                break
-            yield chunk
-    finally:
-        # Kill ffmpeg if the client disconnected mid-stream
-        if proc.returncode is None:
-            proc.kill()
-        await proc.wait()
+        try:
+            while True:
+                chunk = await proc.stdout.read(1024 ** 2)
+                if not chunk:
+                    break
+                yield chunk
+        finally:
+            # Kill ffmpeg if the client disconnected mid-stream
+            if proc.returncode is None:
+                proc.kill()
+            await proc.wait()
