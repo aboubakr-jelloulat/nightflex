@@ -58,11 +58,31 @@ async def create_password_reset_token(session: AsyncSession, email: str) -> None
     await session.commit()
 
 
+def reset_token_valid(token: PasswordResetToken | None, user: User | None = None) -> bool:
+    if token is None or token.used or utc(token.expires_at) <= now():
+        return False
+    if user is not None and user.auth_changed_at is not None:
+        return utc(token.created_at) > utc(user.auth_changed_at)
+    return True
+
+
+async def validate_reset_token(session: AsyncSession, token_plain: str) -> bool:
+    token = await session.scalar(
+        select(PasswordResetToken).where(PasswordResetToken.token_hash == hash_token(token_plain))
+    )
+    if not reset_token_valid(token):
+        return False
+    user = await session.scalar(select(User).where(User.id == token.user_id))
+    if user is None or user.password_hash is None or await has_active_deletion(session, user.id):
+        return False
+    return reset_token_valid(token, user)
+
+
 async def reset_password(session: AsyncSession, token_plain: str, new_password: str) -> bool:
     token = await session.scalar(
         select(PasswordResetToken).where(PasswordResetToken.token_hash == hash_token(token_plain))
     )
-    if token is None or token.used or utc(token.expires_at) <= now():
+    if not reset_token_valid(token):
         return False
     user = await session.scalar(
         select(User).where(User.id == token.user_id).with_for_update().execution_options(populate_existing=True)
@@ -75,9 +95,7 @@ async def reset_password(session: AsyncSession, token_plain: str, new_password: 
         .with_for_update()
         .execution_options(populate_existing=True)
     )
-    if token is None or token.used or utc(token.expires_at) <= now():
-        return False
-    if user.auth_changed_at is not None and utc(token.created_at) <= utc(user.auth_changed_at):
+    if not reset_token_valid(token, user):
         return False
     user.password_hash = await asyncio.to_thread(hash_password, new_password)
     from src.app.two_factor.two_factor import invalidate

@@ -67,7 +67,7 @@ export function TwoFactorChallengeForm({ challenge, onVerified, onCancel }: {
     <h1 className="text-[28px] font-bold text-[#F5F5F5]">Check your email</h1>
     <p className="text-sm text-[#9A9AA0]">Complete verification to sign in to Nightflex.</p>
     {error && <Alert variant="error">{error}</Alert>}
-    {cooldown > 0 && <p role="status">Try again in {cooldown}s.</p>}
+    {cooldown > 0 && <p>Try again in {cooldown}s.</p>}
     {!supported ? <Alert variant="error">This verification method is no longer available. Start a new sign-in.</Alert>
       : terminal || !remaining ? <Alert variant="error">Verification expired. Start a new sign-in.</Alert> : <>
       <p className="text-xs text-[#9A9AA0]">Expires in {Math.floor(remaining / 60)}:{String(remaining % 60).padStart(2, '0')}</p>

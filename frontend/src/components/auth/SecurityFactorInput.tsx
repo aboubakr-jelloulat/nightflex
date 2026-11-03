@@ -44,7 +44,7 @@ export function SecurityFactorInput({ purpose, value, onChange, targetEmail, dis
   }
   return <div className="space-y-3">
     {error && <Alert variant="error">{error}</Alert>}
-    {cooldown > 0 && <p role="status">Try again in {cooldown}s.</p>}
+    {cooldown > 0 && <p>Try again in {cooldown}s.</p>}
     {challenge && !terminal && <EmailCodeInput key={`${challenge.challenge_token}:${challenge.generation}`}
       challenge={challenge} value={value} onChange={onChange} disabled={disabled || sending || cooldown > 0}
       onResend={() => send(true)} />}

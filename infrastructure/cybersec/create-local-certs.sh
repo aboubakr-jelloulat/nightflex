@@ -4,7 +4,7 @@ set -eu
 umask 077
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 OUTPUT_DIR=${1:-"$SCRIPT_DIR/tls"}
-TRUSTED_CA_PATH=/usr/local/share/ca-certificates/nightflex-local-development-ca.crt
+# TRUSTED_CA_PATH=/usr/local/share/ca-certificates/nightflex-local-development-ca.crt
 NSS_DATABASE="$HOME/.pki/nssdb"
 NSS_CERTIFICATE_NAME="Nightflex Local Development CA"
 
@@ -19,6 +19,12 @@ install_nss_tools_if_needed() {
         return
     fi
 
+    if command -v dnf >/dev/null 2>&1 && command -v sudo >/dev/null 2>&1; then
+        echo "Installing nss-tools so Chrome can trust the local CA..."
+        sudo dnf install -y nss-tools
+        return
+    fi
+
     echo "certutil (from libnss3-tools) is required to configure Chrome trust." >&2
     exit 1
 }
@@ -26,11 +32,30 @@ install_nss_tools_if_needed() {
 trust_ca() {
     certificate=$1
 
+    if command -v update-ca-trust >/dev/null 2>&1; then
+        TRUSTED_CA_DIR="/etc/pki/ca-trust/source/anchors"
+        REFRESH_CA_COMMAND="update-ca-trust"
+    elif command -v update-ca-certificates >/dev/null 2>&1; then
+        TRUSTED_CA_DIR="/usr/local/share/ca-certificates"
+        REFRESH_CA_COMMAND="update-ca-certificates"
+    else
+        echo "Error: No supported CA trust-store command found." >&2
+        exit 1
+    fi
+
+    TRUSTED_CA_PATH="$TRUSTED_CA_DIR/nightflex-local-development-ca.crt"
+
     # The system store covers command-line clients and Chrome versions that use
     # the OS verifier. This asks for sudo only when the CA changes.
+    # if ! cmp -s "$certificate" "$TRUSTED_CA_PATH" 2>/dev/null; then
+        # sudo install -m 644 "$certificate" "$TRUSTED_CA_PATH"
+        # sudo update-ca-certificates
+    # fi
+
     if ! cmp -s "$certificate" "$TRUSTED_CA_PATH" 2>/dev/null; then
+        sudo mkdir -p "$TRUSTED_CA_DIR"
         sudo install -m 644 "$certificate" "$TRUSTED_CA_PATH"
-        sudo update-ca-certificates
+        sudo "$REFRESH_CA_COMMAND"
     fi
 
     # Chrome on Linux also reads the shared NSS database. This is equivalent to

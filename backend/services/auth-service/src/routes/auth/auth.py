@@ -7,6 +7,7 @@ from src.app.auth.auth import IssuedSession, authenticate, revoke_refresh_token,
 from src.app.auth.password_reset import (
     create_password_reset_token,
     reset_password,
+    validate_reset_token,
     RESET_RESEND_SECONDS,
     RESET_SUBMISSION_LIMIT,
     RESET_WINDOW_SECONDS,
@@ -23,6 +24,7 @@ from src.schemas.auth.auth import (
     LoginRequest,
     MessageResponse,
     ResetPasswordRequest,
+    ResetTokenRequest,
     TokenResponse,
 )
 
@@ -84,6 +86,24 @@ async def forgot_password_endpoint(
     await create_password_reset_token(session, str(payload.email))
     response.headers["Retry-After"] = str(RESET_RESEND_SECONDS)
     return ForgotPasswordResponse(detail="a reset link has been sent to your email", resend_after=RESET_RESEND_SECONDS)
+
+
+@router.post(
+    "/reset-password/validate",
+    response_model=MessageResponse,
+    dependencies=[Depends(source_limit)],
+)
+async def validate_reset_token_endpoint(
+    payload: ResetTokenRequest, request: Request, response: Response, session: AsyncSession = Depends(get_db)
+) -> MessageResponse:
+    session_cookie.check_origin(request)
+    response.headers["Cache-Control"] = "no-store"
+    address = request.client.host if request.client else "unknown"
+    await quota(session, "reset-validate:" + address, RESET_SUBMISSION_LIMIT, window_seconds=RESET_WINDOW_SECONDS)
+    await session.commit()
+    if not await validate_reset_token(session, payload.token):
+        raise HTTPException(400, "invalid or expired reset link", headers={"Cache-Control": "no-store"})
+    return MessageResponse(detail="Reset link is valid.")
 
 
 @router.post(

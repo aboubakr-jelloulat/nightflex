@@ -127,7 +127,7 @@ export function OAuthComplete({ provider }: { provider: OAuthProvider }) {
   return <AuthLayout>
     <h1 className="text-[28px] font-bold text-[#F5F5F5] mb-2">{linking ? `Connect ${providerName}` : 'Choose your Nightflex password'}</h1>
     {error && <div className="my-4"><Alert variant="error">{error}</Alert></div>}
-    {remaining > 0 && <p role="status">Try again in {remaining}s.</p>}
+    {remaining > 0 && <p>Try again in {remaining}s.</p>}
     <form onSubmit={(event) => { void submit(event); }} className="space-y-4">
       <p className="text-sm text-[#9A9AA0]">{linking
         ? `An account already uses this email. Enter your Nightflex password to connect ${providerName}.`

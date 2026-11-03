@@ -43,7 +43,7 @@ export function ForgotPassword() {
       {sent && <div className="mb-4"><Alert variant="success">a reset link has been sent to your email</Alert></div>}
       {error && <div className="mb-4"><Alert variant="error">{error}</Alert></div>}
       <form onSubmit={handleSubmit} noValidate className="space-y-[16px]">
-        <FormField label="Email" name="email" autoComplete="email" type="email" value={email}
+        <FormField label="Email" name="email" autoComplete="email" type="email" required value={email}
           onChange={(value) => { setEmail(value); setSent(false); }} validate={validateEmail} />
         <Button type="submit" isLoading={isLoading} disabled={remaining > 0} className="w-full">
           {remaining > 0 ? `Try again in ${remaining}s` : sent ? 'Send another link' : 'Send reset link'}

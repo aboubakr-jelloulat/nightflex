@@ -99,7 +99,7 @@ export function RegistrationVerification({ session, onVerified, onBack, operatio
   return <div className="space-y-4">
     <h1 className="text-[28px] font-bold text-[#F5F5F5]">Verify your email</h1>
     {error && <Alert variant="error">{error}</Alert>}
-    {retryRemaining > 0 && <p role="status">Try again in {retryRemaining}s.</p>}
+    {retryRemaining > 0 && <p>Try again in {retryRemaining}s.</p>}
     {terminal && <a href="/login" className="text-[#E5342A]">Start sign-in again</a>}
     {needsRefresh && <Button type="button" variant="secondary" disabled={busy} onClick={() => { void refresh(); }}>
       Refresh registration

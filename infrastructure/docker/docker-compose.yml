@@ -30,6 +30,7 @@ services:
     - google_token_encryption_key
     - intra42_client_secret
     - factor_enrollment_secret_key
+    - auth_csrf_secret
     - source: two_factor_keys_local
       target: auth_2fa_keys
     depends_on:
@@ -56,7 +57,7 @@ services:
       interval: 20s
       timeout: 5s
       retries: 3
-      start_period: 30s
+      start_period: 60s
   auth-db:
     image: postgres:16-alpine
     container_name: auth-db

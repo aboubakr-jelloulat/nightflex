@@ -18,8 +18,8 @@ SECRET_NAMES = [
     "redis_password.txt", "postgres_password.txt", "auth_jwt_secret.txt",
     "auth_db_password.txt", "auth_smtp_password.txt", "facebook_client_secret.txt",
     "google_client_secret.txt", "google_token_encryption_key.txt",
-    "intra42_client_secret.txt", "two-factor_enrollment_secret_key.txt",
-    "two_factor_keys_local.txt",
+    "intra42_client_secret.txt", "two_factor_enrollment_secret_key.txt",
+    "two_factor_keys_local.txt", "auth_csrf_secret.txt",
 ]
 FILES = ["infrastructure/secrets/" + name for name in SECRET_NAMES] + [
     "backend/services/auth-service/.env", "infrastructure/monitoring/.env",

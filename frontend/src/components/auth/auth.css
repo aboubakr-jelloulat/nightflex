@@ -6,6 +6,8 @@
 .auth-page :is(input, textarea, button, [role="alert"], [role="status"], dialog) { border-radius: 0; }
 .auth-page :is(button, a):focus-visible,
 .auth-page :is(input, textarea):focus { outline: 2px solid #f5f5f5; outline-offset: 3px; }
+.auth-page a:not([class*="bg-"]) { color: #ff7770; text-decoration: underline; text-underline-offset: 0.18em; }
+.auth-page a:not([class*="bg-"]):hover { color: #ffaaa5; }
 .auth-page textarea { resize: vertical; }
 .auth-page fieldset { min-width: 0; }
 .auth-page fieldset:disabled { opacity: .7; }

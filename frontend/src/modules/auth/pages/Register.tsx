@@ -144,6 +144,7 @@ export function Register() {
           <FormField
             label="First Name"
             name="first_name"
+            required
             autoComplete="given-name"
             type="text"
             value={formData.first_name}
@@ -153,6 +154,7 @@ export function Register() {
           <FormField
             label="Last Name"
             name="last_name"
+            required
             autoComplete="family-name"
             type="text"
             value={formData.last_name}
@@ -163,6 +165,7 @@ export function Register() {
         <FormField
           label="Username"
           name="username"
+          required
           autoComplete="username"
           type="text"
           value={formData.username}
@@ -172,7 +175,8 @@ export function Register() {
         <FormField
           label="Email"
           name="email"
-          autoComplete="off"
+          required
+          autoComplete="email"
           type="email"
           value={formData.email}
           onChange={(v) => updateField('email', v)}
@@ -181,16 +185,19 @@ export function Register() {
         <FormField
           label="Password"
           name="password"
+          required
           autoComplete="new-password"
           type="password"
+          aria-describedby="registration-password-requirements"
           value={formData.password}
           onChange={(v) => updateField('password', v)}
           validate={validatePassword}
         />
-        <p className="text-sm text-[#9A9AA0]">Use 8–128 characters. Spaces and passphrases are welcome; avoid common passwords.</p>
+        <p id="registration-password-requirements" className="text-sm text-[#9A9AA0]">Use 8–128 characters. Spaces and passphrases are welcome; avoid common passwords.</p>
         <FormField
           label="Confirm password"
           name="confirm_password"
+          required
           autoComplete="new-password"
           type="password"
           value={formData.confirm_password}

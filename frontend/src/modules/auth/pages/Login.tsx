@@ -109,6 +109,7 @@ export function Login() {
         <FormField
           label="Email or username"
           name="identifier"
+          required
           autoComplete="username"
           type="text"
           value={identifier}
@@ -118,6 +119,7 @@ export function Login() {
         <FormField
           label="Password"
           name="password"
+          required
           autoComplete="current-password"
           type="password"
           value={password}

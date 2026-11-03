@@ -24,7 +24,7 @@ export function AuthDialog({ open, title, description, busy = false, onCancel, c
 
   useEffect(() => {
     if (open) heading.current?.focus();
-  }, [open, title, busy]);
+  }, [open, title]);
 
   return <dialog ref={dialog} className="auth-panel auth-confirm-dialog" aria-labelledby={`${id}-title`}
     aria-describedby={description ? `${id}-description` : undefined} aria-busy={busy || undefined}

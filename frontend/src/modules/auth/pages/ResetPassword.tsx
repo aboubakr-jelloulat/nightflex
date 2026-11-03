@@ -1,7 +1,7 @@
 import { AuthLayout } from '../../../components/auth/AuthLayout';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { resetPassword } from '../api';
+import { resetPassword, validateResetToken } from '../api';
 import { ApiError, reconcileRecoverySession } from '../../../lib/client';
 import { useAuth } from '../../../hooks/auth/useAuth';
 import { useExpiry } from '../../../hooks/auth/useExpiry';
@@ -23,12 +23,32 @@ export function ResetPassword() {
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(location.state?.passwordResetComplete === true);
   const [invalid, setInvalid] = useState(false);
+  const [linkStatus, setLinkStatus] = useState<'checking' | 'valid' | 'error'>('checking');
+  const [linkAttempt, setLinkAttempt] = useState(0);
   const [checking, setChecking] = useState(false);
   const [sessionError, setSessionError] = useState<string | null>(null);
   const [cooldown, setCooldown] = useState({ seconds: 0, at: Date.now() });
   const remaining = useExpiry(cooldown.seconds, cooldown.at);
   const busy = useRef(false);
   const checkingRef = useRef(false);
+
+  useEffect(() => {
+    if (!token || done || invalid) return;
+    const controller = new AbortController();
+    let active = true;
+    validateResetToken(token, controller.signal).then(() => {
+      if (active) setLinkStatus('valid');
+    }).catch((err: unknown) => {
+      if (!active) return;
+      if (err instanceof ApiError && [400, 410, 422].includes(err.status)) {
+        setInvalid(true);
+        setToken('');
+      } else {
+        setLinkStatus('error');
+      }
+    });
+    return () => { active = false; controller.abort(); };
+  }, [token, done, invalid, linkAttempt]);
 
   useEffect(() => {
     const query = new URLSearchParams(location.search);
@@ -50,7 +70,7 @@ export function ResetPassword() {
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
-    if (busy.current || done || invalid || remaining > 0) return;
+    if (busy.current || done || invalid || linkStatus !== 'valid' || remaining > 0) return;
     const failure = [validatePassword(password), validatePasswordConfirm(password, confirmPassword)].find((r) => !r.valid);
     if (failure) { setError(failure.message); return; }
     busy.current = true; setIsLoading(true); setError(null);
@@ -85,14 +105,18 @@ export function ResetPassword() {
       </> : unusable ? <>
         <Alert variant="error">This reset link is invalid, expired, or already used. Reopen your email link or request a new one.</Alert>
         <p className="mt-6 text-center"><Link to="/forgot-password" className="text-[#E5342A]">Request a new link</Link></p>
+      </> : linkStatus === 'checking' ? <p role="status">Checking reset link…</p>
+      : linkStatus === 'error' ? <>
+        <Alert variant="error">Could not check this link. Please retry.</Alert>
+        <Button type="button" onClick={() => { setLinkStatus('checking'); setLinkAttempt(value => value + 1); }}>Retry</Button>
       </> : <>
         <p className="text-[14px] text-[#9A9AA0] mb-8">Enter your new password</p>
         {error && <div className="mb-4"><Alert variant="error">{error}</Alert></div>}
         <form onSubmit={handleSubmit} noValidate className="space-y-[16px]">
-          <FormField label="Password" name="password" autoComplete="new-password" type="password"
-            value={password} onChange={setPassword} validate={validatePassword} />
-          <p className="text-sm text-[#9A9AA0]">Use 8–128 characters. Spaces and passphrases are welcome; avoid common passwords.</p>
-          <FormField label="Confirm password" name="confirm_password" autoComplete="new-password" type="password"
+          <FormField label="Password" name="password" autoComplete="new-password" type="password" required
+            value={password} onChange={setPassword} validate={validatePassword} aria-describedby="reset-password-requirements" />
+          <p id="reset-password-requirements" className="text-sm text-[#9A9AA0]">Use 8–128 characters. Spaces and passphrases are welcome; avoid common passwords.</p>
+          <FormField label="Confirm password" name="confirm_password" autoComplete="new-password" type="password" required
             value={confirmPassword} onChange={setConfirmPassword} validate={(v) => validatePasswordConfirm(password, v)} />
           <Button type="submit" isLoading={isLoading} disabled={remaining > 0} className="w-full">
             {remaining > 0 ? `Try again in ${remaining}s` : 'Reset password'}

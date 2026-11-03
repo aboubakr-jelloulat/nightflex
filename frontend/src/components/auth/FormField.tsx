@@ -10,14 +10,15 @@ interface FormFieldProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'on
   type?: string;
 }
 
-export function FormField({ label, value, validate, onChange, type = 'text', ...rest }: FormFieldProps) {
+export function FormField({ label, value, validate, onChange, type = 'text', onBlur, ...rest }: FormFieldProps) {
   const [touched, setTouched] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  function handleBlur() {
+  function handleBlur(event: React.FocusEvent<HTMLInputElement>) {
     setTouched(true);
     const result = validate(value);
     setError(result.valid ? null : result.message);
+    onBlur?.(event);
   }
 
   function handleChange(e: React.ChangeEvent<HTMLInputElement>) {

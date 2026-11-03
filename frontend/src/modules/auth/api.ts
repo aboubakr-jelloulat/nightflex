@@ -37,6 +37,12 @@ export function forgotPassword(email: string): Promise<ForgotPasswordResponse> {
   });
 }
 
+export function validateResetToken(token: string, signal?: AbortSignal): Promise<MessageResponse> {
+  return publicAuthRequest<MessageResponse>(`${API_BASE}/reset-password/validate`, {
+    method: 'POST', body: JSON.stringify({ token }), signal,
+  });
+}
+
 export function resetPassword(token: string, password: string): Promise<MessageResponse> {
   return publicAuthRequest<MessageResponse>(`${API_BASE}/reset-password`, {
     method: 'POST',
