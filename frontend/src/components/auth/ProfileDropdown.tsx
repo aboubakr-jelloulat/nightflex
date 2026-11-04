@@ -115,10 +115,17 @@ export function ProfileDropdown() {
             if (event.relatedTarget && !menuRef.current?.contains(event.relatedTarget as Node) && !triggerRef.current?.contains(event.relatedTarget as Node)) close();
           }}
           onKeyDown={(event) => {
-            if (event.key === 'Tab' && event.shiftKey && event.target === profileLinkRef.current) {
+            if (event.key !== 'Tab') return;
+            const controls = menuRef.current?.querySelectorAll<HTMLElement>('a[href], button:not(:disabled)');
+            if (!controls?.length) return;
+            const first = controls[0];
+            const last = controls[controls.length - 1];
+            if (event.shiftKey && document.activeElement === first) {
               event.preventDefault();
-              close();
-              triggerRef.current?.focus();
+              last.focus();
+            } else if (!event.shiftKey && document.activeElement === last) {
+              event.preventDefault();
+              first.focus();
             }
           }}
         >
