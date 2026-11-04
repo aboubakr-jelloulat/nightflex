@@ -92,6 +92,7 @@ export function Watch() {
   const location = useLocation();
   const { accessToken, isAuthenticated } = useAuth(); // context = context is used to get the access token in the top level
   const videoRef = useRef<HTMLVideoElement>(null);
+  const retryButtonRef = useRef<HTMLButtonElement>(null);
   const startKeyRef = useRef<string | null>(null);
   const isPersistingProgressRef = useRef(false);
   const resumeAppliedForHistoryRef = useRef<string | null>(null);
@@ -115,8 +116,19 @@ export function Watch() {
     const fromState = (location.state as LocationState | null)?.movie;
     return fromState ?? readSavedMovie(movieId);
   }, [location.state, movieId]);
+  const movieTitle = movie?.title;
   const tmdbId = Number(movie?.tmdbId ?? movie?.id);
   const validTmdbId = Number.isSafeInteger(tmdbId) && tmdbId > 0 ? tmdbId : null;
+
+  useEffect(() => {
+    document.title = movieTitle ? `${movieTitle} | Nightflex` : 'Watch | Nightflex';
+  }, [movieTitle]);
+
+  useEffect(() => {
+    if (streamState !== 'error') return;
+    const frame = window.requestAnimationFrame(() => retryButtonRef.current?.focus());
+    return () => window.cancelAnimationFrame(frame);
+  }, [streamState]);
 
   // Stream requests originate from the native video element, so the service
   // worker cannot use apiFetch's normal 401/refresh handling. Keep its
@@ -192,7 +204,7 @@ export function Watch() {
     setStreamState('starting');
     setStreamError(null);
 
-    // Start the streaming job and poll for its status until it is ready to stream.
+    // **** Start the streaming job and poll for its status until it is ready to stream.
     void startStreaming(movie).then(async (job) => {
       if (cancelled) return;
       setStreamState('waiting'); 
@@ -204,7 +216,7 @@ export function Watch() {
           setHasEnglishSubtitle(status.has_english_subtitle);
           break;
         }
-        await new Promise((resolve) => window.setTimeout(resolve, 3000)); // waiting for the stream to be ready and polling every 3 seconds and see Buffering stream in the UI
+        await new Promise((resolve) => window.setTimeout(resolve, 3000));// **** waiting for the stream to be ready and polling every 3 seconds and see Buffering stream in the UI
       }
       if (cancelled) return;
       await waitForStreamingAuthorization(); // wait for the stream worker to authorize the stream, this will resolve when the user is authorized to stream content and reject if the user is not authorized
@@ -385,7 +397,7 @@ export function Watch() {
       </header>
 
       <div className="watch-layout">
-        <main className="watch-main" aria-label={`${movie.title} playback`}>
+        <section className="watch-main" aria-label={`${movie.title} playback`}>
           <div className={`watch-player-shell watch-player-shell--${streamState}`}>
             {movie.posterUrl && <div className="watch-player-shell__backdrop" style={{ backgroundImage: `url(${movie.posterUrl})` }} aria-hidden="true" />}
             {jobId && shouldMountVideo && (
@@ -393,11 +405,12 @@ export function Watch() {
                 key={`${jobId}:${mediaRequestAttempt}`}
                 ref={videoRef}
                 className="watch-player"
+                aria-label={`${movie.title} video player`}
                 controls
                 autoPlay
                 preload="auto"
                 poster={movie.posterUrl ?? undefined}
-                src={streamUrl(jobId)}
+                src={streamUrl(jobId)} // *****   start streaming Set the video source
                 onLoadedMetadata={onLoadedMetadata}
                 onCanPlay={attemptPlayback}
                 onTimeUpdate={checkpointProgress}
@@ -433,12 +446,12 @@ export function Watch() {
                 </div>
               </div>
             )}
-            {streamState === 'error' && <div className="watch-player-error" role="alert"><AlertIcon className="watch-error-icon" /><div><strong>Playback is unavailable</strong><p>{streamError ?? 'This stream could not be started right now.'}</p><div className="watch-player-error__actions"><button type="button" onClick={() => retryStream()}>Try again</button><Link to="/browse">Back to Browse</Link></div></div></div>}
+            {streamState === 'error' && <div className="watch-player-error" role="alert"><AlertIcon className="watch-error-icon" /><div><strong>Playback is unavailable</strong><p>{streamError ?? 'This stream could not be started right now.'}</p><div className="watch-player-error__actions"><button ref={retryButtonRef} type="button" onClick={() => retryStream()}>Try again</button><Link to="/browse">Back to Browse</Link></div></div></div>}
           </div>
 
           {movie.summary && <section className="watch-overview" aria-labelledby="overview-heading"><h2 id="overview-heading" className="watch-overview__heading">Overview</h2><p>{movie.summary}</p></section>}
           <CommentsSection tmdbId={validTmdbId} viewer={profile ? { id: profile.id, username: profile.username } : null} />
-        </main>
+        </section>
 
       </div>
     </section>

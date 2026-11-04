@@ -280,6 +280,7 @@ export function setStreamAccessToken(accessToken: string | null): void {
         }));
     }
   });
+  // ***** Register the service worker for stream authorization.
   void navigator.serviceWorker.register('/stream-auth-worker.js').catch(() => {
     // API fetches still work; the Watch page provides a clear stream error.
   });

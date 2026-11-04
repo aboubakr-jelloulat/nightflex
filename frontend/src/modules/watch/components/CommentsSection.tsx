@@ -98,6 +98,7 @@ export function CommentsSection({ tmdbId, viewer }: CommentsSectionProps) {
   const [isLoading, setIsLoading] = useState(Boolean(tmdbId));
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [success, setSuccess] = useState<string | null>(null);
   const [content, setContent] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -107,8 +108,20 @@ export function CommentsSection({ tmdbId, viewer }: CommentsSectionProps) {
   const loadedCommentIds = useRef(new Set<string>());
   const paginationRequestInFlight = useRef(false);
   const paginationGeneration = useRef(0);
+  const actionTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const commentsHeadingRef = useRef<HTMLHeadingElement | null>(null);
   const isCommentTooLong = content.length > MAX_COMMENT_LENGTH;
   const isEditTooLong = editingContent.length > MAX_COMMENT_LENGTH;
+
+  const restoreActionFocus = () => {
+    requestAnimationFrame(() => actionTriggerRef.current?.focus());
+  };
+
+  useEffect(() => {
+    if (!success) return;
+    const timer = window.setTimeout(() => setSuccess(null), 5_000);
+    return () => window.clearTimeout(timer);
+  }, [success]);
 
   useEffect(() => {
     let cancelled = false;
@@ -121,6 +134,7 @@ export function CommentsSection({ tmdbId, viewer }: CommentsSectionProps) {
     loadedCommentIds.current = new Set();
     paginationRequestInFlight.current = false;
     setError(null);
+    setSuccess(null);
 
     if (!tmdbId) {
       setIsLoading(false);
@@ -221,11 +235,13 @@ export function CommentsSection({ tmdbId, viewer }: CommentsSectionProps) {
     }
     setIsSubmitting(true);
     setError(null);
+    setSuccess(null);
     try {
       const comment = await createComment({ tmdbId, content: content.trim() });
       setComments((current) => [comment, ...current.filter((currentComment) => currentComment.id !== comment.id)]);
       setTotalComments((current) => current === null ? null : current + 1);
       setContent('');
+      setSuccess('Comment posted successfully.');
     } catch (error) {
       setError(commentActionError(error, 'Your comment could not be posted. Please try again.'));
     } finally {
@@ -239,17 +255,23 @@ export function CommentsSection({ tmdbId, viewer }: CommentsSectionProps) {
       setError(`Comment is too long. Please limit it to ${MAX_COMMENT_LENGTH} characters.`);
       return;
     }
+    setError(null);
+    setSuccess(null);
     try {
       const updated = await updateComment(commentId, editingContent.trim());
       setComments((current) => current.map((comment) => comment.id === commentId ? updated : comment));
       setEditingId(null);
       setEditingContent('');
+      setSuccess('Comment updated successfully.');
+      restoreActionFocus();
     } catch (error) {
       setError(commentActionError(error, 'Your edit could not be saved. Please try again.'));
     }
   };
 
   const removeComment = async (commentId: string) => {
+    setError(null);
+    setSuccess(null);
     try {
       await deleteComment(commentId);
       setComments((current) => current.filter((comment) => comment.id !== commentId));
@@ -261,6 +283,8 @@ export function CommentsSection({ tmdbId, viewer }: CommentsSectionProps) {
         setNextOffset((current) => Math.max(0, current - 1));
       }
       setDeleteConfirmingId(null);
+      setSuccess('Comment deleted successfully.');
+      requestAnimationFrame(() => commentsHeadingRef.current?.focus());
     } catch {
       setError('This comment could not be deleted. Please try again.');
     }
@@ -271,7 +295,7 @@ export function CommentsSection({ tmdbId, viewer }: CommentsSectionProps) {
       {viewer ? (
         <form className="watch-comment-form" onSubmit={submitComment}>
           <div className="watch-comment-form__composer">
-            <textarea aria-label="Write a comment" aria-invalid={isCommentTooLong} value={content} onChange={(event) => setContent(event.target.value)} placeholder="Add comment..." />
+            <textarea aria-label="Write a comment" aria-invalid={isCommentTooLong} maxLength={MAX_COMMENT_LENGTH} value={content} onChange={(event) => setContent(event.target.value)} placeholder="Add comment..." />
             <div className="watch-comment-form__actions">
               <div className="watch-comment-form__submit"><span>{content.length}/{MAX_COMMENT_LENGTH}</span><button className="watch-comment-button watch-comment-button--primary" type="submit" disabled={isSubmitting || !content.trim() || isCommentTooLong}>{isSubmitting ? 'Posting...' : 'Submit'}</button></div>
             </div>
@@ -283,8 +307,9 @@ export function CommentsSection({ tmdbId, viewer }: CommentsSectionProps) {
       )}
 
       {error && <p className="watch-comments__error" role="alert">{error}</p>}
+      {success && <p className="watch-comments__success" role="status">{success}</p>}
       <div className="watch-section-heading">
-        <h2 id="comments-heading">Comments {!isLoading && <span className="watch-comment-count">{totalComments ?? comments.length}</span>}</h2>
+        <h2 id="comments-heading" ref={commentsHeadingRef} tabIndex={-1}>Comments {!isLoading && <span className="watch-comment-count">{totalComments ?? comments.length}</span>}</h2>
       </div>
       {isLoading ? <div className="watch-comments__loading" role="status">Loading comments...</div> : comments.length === 0 ? (
         <p className="watch-comments__notice">Be the first to share your thoughts.</p>
@@ -302,10 +327,16 @@ export function CommentsSection({ tmdbId, viewer }: CommentsSectionProps) {
                   <div className="watch-comment__meta"><strong>{comment.username}</strong><span>•</span><time dateTime={comment.created_at}>{commentDate(comment.created_at)}</time></div>
                   {isEditing ? (
                     <div className="watch-comment__edit">
-                      <textarea aria-label="Edit comment" aria-invalid={isEditTooLong} value={editingContent} onChange={(event) => setEditingContent(event.target.value)} />
+                      <textarea autoFocus aria-label="Edit comment" aria-invalid={isEditTooLong} maxLength={MAX_COMMENT_LENGTH} value={editingContent} onChange={(event) => setEditingContent(event.target.value)} onKeyDown={(event) => {
+                        if (event.key === 'Escape') {
+                          setEditingId(null);
+                          setEditingContent('');
+                          restoreActionFocus();
+                        }
+                      }} />
                       <div className="watch-comment__edit-actions">
                         <button className="watch-comment-button watch-comment-button--primary" type="button" disabled={isEditTooLong} onClick={() => void saveEdit(comment.id)}>Save changes</button>
-                        <button className="watch-comment-button watch-comment-button--secondary" type="button" onClick={() => { setEditingId(null); setEditingContent(''); }}>Cancel</button>
+                        <button className="watch-comment-button watch-comment-button--secondary" type="button" onClick={() => { setEditingId(null); setEditingContent(''); restoreActionFocus(); }}>Cancel</button>
                       </div>
                       {isEditTooLong && <p className="watch-comment-form__limit" role="alert">Comment is too long. Please use {MAX_COMMENT_LENGTH} characters or fewer.</p>}
                     </div>
@@ -322,14 +353,19 @@ export function CommentsSection({ tmdbId, viewer }: CommentsSectionProps) {
                 {canManage && !isEditing && (
                   <div className="watch-comment__menu">
                     {deleteConfirmingId === comment.id ? (
-                      <div className="watch-comment__delete-confirm" role="alert">
+                      <div className="watch-comment__delete-confirm" role="alert" onKeyDown={(event) => {
+                        if (event.key === 'Escape') {
+                          setDeleteConfirmingId(null);
+                          restoreActionFocus();
+                        }
+                      }}>
                         <span>Are you sure you want to delete this comment?</span>
-                        <button className="watch-comment-button watch-comment-button--secondary watch-comment-button--compact" type="button" onClick={() => setDeleteConfirmingId(null)}>Cancel</button>
+                        <button autoFocus className="watch-comment-button watch-comment-button--secondary watch-comment-button--compact" type="button" onClick={() => { setDeleteConfirmingId(null); restoreActionFocus(); }}>Cancel</button>
                         <button className="watch-comment-button watch-comment-button--primary watch-comment-button--compact" type="button" onClick={() => void removeComment(comment.id)}>Delete</button>
                       </div>
                     ) : <>
-                      <button className="watch-comment-button watch-comment-button--dark watch-comment-button--compact" type="button" onClick={() => { setEditingId(comment.id); setEditingContent(comment.content); }}>Edit</button>
-                      <button className="watch-comment-button watch-comment-button--primary watch-comment-button--compact" type="button" onClick={() => setDeleteConfirmingId(comment.id)}>Delete</button>
+                      <button className="watch-comment-button watch-comment-button--dark watch-comment-button--compact" type="button" onClick={(event) => { actionTriggerRef.current = event.currentTarget; setEditingId(comment.id); setEditingContent(comment.content); }}>Edit</button>
+                      <button className="watch-comment-button watch-comment-button--primary watch-comment-button--compact" type="button" onClick={(event) => { actionTriggerRef.current = event.currentTarget; setDeleteConfirmingId(comment.id); }}>Delete</button>
                     </>}
                   </div>
                 )}
