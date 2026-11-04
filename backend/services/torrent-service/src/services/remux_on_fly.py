@@ -2,29 +2,62 @@ import asyncio
 from collections.abc import AsyncIterator
 from pathlib import Path
 
-from src.core.config import FFMPEG_THREADS
+_remux_slots = asyncio.Semaphore(10)
+_transcode_slots = asyncio.Semaphore(5)
+
+
+async def _video_codec(video_path: Path) -> str:
+    probe = await asyncio.create_subprocess_exec(
+        "ffprobe", "-v", "error", "-select_streams", "v:0",
+        "-show_entries", "stream=codec_name",
+        "-of", "default=noprint_wrappers=1:nokey=1", str(video_path),
+        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
+    )
+    output, _ = await probe.communicate()
+    return output.decode().strip()
 
 
 async def mkv_to_fmp4_stream(video_path: Path) -> AsyncIterator[bytes]:
     """Stream an MKV or MP4 as fragmented MP4 without blocking the event loop."""
+    transcode = await _video_codec(video_path) != "h264"
+    video_args = ["-c:v", "copy"]
+    slots = _remux_slots
+    if transcode:
+        video_args = ["-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p", "-threads", "1"]
+
+        slots = _transcode_slots
+
     cmd = [
         "ffmpeg",
         "-y",
-        "-nostdin",
         "-hide_banner",
         "-loglevel", "error",
         "-i", str(video_path),
-        "-map", "0:v:0",
-        "-map", "0:a?",
-        "-c:v", "libx264",
-        "-preset", "veryfast",
-        "-pix_fmt", "yuv420p",
-        "-threads", str(FFMPEG_THREADS),
+        *video_args,
         "-c:a", "aac",
-        "-movflags", "frag_keyframe+empty_moov+default_base_moof",
+        "-movflags", "frag_keyframe+empty_moov+faststart",
         "-f", "mp4",
         "pipe:1",
     ]
+
+    async with slots:
+        proc = await asyncio.create_subprocess_exec(
+            *cmd,
+            stdout=asyncio.subprocess.PIPE, # PIPE : create a pip to communicate with the child process allowing us to read its output.
+            stderr=asyncio.subprocess.DEVNULL,
+        )
+
+        try:
+            while True:
+                chunk = await proc.stdout.read(1024 ** 2)
+                if not chunk:
+                    break
+                yield chunk
+        finally:
+            # Kill ffmpeg if the client disconnected mid-stream
+            if proc.returncode is None:
+                proc.kill()
+            await proc.wait()
 
     # ffmpeg : the executable command to run ffmpeg
     # -y : automatically answers "yes" when asked to overwrite files
@@ -42,21 +75,3 @@ async def mkv_to_fmp4_stream(video_path: Path) -> AsyncIterator[bytes]:
     # -f mp4 : specifies the output format as MP4
     # pipe:1 : normally, FFmpeg writes to a file,(pipe:1) sends the output bytes to Python instead of saving them to a destination file.
 
-
-    proc = await asyncio.create_subprocess_exec(
-        *cmd,
-        stdout=asyncio.subprocess.PIPE, # PIPE : create a pip to communicate with the child process allowing us to read its output.
-        stderr=asyncio.subprocess.DEVNULL,
-    )
-
-    try:
-        while True:
-            chunk = await proc.stdout.read(1024 ** 2)
-            if not chunk:
-                break
-            yield chunk
-    finally:
-        # Kill ffmpeg if the client disconnected mid-stream
-        if proc.returncode is None:
-            proc.kill()
-        await proc.wait()

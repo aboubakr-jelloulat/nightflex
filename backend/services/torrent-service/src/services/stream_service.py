@@ -24,7 +24,6 @@ MOOV_START_BYTES = 10 * 1024 * 1024
 MOOV_END_BYTES = 15 * 1024 * 1024
 READ_AHEAD_PIECES = 5
 PIECE_WAIT_INTERVAL = 0.5
-RANGE_WAIT_TIMEOUT = 90
 CLEANUP_INTERVAL_SECONDS = 3600
 last_cleanup_at = -CLEANUP_INTERVAL_SECONDS
 logger = logging.getLogger(__name__)
@@ -211,14 +210,11 @@ async def _wait_for_piece(handle: Any, piece: int, last_piece: int, request_star
     missing = [candidate for candidate in requested if not _piece_available(handle, candidate)]
     if missing:
         logger.info(
-            "User requested bytes %s-%s, missing pieces %s; setting deadline and waiting...",
+            "User requested bytes %s-%s, missing pieces %s; prioritizing and waiting...",
             request_start, request_end, missing)
 
-    deadline = asyncio.get_running_loop().time() + RANGE_WAIT_TIMEOUT
     waited = 0.0
     while not _piece_available(handle, piece):
-        if asyncio.get_running_loop().time() >= deadline:
-            raise HTTPException(504, "Requested video segment is not available yet")
         await asyncio.sleep(PIECE_WAIT_INTERVAL)
         waited += PIECE_WAIT_INTERVAL
         if waited >= 60:
@@ -232,15 +228,12 @@ async def _wait_for_piece(handle: Any, piece: int, last_piece: int, request_star
 
 async def _wait_for_physical_bytes(path: Path, required_end: int) -> None:
     """wait until the OS has actually written bytes to disk"""
-    deadline = asyncio.get_running_loop().time() + RANGE_WAIT_TIMEOUT
     while True:
         try:
             if path.stat().st_size >= required_end:
                 return
         except OSError:
             pass
-        if asyncio.get_running_loop().time() >= deadline:
-            raise HTTPException(504, "Requested video segment is not available yet")
         await asyncio.sleep(0.2)
 
 

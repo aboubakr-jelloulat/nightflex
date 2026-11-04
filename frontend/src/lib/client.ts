@@ -197,6 +197,7 @@ export async function sessionRequest<T>(operation: () => Promise<T>, onSuccess?:
 
 let currentStreamAccessToken: string | null = null;
 let streamWorkerListenerInstalled = false;
+let streamWorkerControllerListenerInstalled = false;
 
 function publishStreamAccessToken(): void {
   if (!('serviceWorker' in navigator)) return;
@@ -247,6 +248,14 @@ export function setStreamAccessToken(accessToken: string | null): void {
   currentStreamAccessToken = accessToken;
   if (!('serviceWorker' in navigator)) return;
   publishStreamAccessToken();
+  if (!streamWorkerControllerListenerInstalled) {
+    streamWorkerControllerListenerInstalled = true;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      // A newly activated worker has an empty in-memory token map. Republish
+      // the current token before its first media Range request reaches it.
+      if (currentStreamAccessToken) void authorizeStreamWorker().catch(() => undefined);
+    });
+  }
   if (streamWorkerListenerInstalled) return;
   streamWorkerListenerInstalled = true;
   navigator.serviceWorker.addEventListener('message', (event) => {
@@ -277,6 +286,7 @@ export function setStreamAccessToken(accessToken: string | null): void {
         }));
     }
   });
+  // ***** Register the service worker for stream authorization.
   void navigator.serviceWorker.register('/stream-auth-worker.js').catch(() => {
     // API fetches still work; the Watch page provides a clear stream error.
   });

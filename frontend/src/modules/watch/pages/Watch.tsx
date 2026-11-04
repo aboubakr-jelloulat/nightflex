@@ -25,6 +25,7 @@ interface LocationState {
 }
 
 type StreamState = 'starting' | 'waiting' | 'ready' | 'playing' | 'error';
+const MAX_MEDIA_RECOVERY_ATTEMPTS = 1;
 
 function BufferingSpinner() {
   return (
@@ -91,11 +92,13 @@ export function Watch() {
   const location = useLocation();
   const { accessToken, isAuthenticated } = useAuth(); // context = context is used to get the access token in the top level
   const videoRef = useRef<HTMLVideoElement>(null);
+  const retryButtonRef = useRef<HTMLButtonElement>(null);
   const startKeyRef = useRef<string | null>(null);
   const isPersistingProgressRef = useRef(false);
   const resumeAppliedForHistoryRef = useRef<string | null>(null);
   const hasPlaybackStartedRef = useRef(false);
-  const hasRetriedVideoNetworkErrorRef = useRef(false);
+  const mediaRecoveryAttemptsRef = useRef(0);
+  const mediaRecoveryPositionRef = useRef<number | null>(null);
   const lastProgressCheckpointRef = useRef(0);
   const persistProgressRef = useRef<(completed: boolean, keepalive?: boolean) => Promise<void>>(async () => undefined);
   const [jobId, setJobId] = useState<string | null>(null);
@@ -105,14 +108,27 @@ export function Watch() {
   const [history, setHistory] = useState<WatchHistoryEntry | null>(null);
   const [videoDuration, setVideoDuration] = useState<number | null>(null);
   const [streamRequestAttempt, setStreamRequestAttempt] = useState(0);
+  const [mediaRequestAttempt, setMediaRequestAttempt] = useState(0);
   const [hasEnglishSubtitle, setHasEnglishSubtitle] = useState(false);
+  const [isReconnecting, setIsReconnecting] = useState(false);
 
   const movie = useMemo(() => {
     const fromState = (location.state as LocationState | null)?.movie;
     return fromState ?? readSavedMovie(movieId);
   }, [location.state, movieId]);
+  const movieTitle = movie?.title;
   const tmdbId = Number(movie?.tmdbId ?? movie?.id);
   const validTmdbId = Number.isSafeInteger(tmdbId) && tmdbId > 0 ? tmdbId : null;
+
+  useEffect(() => {
+    document.title = movieTitle ? `${movieTitle} | Nightflex` : 'Watch | Nightflex';
+  }, [movieTitle]);
+
+  useEffect(() => {
+    if (streamState !== 'error') return;
+    const frame = window.requestAnimationFrame(() => retryButtonRef.current?.focus());
+    return () => window.cancelAnimationFrame(frame);
+  }, [streamState]);
 
   // Stream requests originate from the native video element, so the service
   // worker cannot use apiFetch's normal 401/refresh handling. Keep its
@@ -156,6 +172,8 @@ export function Watch() {
   useEffect(() => {
     resumeAppliedForHistoryRef.current = null;
     hasPlaybackStartedRef.current = false;
+    mediaRecoveryAttemptsRef.current = 0;
+    mediaRecoveryPositionRef.current = null;
     lastProgressCheckpointRef.current = 0;
     return undefined;
   }, [validTmdbId]);
@@ -186,7 +204,7 @@ export function Watch() {
     setStreamState('starting');
     setStreamError(null);
 
-    // Start the streaming job and poll for its status until it is ready to stream.
+    // **** Start the streaming job and poll for its status until it is ready to stream.
     void startStreaming(movie).then(async (job) => {
       if (cancelled) return;
       setStreamState('waiting'); 
@@ -198,7 +216,7 @@ export function Watch() {
           setHasEnglishSubtitle(status.has_english_subtitle);
           break;
         }
-        await new Promise((resolve) => window.setTimeout(resolve, 3000)); // waiting for the stream to be ready and polling every 3 seconds and see Buffering stream in the UI
+        await new Promise((resolve) => window.setTimeout(resolve, 3000));// **** waiting for the stream to be ready and polling every 3 seconds and see Buffering stream in the UI
       }
       if (cancelled) return;
       await waitForStreamingAuthorization(); // wait for the stream worker to authorize the stream, this will resolve when the user is authorized to stream content and reject if the user is not authorized
@@ -283,6 +301,12 @@ export function Watch() {
 
   const onLoadedMetadata = (event: SyntheticEvent<HTMLVideoElement>) => {
     setVideoDuration(event.currentTarget.duration);
+    const recoveryPosition = mediaRecoveryPositionRef.current;
+    if (recoveryPosition !== null && Number.isFinite(event.currentTarget.duration) && event.currentTarget.duration > 0) {
+      event.currentTarget.currentTime = Math.min(recoveryPosition, Math.max(0, event.currentTarget.duration - 1));
+      mediaRecoveryPositionRef.current = null;
+      return;
+    }
     resumeFromHistory(event.currentTarget);
   };
 
@@ -301,8 +325,7 @@ export function Watch() {
       .catch(() => setStreamState('ready'));
   };
 
-  const retryStream = (preserveVideoNetworkRetry = false) => {
-    if (!preserveVideoNetworkRetry) hasRetriedVideoNetworkErrorRef.current = false;
+  const retryStream = () => {
     startKeyRef.current = null;
     setJobId(null);
     setStreamError(null);
@@ -311,19 +334,27 @@ export function Watch() {
   };
 
   const handleVideoError = (event: SyntheticEvent<HTMLVideoElement>) => {
-    // The media API exposes failed range authorization as a generic network
-    // error. The worker has already tried an in-place refresh; retry the
-    // stream setup once so apiFetch can refresh the page session as a fallback.
-    if (event.currentTarget.error?.code === 2 && !hasRetriedVideoNetworkErrorRef.current) {
-      hasRetriedVideoNetworkErrorRef.current = true;
-      retryStream(true);
+    // MEDIA_ERR_NETWORK covers every media network failure, not just a 401.
+    // Retry the media element once, on the same job and at the same position;
+    // never create a second torrent job for a temporary interruption.
+    const video = event.currentTarget;
+    if (navigator.onLine && video.error?.code === 2
+        && mediaRecoveryAttemptsRef.current < MAX_MEDIA_RECOVERY_ATTEMPTS) {
+      mediaRecoveryAttemptsRef.current += 1;
+      mediaRecoveryPositionRef.current = Number.isFinite(video.currentTime) ? video.currentTime : null;
+      setIsReconnecting(true);
+      setStreamState('waiting');
+      setMediaRequestAttempt((attempt) => attempt + 1);
       return;
     }
     setStreamState('error');
-    setStreamError('The stream could not be played. Please try another movie.');
+    setStreamError(navigator.onLine
+      ? 'Playback could not reconnect. Please try again.'
+      : 'You appear to be offline. Check your connection and try again.');
   };
 
   const isBuffering = streamState === 'starting' || streamState === 'waiting';
+  const showReconnecting = Boolean(jobId) && isReconnecting && streamState === 'waiting';
   const shouldMountVideo = Boolean(jobId) && streamState !== 'error';
 
   if (!movie) {
@@ -366,32 +397,39 @@ export function Watch() {
       </header>
 
       <div className="watch-layout">
-        <main className="watch-main" aria-label={`${movie.title} playback`}>
+        <section className="watch-main" aria-label={`${movie.title} playback`}>
           <div className={`watch-player-shell watch-player-shell--${streamState}`}>
             {movie.posterUrl && <div className="watch-player-shell__backdrop" style={{ backgroundImage: `url(${movie.posterUrl})` }} aria-hidden="true" />}
             {jobId && shouldMountVideo && (
               <video
-                key={jobId}
+                key={`${jobId}:${mediaRequestAttempt}`}
                 ref={videoRef}
                 className="watch-player"
+                aria-label={`${movie.title} video player`}
                 controls
                 autoPlay
                 preload="auto"
                 poster={movie.posterUrl ?? undefined}
-                src={streamUrl(jobId)}
+                src={streamUrl(jobId)} // *****   start streaming Set the video source
                 onLoadedMetadata={onLoadedMetadata}
                 onCanPlay={attemptPlayback}
                 onTimeUpdate={checkpointProgress}
-                onPause={() => void persistProgress(false)} // persist progress when the video is paused
-                onWaiting={() => setStreamState('waiting')}
+                onPause={() => void persistProgress(false, true)} // persist progress when the video is paused
+                onWaiting={(event) => {
+                  setIsReconnecting(event.currentTarget.currentTime > 0);
+                  setStreamState('waiting');
+                }}
+                onStalled={(event) => {
+                  setIsReconnecting(event.currentTarget.currentTime > 0);
+                  setStreamState('waiting');
+                }}
                 onPlaying={() => {
                   hasPlaybackStartedRef.current = true;
-                  hasRetriedVideoNetworkErrorRef.current = false;
+                  setIsReconnecting(false);
                   setStreamState('playing');
-                  // Create the history row while the page is still active.
-                  // Saving only on pagehide is unreliable because browsers can
-                  // cancel asynchronous requests during navigation.
-                  void persistProgress(false);
+                  // Keep the first history write alive if the user navigates away
+                  // immediately after playback starts.
+                  void persistProgress(false, true);
                 }}
                 onEnded={() => void persistProgress(true)} // persist progress when the video ends and mark it as completed
                 onError={handleVideoError}
@@ -403,17 +441,17 @@ export function Watch() {
               <div className="watch-buffer-status" role="status" aria-live="polite">
                 <BufferingSpinner />
                 <div>
-                  <strong>Buffering stream</strong>
-                  <span>Your movie will start when enough data is ready.</span>
+                  <strong>{showReconnecting ? 'Reconnecting to stream' : 'Buffering stream'}</strong>
+                  <span>{showReconnecting ? 'Trying to restore playback…' : 'Your movie will start when enough data is ready.'}</span>
                 </div>
               </div>
             )}
-            {streamState === 'error' && <div className="watch-player-error" role="alert"><AlertIcon className="watch-error-icon" /><div><strong>Playback is unavailable</strong><p>{streamError ?? 'This stream could not be started right now.'}</p><div className="watch-player-error__actions"><button type="button" onClick={() => retryStream()}>Try again</button><Link to="/browse">Back to Browse</Link></div></div></div>}
+            {streamState === 'error' && <div className="watch-player-error" role="alert"><AlertIcon className="watch-error-icon" /><div><strong>Playback is unavailable</strong><p>{streamError ?? 'This stream could not be started right now.'}</p><div className="watch-player-error__actions"><button ref={retryButtonRef} type="button" onClick={() => retryStream()}>Try again</button><Link to="/browse">Back to Browse</Link></div></div></div>}
           </div>
 
           {movie.summary && <section className="watch-overview" aria-labelledby="overview-heading"><h2 id="overview-heading" className="watch-overview__heading">Overview</h2><p>{movie.summary}</p></section>}
           <CommentsSection tmdbId={validTmdbId} viewer={profile ? { id: profile.id, username: profile.username } : null} />
-        </main>
+        </section>
 
       </div>
     </section>
