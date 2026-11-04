@@ -4,7 +4,7 @@ set -eu
 umask 077
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 OUTPUT_DIR=${1:-"$SCRIPT_DIR/tls"}
-# TRUSTED_CA_PATH=/usr/local/share/ca-certificates/nightflex-local-development-ca.crt
+TRUSTED_CA_PATH=/usr/local/share/ca-certificates/nightflex-local-development-ca.crt
 NSS_DATABASE="$HOME/.pki/nssdb"
 NSS_CERTIFICATE_NAME="Nightflex Local Development CA"
 
@@ -47,16 +47,16 @@ trust_ca() {
 
     # The system store covers command-line clients and Chrome versions that use
     # the OS verifier. This asks for sudo only when the CA changes.
-    # if ! cmp -s "$certificate" "$TRUSTED_CA_PATH" 2>/dev/null; then
-        # sudo install -m 644 "$certificate" "$TRUSTED_CA_PATH"
-        # sudo update-ca-certificates
-    # fi
-
     if ! cmp -s "$certificate" "$TRUSTED_CA_PATH" 2>/dev/null; then
-        sudo mkdir -p "$TRUSTED_CA_DIR"
         sudo install -m 644 "$certificate" "$TRUSTED_CA_PATH"
-        sudo "$REFRESH_CA_COMMAND"
+        sudo update-ca-certificates
     fi
+
+    # if ! cmp -s "$certificate" "$TRUSTED_CA_PATH" 2>/dev/null; then
+        # sudo mkdir -p "$TRUSTED_CA_DIR"
+        # sudo install -m 644 "$certificate" "$TRUSTED_CA_PATH"
+        # sudo "$REFRESH_CA_COMMAND"
+    # fi
 
     # Chrome on Linux also reads the shared NSS database. This is equivalent to
     # importing the CA through Chrome settings, but is reproducible for peers.
