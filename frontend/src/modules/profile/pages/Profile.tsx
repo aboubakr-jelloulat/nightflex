@@ -374,7 +374,7 @@ function ProfileForm({ profile }: { profile: api.Profile }) {
         key={pendingEmail.challenge_token} challenge={pendingEmail} email={email} onCancel={handleCancel}
         onSignIn={() => { clearSession(); navigate('/login', { replace: true, state: { message: 'Sign in again to check your current account email.' } }); }}
         onConfirmed={() => {
-          try { sessionStorage.setItem('nightflex:email-updated', '1'); } catch { /* Notification is optional. */ }
+          try { sessionStorage.setItem('nightflex:email-updated', '1'); } catch {  }
           clearSession(); navigate('/login', { replace: true, state: { message: 'Email updated. Sign in again to continue.' } });
         }} /> : <form onSubmit={event => { void handleSubmit(event, true); }} className="space-y-4">
         {error && <Alert variant="error">{error}</Alert>}

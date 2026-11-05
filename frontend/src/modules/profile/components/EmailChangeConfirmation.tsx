@@ -24,7 +24,6 @@ export function EmailChangeConfirmation({ challenge, email, onConfirmed, onCance
   const [cancelFailed, setCancelFailed] = useState(false);
   const [retry, setRetry] = useState({ seconds: 0, at: Date.now() });
   const cooldown = useExpiry(retry.seconds, retry.at);
-  // Remounting the code input after resend must never restart the operation deadline.
   const lifetime = useExpiry(challenge.challenge_expires_in);
   const submitting = useRef(false);
   const mounted = useRef(false);
@@ -32,7 +31,7 @@ export function EmailChangeConfirmation({ challenge, email, onConfirmed, onCance
   useImperativeHandle(ref, () => ({ cancel: () => { void run('cancel'); } }));
 
   async function run(action: 'confirm' | 'resend' | 'cancel') {
-    if (submitting.current || (action !== 'cancel' && (cooldown || terminal || !lifetime))) return;
+    if (submitting.current || (action !== 'cancel' && (cooldown || terminal || !lifetime))) return false;
     submitting.current = true; setBusy(true); setError(null); onBusyChange?.(true);
     try {
       if (action === 'confirm') {
@@ -45,8 +44,9 @@ export function EmailChangeConfirmation({ challenge, email, onConfirmed, onCance
         const next = await resendSecurityChallenge(current);
         if (mounted.current) { setCurrent(next); setProof(emptyProof('email_code')); }
       }
+      return true;
     } catch (err) {
-      if (!mounted.current) return;
+      if (!mounted.current) return false;
       setProof(emptyProof('email_code'));
       if (err instanceof ApiError && err.retryAfter) setRetry({ seconds: err.retryAfter, at: Date.now() });
       if (action === 'cancel') {
@@ -54,19 +54,19 @@ export function EmailChangeConfirmation({ challenge, email, onConfirmed, onCance
         setError('Cancellation was not confirmed. Retry, or leave verification without cancelling the pending request.');
         if ((err instanceof ApiError || err instanceof RefreshError) && err.status === 401) setUncertain(true);
       } else if (!(err instanceof ApiError) || err.status === 401) {
-        // A lost confirmation response may mean the email already changed. Never replay it.
         setTerminal(true); setUncertain(true);
         setError('The result could not be confirmed. Sign in again to check your account before retrying.');
         if (action === 'confirm') {
           try {
             const latest = await getProfile();
             if (mounted.current && latest.email.toLowerCase() === email.trim().toLowerCase()) onConfirmed();
-          } catch { /* Reauthentication is the safe recovery when the old session was revoked. */ }
+          } catch {  }
         }
       } else {
         if ([403, 409, 410].includes(err.status) || err.code === 'attempt_exhausted') setTerminal(true);
         setError(err.message);
       }
+      return false;
     } finally {
       submitting.current = false;
       if (mounted.current) { setBusy(false); onBusyChange?.(false); }
@@ -78,9 +78,9 @@ export function EmailChangeConfirmation({ challenge, email, onConfirmed, onCance
   }
   return <form onSubmit={submit} className="space-y-4">
     {error && <Alert variant="error">{error}</Alert>}
-    {cooldown > 0 && <p role="status">Try again in {cooldown}s.</p>}
+    {cooldown > 0 && <p role="status" aria-label="Please wait before trying again.">Try again in {cooldown}s.</p>}
     {!lifetime && <Alert variant="error">Verification expired. Cancel and start again.</Alert>}
-    {!terminal && lifetime > 0 && <EmailCodeInput key={`${current.challenge_token}:${current.generation}`} challenge={current} value={proof}
+    {!terminal && lifetime > 0 && <EmailCodeInput key={current.challenge_token} challenge={current} value={proof}
       onChange={setProof} disabled={busy || cooldown > 0} onResend={() => run('resend')} showHint={false} />}
     <div className="flex flex-wrap gap-3">
       {!terminal && lifetime > 0 && <Button type="submit" isLoading={busy} disabled={busy || cooldown > 0 || !validProof(proof)}>Confirm</Button>}

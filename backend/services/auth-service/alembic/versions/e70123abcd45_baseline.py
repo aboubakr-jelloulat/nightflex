@@ -1,9 +1,4 @@
-"""Current auth schema, squashed at e70123abcd45.
 
-The revision ID is retained so databases already at this revision are untouched.
-Older databases must reach e70123abcd45 using the previous migration history
-before deploying this baseline. Do not stamp an older schema as current.
-"""
 from alembic import op
 import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql

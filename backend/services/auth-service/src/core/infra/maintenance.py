@@ -1,4 +1,4 @@
-"""Bounded expiry cleanup, independent of incoming verification traffic."""
+
 import asyncio
 import logging
 
@@ -21,13 +21,7 @@ logger = logging.getLogger("uvicorn.error").getChild(__name__)
 
 
 async def cleanup_expired(session, *, at=None, batch_size=BATCH_SIZE):
-    """Delete at most batch_size rows per table in the caller's transaction.
 
-    A transaction advisory lock serializes workers; row locks skip records in use.
-    Revocation alone never makes a refresh token eligible for deletion. Keep its
-    replay marker until both expiries and every member of its family have expired.
-    Account-deletion jobs are deliberately excluded, even after cookie expiry.
-    """
     if batch_size < 1:
         raise ValueError("Cleanup batch_size must be positive")
     if not await session.scalar(select(func.pg_try_advisory_xact_lock(LOCK_ID))):
@@ -69,11 +63,11 @@ async def cleanup_once():
 
 
 async def maintenance_loop():
-    # Delay the first pass as well: migrations/startup complete before maintenance.
+
     while True:
         await asyncio.sleep(INTERVAL_SECONDS)
         try:
             await cleanup_once()
         except Exception as exc:
-            # A failed transaction is rolled back; retry on the next interval.
+
             logger.warning("auth_maintenance status=failed error=%s", type(exc).__name__)

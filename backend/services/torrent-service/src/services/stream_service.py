@@ -24,6 +24,8 @@ MOOV_START_BYTES = 10 * 1024 * 1024
 MOOV_END_BYTES = 15 * 1024 * 1024
 READ_AHEAD_PIECES = 5
 PIECE_WAIT_INTERVAL = 0.5
+PIECE_WAIT_TIMEOUT = 300
+MAX_SUBTITLE_BYTES = 1024 * 1024
 CLEANUP_INTERVAL_SECONDS = 3600
 last_cleanup_at = -CLEANUP_INTERVAL_SECONDS
 logger = logging.getLogger(__name__)
@@ -60,15 +62,23 @@ def find_english_subtitle(job: dict) -> Path | None:
 
 async def wait_for_streamable_job(job_id: str) -> dict:
     """Wait without blocking the event loop until the existing job is playable."""
-    deadline = asyncio.get_running_loop().time() + WAIT_TIMEOUT
+    deadline = None
     while True:
         job = get_job(job_id)
         if not job:
             raise HTTPException(404, "Job not found")
-        if job.get("status") == "failed": 
-            raise HTTPException(500, f"Download failed: {job.get('error', 'unknown error')}")
+        if job.get("status") == "failed":
+            logger.error("Download job %s failed: %s", job_id, job.get("error", "unknown error"))
+            raise HTTPException(500, "Stream preparation failed")
         if job.get("streamable", False):
             return job
+
+        # Waiting for a download slot does not consume the playback-ready timeout.
+        if job.get("status") == "queued":
+            await asyncio.sleep(POLL_INTERVAL)
+            continue
+        if deadline is None:
+            deadline = asyncio.get_running_loop().time() + WAIT_TIMEOUT
 
         remaining = deadline - asyncio.get_running_loop().time()
         if remaining <= 0:
@@ -120,24 +130,6 @@ def get_piece_for_byte_offset(byte_offset: int, piece_length: int) -> int:
     if byte_offset < 0 or piece_length <= 0:
         raise ValueError("byte offset and piece length must be valid")
     return byte_offset // piece_length
-
-
-def check_moov_position(file_path: Path) -> str:
-    """Look at the first 10 MB and the last 15 MB of an MP4 file and report whether the moov atom is at the "start", at the "end", or not_found """
-    try:
-        file_size = file_path.stat().st_size
-        if file_size <= 0:
-            return "not_found"
-        with file_path.open("rb") as file:
-            if b"moov" in file.read(min(MOOV_START_BYTES, file_size)):
-                return "start"
-            if file_size > MOOV_START_BYTES:
-                file.seek(max(file_size - MOOV_END_BYTES, 0))
-                if b"moov" in file.read(MOOV_END_BYTES):
-                    return "end"
-    except OSError:
-        return "not_found"
-    return "not_found"
 
 
 def _torrent_file_metadata(handle: Any, video_path: Path, job: dict) -> tuple[int, int, int, int] | None:
@@ -214,9 +206,16 @@ async def _wait_for_piece(handle: Any, piece: int, last_piece: int, request_star
             request_start, request_end, missing)
 
     waited = 0.0
+    total_waited = 0.0
     while not _piece_available(handle, piece):
         await asyncio.sleep(PIECE_WAIT_INTERVAL)
         waited += PIECE_WAIT_INTERVAL
+        total_waited += PIECE_WAIT_INTERVAL
+        if total_waited >= PIECE_WAIT_TIMEOUT:
+            logger.warning(
+                "Timed out waiting for torrent piece %s for requested bytes %s-%s",
+                piece, request_start, request_end)
+            raise HTTPException(504, "Timed out waiting for video data")
         if waited >= 60:
             logger.warning(
                 "Still waiting for torrent piece %s for requested bytes %s-%s; keeping response open",
@@ -305,8 +304,6 @@ async def serve_growing_mp4(job_id: str, job: dict, path: Path, request: Request
         first_piece = get_piece_for_byte_offset(file_offset + start, piece_length)
         last_piece = min(get_piece_for_byte_offset(file_offset + end, piece_length), piece_count - 1)
         await _wait_for_piece(handle, first_piece, last_piece, start, end)
-        moov_position = check_moov_position(path)
-        logger.info("Serving %s as a growing MP4 (moov atom: %s)", path.name, moov_position)
     else:
         last_piece = None
 
@@ -333,6 +330,9 @@ async def english_subtitle(job_id: str):
         return Response(status_code=204)
 
     try:
+        if subtitle.stat().st_size > MAX_SUBTITLE_BYTES:
+            logger.warning("Ignoring oversized subtitle for job %s", job_id)
+            return Response(status_code=204)
         content = subtitle.read_text(encoding="utf-8-sig", errors="replace")
     except OSError:
         return Response(status_code=204)

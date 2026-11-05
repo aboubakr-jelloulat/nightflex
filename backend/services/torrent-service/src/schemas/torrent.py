@@ -21,11 +21,3 @@ class TorrentPayload(BaseModel):
 	year: Optional[int] = None
 	source: Optional[str] = None
 	torrents: Optional[list[TorrentCandidate]] = None
-
-
-class JobResponse(BaseModel):
-	job_id: str
-	status: str
-	progress: float = 0.0
-	streamable: bool = False
-	payload: TorrentPayload

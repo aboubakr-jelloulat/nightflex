@@ -6,7 +6,7 @@ from fastapi import HTTPException
 
 
 async def check_email_domain(email: str) -> None:
-    """Reject domains known not to receive mail; DNS timeouts remain inconclusive."""
+
     try:
         resolver = dns.resolver.Resolver()
         resolver.lifetime = 3
