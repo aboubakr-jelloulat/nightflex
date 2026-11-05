@@ -1,4 +1,4 @@
-import { ApiError, apiJson } from '../../lib/client';
+import { ApiError, apiJson, publicApiJson } from '../../lib/client';
 import { normalizeSearchQuery, sanitizeDisplayText } from '../../lib/validation';
 
 const MOVIES_API = '/api/v1/movies';
@@ -324,17 +324,17 @@ export function userIdFromAccessToken(accessToken: string | null): string | null
 }
 
 export async function getTrendingMovies(): Promise<BrowseMovie[]> {
-  const response = await apiJson<DiscoveryMovie[]>(`${MOVIES_API}/trending?time_window=week&page=1`);
+  const response = await publicApiJson<DiscoveryMovie[]>(`${MOVIES_API}/trending?time_window=week&page=1`);
   return response.map(normalizeDiscoveryMovie);
 }
 
 export async function getPopularMovies(): Promise<BrowseMovie[]> {
-  const response = await apiJson<DiscoveryMovie[]>(`${MOVIES_API}/popular?page=1`);
+  const response = await publicApiJson<DiscoveryMovie[]>(`${MOVIES_API}/popular?page=1`);
   return response.map(normalizeDiscoveryMovie);
 }
 
 export async function getTopRatedMovies(): Promise<BrowseMovie[]> {
-  const response = await apiJson<DiscoveryMovie[]>(`${MOVIES_API}/top-rated?page=1`);
+  const response = await publicApiJson<DiscoveryMovie[]>(`${MOVIES_API}/top-rated?page=1`);
   return response.map(normalizeDiscoveryMovie);
 }
 
