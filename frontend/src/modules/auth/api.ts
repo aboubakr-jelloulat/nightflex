@@ -116,8 +116,6 @@ export interface OAuthSession {
   csrf_token: string;
   mode: 'sign_in' | 'register' | 'set_password' | 'link_account';
 }
-
-// Browser-cookie OAuth requests never enter bearer-token refresh handling.
 function oauthRequest<T>(provider: OAuthProvider, path: string, init: RequestInit = {}): Promise<T> {
   return publicAuthRequest<T>(`${API_BASE}/${provider}/${path}`, init);
 }
@@ -190,8 +188,6 @@ export interface SensitiveRequest {
   password: string;
   second_factor?: SecondFactorProof;
 }
-
-// Login challenges use browser binding, never bearer refresh/retry handling.
 async function publicAuthRequest<T>(path: string, init: RequestInit): Promise<T> {
   return boundedAuthRequest(async (signal) => {
     const headers = new Headers(init.headers);

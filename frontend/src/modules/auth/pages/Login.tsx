@@ -35,7 +35,7 @@ export function Login() {
       sessionStorage.removeItem('nightflex:account-deleted');
       sessionStorage.removeItem('nightflex:deletion-unconfirmed');
       sessionStorage.removeItem('nightflex:email-updated');
-    } catch { /* Storage can be unavailable. */ }
+    } catch {  }
   }, []);
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
