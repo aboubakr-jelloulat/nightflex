@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useAuth } from '../../../hooks/auth/useAuth';
 import { NoTorrentDialog } from '../../../components/NoTorrentDialog';
-import { findStreamingMovie, getPopularMovies, getTopRatedMovies, getTrendingMovies, getWatchHistory, type BrowseMovie } from '../../browse/api';
+import { getPopularMovies, getTopRatedMovies, getTrendingMovies, getWatchHistory, type BrowseMovie } from '../../browse/api';
+import { useWatchMovie } from '../../browse/useWatchMovie';
 import { MovieCard } from '../../browse/components/MovieCard';
 import '../../browse/browse.css';
 
@@ -43,15 +44,12 @@ function TrendingHero({ movie, loading, onPlay, preparingMovieId }: { movie: Bro
 }
 
 export function Dashboard() {
-  const navigate = useNavigate();
   const { isAuthenticated } = useAuth();
   const [continueWatching, setContinueWatching] = useState<SectionState>(pending);
   const [trending, setTrending] = useState<SectionState>(pending);
   const [popular, setPopular] = useState<SectionState>(pending);
   const [topRated, setTopRated] = useState<SectionState>(pending);
-  const [preparingMovieId, setPreparingMovieId] = useState<string | null>(null);
-  const [notice, setNotice] = useState<{ title: string; description: string } | null>(null);
-  const playButtonRef = useRef<HTMLElement | null>(null);
+  const { play, preparingMovieId, dialogProps } = useWatchMovie();
 
   useEffect(() => {
     let cancelled = false;
@@ -70,26 +68,6 @@ export function Dashboard() {
     return () => { cancelled = true; };
   }, [isAuthenticated]);
 
-  const play = async (movie: BrowseMovie) => {
-    if (!isAuthenticated) {
-      navigate('/login');
-      return;
-    }
-    playButtonRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    setPreparingMovieId(movie.id);
-    try {
-      const streamingMovie = await findStreamingMovie(movie);
-      if (!streamingMovie?.tmdbId) {
-        setNotice({ title: 'No torrent available yet', description: `“${movie.title}” is in the library, but a playable torrent is not available right now.` });
-        return;
-      }
-      const watchTmdbId = streamingMovie.tmdbId;
-      sessionStorage.setItem(`nightflex:watch-movie:${watchTmdbId}`, JSON.stringify(streamingMovie));
-      navigate(`/watch/${encodeURIComponent(watchTmdbId)}`, { state: { movie: streamingMovie } });
-    } catch { setNotice({ title: 'Availability check failed', description: 'We could not check this title right now. Please browse another movie or try again shortly.' }); }
-    finally { setPreparingMovieId(null); }
-  };
-
   return <section className="home-page">
     <p className="browse-visually-hidden" role="status" aria-atomic="true">{preparingMovieId ? 'Checking movie availability…' : ''}</p>
     <TrendingHero movie={trending.movies[0]} loading={trending.loading} onPlay={play} preparingMovieId={preparingMovieId} />
@@ -97,6 +75,6 @@ export function Dashboard() {
     <MovieRow title="Trending Now" {...trending} onPlay={play} preparingMovieId={preparingMovieId} empty="No trending movies are available right now." />
     <MovieRow title="Most Popular" {...popular} onPlay={play} preparingMovieId={preparingMovieId} empty="No popular movies are available right now." />
     <MovieRow title="Top Rated" {...topRated} onPlay={play} preparingMovieId={preparingMovieId} empty="No top-rated movies are available right now." />
-    <NoTorrentDialog open={Boolean(notice)} title={notice?.title ?? ''} description={notice?.description ?? ''} returnFocusTo={playButtonRef.current} onClose={() => setNotice(null)} onBrowse={() => { setNotice(null); navigate('/browse'); }} />
+    <NoTorrentDialog {...dialogProps} />
   </section>;
 }

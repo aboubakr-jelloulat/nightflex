@@ -338,12 +338,6 @@ export async function getTopRatedMovies(): Promise<BrowseMovie[]> {
   return response.map(normalizeDiscoveryMovie);
 }
 
-/** The discovery service currently exposes one newest TMDB record, not a paginated releases feed. */
-export async function getLatestMovies(): Promise<BrowseMovie[]> {
-  const response = await apiJson<DiscoveryMovie | null>(`${MOVIES_API}/latest`);
-  return response ? [normalizeDiscoveryMovie(response)] : [];
-}
-
 export interface TorrentSearchPage {
   query: string;
   page: number;

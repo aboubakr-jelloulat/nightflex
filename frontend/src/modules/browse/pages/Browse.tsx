@@ -4,11 +4,11 @@ import { useAuth } from '../../../hooks/auth/useAuth';
 import { NoTorrentDialog } from '../../../components/NoTorrentDialog';
 import {
   getMoviesForFilter,
-  findStreamingMovie,
   userIdFromAccessToken,
   type BrowseFilter,
   type BrowseMovie,
 } from '../api';
+import { useWatchMovie } from '../useWatchMovie';
 import { FilterTabs } from '../components/FilterTabs';
 import { MovieCard } from '../components/MovieCard';
 import { SearchBar } from '../components/SearchBar';
@@ -40,8 +40,7 @@ export function Browse() {
   const [movies, setMovies] = useState<BrowseMovie[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<'auth' | 'request' | null>(null);
-  const [notice, setNotice] = useState<{ title: string; description: string } | null>(null);
-  const [preparingMovieId, setPreparingMovieId] = useState<string | null>(null);
+  const { play, preparingMovieId, dialogProps } = useWatchMovie();
   const [requestVersion, setRequestVersion] = useState(0);
 
   const userId = userIdFromAccessToken(accessToken);
@@ -77,32 +76,6 @@ export function Browse() {
     navigate(`/search?query=${encodeURIComponent(searchQuery)}&page=1`);
   };
 
-  /*
-    block the play button while we check if the movie has a playable torrent.
-    search for the torrent. 
-    if a torrent is found, navigate to the watch page with the movie's tmdbId.
-    if no torrent is found, show a notice dialog with the message "No torrent available yet".
-  */
-  const handlePlay = async (movie: BrowseMovie) => {
-    setPreparingMovieId(movie.id);
-    try {
-      const streamingMovie = await findStreamingMovie(movie);
-      if (!streamingMovie?.tmdbId) {
-        setNotice({ title: 'No torrent available yet', description: `“${movie.title}” does not have a playable torrent at the moment.` });
-        return;
-      }
-
-      const watchTmdbId = streamingMovie.tmdbId;
-      const storageKey = `nightflex:watch-movie:${watchTmdbId}`;
-      sessionStorage.setItem(storageKey, JSON.stringify(streamingMovie));
-      navigate(`/watch/${encodeURIComponent(watchTmdbId)}`, { state: { movie: streamingMovie } });
-    } catch {
-      setNotice({ title: 'Availability check failed', description: 'We could not check this title right now. Please try another movie shortly.' });
-    } finally {
-      setPreparingMovieId(null);
-    }
-  };
-
   const titleCount = movies.length;
   const sectionTitle = filterLabels[activeFilter];
 
@@ -136,14 +109,14 @@ export function Browse() {
             <MovieCard
               key={movie.id}
               movie={movie}
-              onPlay={handlePlay}
+              onPlay={play}
               isPreparing={preparingMovieId === movie.id}
               showProgress={activeFilter === 'continue'}
             />
           ))}
         </div>
       )}
-      <NoTorrentDialog open={Boolean(notice)} title={notice?.title ?? ''} description={notice?.description ?? ''} onClose={() => setNotice(null)} onBrowse={() => setNotice(null)} />
+      <NoTorrentDialog {...dialogProps} onBrowse={dialogProps.onClose} />
     </section>
   );
 }

@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { NoTorrentDialog } from '../../../components/NoTorrentDialog';
-import { findStreamingMovie, searchMovies, type BrowseMovie, type TorrentSearchPage } from '../../browse/api';
+import { searchMovies, type TorrentSearchPage } from '../../browse/api';
+import { useWatchMovie } from '../../browse/useWatchMovie';
 import { MovieCard } from '../../browse/components/MovieCard';
 import { SearchBar } from '../../browse/components/SearchBar';
 import { normalizeSearchQuery } from '../../../lib/validation';
@@ -13,7 +14,6 @@ function pageFromParam(value: string | null): number {
 }
 
 export function Search() {
-  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const query = normalizeSearchQuery(searchParams.get('query') ?? '');
   const page = pageFromParam(searchParams.get('page'));
@@ -21,9 +21,7 @@ export function Search() {
   const [result, setResult] = useState<TorrentSearchPage | null>(null);
   const [isLoading, setIsLoading] = useState(Boolean(query));
   const [error, setError] = useState(false);
-  const [preparingMovieId, setPreparingMovieId] = useState<string | null>(null);
-  const [notice, setNotice] = useState<{ title: string; description: string } | null>(null);
-  const playButtonRef = useRef<HTMLElement | null>(null);
+  const { play, preparingMovieId, dialogProps } = useWatchMovie();
 
   useEffect(() => setInput(query), [query]);
 
@@ -62,26 +60,6 @@ export function Search() {
 
   const changePage = (nextPage: number) => {
     setSearchParams({ query, page: String(nextPage) });
-  };
-
-  // handlePlay function to find streaming movie 
-  const handlePlay = async (movie: BrowseMovie) => {
-    playButtonRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    setPreparingMovieId(movie.id);
-    try {
-      const streamingMovie = await findStreamingMovie(movie);
-      if (!streamingMovie?.tmdbId) {
-        setNotice({ title: 'No torrent available yet', description: `“${movie.title}” is not streamable from the current torrent results.` });
-        return;
-      }
-      const watchTmdbId = streamingMovie.tmdbId;
-      sessionStorage.setItem(`nightflex:watch-movie:${watchTmdbId}`, JSON.stringify(streamingMovie));
-      navigate(`/watch/${encodeURIComponent(watchTmdbId)}`, { state: { movie: streamingMovie } });
-    } catch {
-      setNotice({ title: 'Availability check failed', description: 'We could not check this title right now. Please browse another movie shortly.' });
-    } finally {
-      setPreparingMovieId(null);
-    }
   };
 
   const movies = result?.movies ?? [];
@@ -131,12 +109,12 @@ export function Search() {
       ) : (
         <>
           <div className="browse-grid">
-            {movies.map((movie) => <MovieCard key={movie.id} movie={movie} onPlay={handlePlay} isPreparing={preparingMovieId === movie.id} />)}
+            {movies.map((movie) => <MovieCard key={movie.id} movie={movie} onPlay={play} isPreparing={preparingMovieId === movie.id} />)}
           </div>
           {pagination}
         </>
       )}
-      <NoTorrentDialog open={Boolean(notice)} title={notice?.title ?? ''} description={notice?.description ?? ''} returnFocusTo={playButtonRef.current} onClose={() => setNotice(null)} onBrowse={() => { setNotice(null); navigate('/browse'); }} />
+      <NoTorrentDialog {...dialogProps} />
     </section>
   );
 }

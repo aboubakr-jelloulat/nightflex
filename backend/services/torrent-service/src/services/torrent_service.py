@@ -235,7 +235,7 @@ def _download_torrent_sync(loop, job_id: str, payload: TorrentPayload, job: dict
 		job.update(updates)
 		save_job(job_id, job)
 
-	def file_info(status) -> tuple[str, str, int | None]:
+	def file_info() -> tuple[str, str, int | None]:
 		# The torrent name can be a folder; store the actual largest video file.
 		if not handle.has_metadata():
 			return "", "", None
@@ -302,7 +302,7 @@ def _download_torrent_sync(loop, job_id: str, payload: TorrentPayload, job: dict
 			last_update_time = now
 
 			if not streamable_set and progress >= STREAM_PROGRESS:
-				file_path, file_name, file_index = file_info(status)
+				file_path, file_name, file_index = file_info()
 				if file_name and Path(file_path).is_file():
 					ready = True
 					if Path(file_path).suffix.lower() == ".mp4" and file_index is not None:
@@ -322,12 +322,11 @@ def _download_torrent_sync(loop, job_id: str, payload: TorrentPayload, job: dict
 			break
 		time.sleep(1)
 
-	update_job(status="complete", progress=100, streamable=True, video_path=file_info(handle.status())[0])
+	file_path, file_name, _ = file_info()
+	update_job(status="complete", progress=100, streamable=True, video_path=file_path)
 	print(f"job {job_id}: status complete")
 
-	final_status = handle.status()
-	file_path, file_name, _ = file_info(final_status)
-	size_bytes = getattr(final_status, "total_wanted", None)
+	size_bytes = getattr(status, "total_wanted", None)
 	_mark_completed_sync(loop, tmdb_id, file_path, file_name, size_bytes)
 
 
