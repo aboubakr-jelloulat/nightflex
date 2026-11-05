@@ -6,8 +6,11 @@ from copy import deepcopy
 import hashlib
 from ipaddress import ip_address
 import json
+import os
 from pathlib import Path
+import shutil
 import subprocess
+import sys
 import tempfile
 
 
@@ -22,12 +25,13 @@ def require(condition, message):
 
 
 def model():
-    # These files contain credentials on a real workstation. Reset only env_file
-    # for validation; never create, read or print a real runtime .env file in CI.
+    # Keep local environment files out of CI, including the WAF settings.
+    # Reset only env_file; never create, read or print a runtime .env file here.
     with tempfile.TemporaryDirectory(prefix='nightflex-config-') as directory:
         override = Path(directory) / 'validation-only.yml'
         override.write_text('services:\n  auth-service:\n    env_file: !reset []\n'
-                            '  grafana:\n    env_file: !reset []\n')
+                            '  grafana:\n    env_file: !reset []\n'
+                            '  waf:\n    env_file: !reset []\n')
         command = ['docker', 'compose', '--env-file', '/dev/null']
         for path in COMPOSE_FILES:
             command += ['-f', str(path)]
@@ -113,109 +117,103 @@ def check_proxy_regressions(data):
     return count + 1
 
 
+CADVISOR_DIGEST = 'sha256:b8e7d1093144fd088f425ff003d75a4aa405de075db78dae3bc563730b1bd07a'
 CADVISOR_FLAGS = {
-    '--docker=unix:///nonexistent', '--docker_only=true',
-    '--raw_cgroup_prefix_whitelist=/system.slice/docker-', '--enable_metrics=cpu,memory',
+    '--docker=unix:///run/docker.sock', '--docker_only=true', '--enable_metrics=cpu,memory',
     '--store_container_labels=false', '--housekeeping_interval=5s',
-    '--allow_dynamic_housekeeping=false',
-    '--global_housekeeping_interval=10s', '--logtostderr=true',
+    '--allow_dynamic_housekeeping=false', '--global_housekeeping_interval=10s', '--logtostderr=true',
 }
 
 
-def check_container_metadata(data):
+def check_cadvisor(data):
     services = data['services']
-    cadvisor, metadata = services['cadvisor'], services['container-metadata']
-    for name, service in [('cAdvisor', cadvisor), ('metadata collector', metadata)]:
-        require(not service.get('privileged') and 'ALL' in service.get('cap_drop', []),
-                name + ' must run without privileges or added capabilities.')
-        require(not service.get('cap_add') and not service.get('devices'),
-                name + ' must not receive devices or capabilities.')
-        require(service.get('read_only') and 'no-new-privileges:true' in service.get('security_opt', []),
-                name + ' requires a read-only root filesystem and no new privileges.')
-        require(float(service.get('cpus', 0)) > 0 and int(service.get('mem_limit', 0)) > 0
-                and int(service.get('pids_limit', 0)) > 0, name + ' requires resource limits.')
-    require(cadvisor.get('user') == '65534:65534' and cadvisor.get('cgroup') == 'host',
-            'cAdvisor requires an unprivileged user and the host cgroup namespace.')
-    require(set(cadvisor.get('networks', {})) == {'monitoring-network'},
-            'cAdvisor must join only its private monitoring network.')
-    command = cadvisor.get('command') or []
-    require(len(command) == len(CADVISOR_FLAGS) and set(command) == CADVISOR_FLAGS,
-            'cAdvisor must collect only raw Docker CPU/memory cgroups without a daemon endpoint.')
-    mounts = cadvisor.get('volumes') or []
-    require(len(mounts) == 1 and mounts[0].get('type') == 'bind'
-            and mounts[0].get('source') == '/sys' and mounts[0].get('target') == '/sys'
-            and mounts[0].get('read_only'),
-            'cAdvisor must mount only read-only sysfs; root/runtime/Docker paths expose socket aliases.')
-    require(metadata.get('network_mode') == 'none' and not metadata.get('networks')
-            and not metadata.get('ports') and not metadata.get('expose'),
-            'The metadata collector must have no network or listener exposure.')
-    require(metadata.get('user') == '0:0', 'The trusted collector needs the root-owned daemon socket.')
-    require(not metadata.get('command') and not metadata.get('entrypoint'),
-            'Do not override the fixed metadata collector program.')
-    build = metadata.get('build') or {}
-    require(build.get('context') == str(ROOT / 'infrastructure/monitoring/container-metadata'),
-            'Use only the reviewed local metadata collector source.')
-    mounts = metadata.get('volumes') or []
-    socket_mounts = [volume for volume in mounts
-                     if volume.get('source') == '/var/run/docker.sock'
-                     and volume.get('target') == '/run/docker.sock' and volume.get('type') == 'bind'
-                     and volume.get('read_only')]
-    output_mounts = [volume for volume in mounts
-                     if volume.get('source') == 'container-metadata-textfiles'
-                     and volume.get('target') == '/textfile' and volume.get('type') == 'volume'
-                     and not volume.get('read_only')]
-    require(len(mounts) == 2 and len(socket_mounts) == len(output_mounts) == 1,
-            'The collector may mount only its daemon socket and output volume.')
+    service = services['cadvisor']
+    require(service.get('image', '').endswith('@' + CADVISOR_DIGEST),
+            'Use the runtime-tested cAdvisor image digest.')
+    require('container-metadata' not in services
+            and 'container-metadata-textfiles' not in data.get('volumes', {}),
+            'Native cAdvisor replaces the custom metadata service and textfile volume.')
     node = services['node-exporter']
-    require('--collector.textfile.directory=/textfile' in (node.get('command') or []),
-            'Node exporter must publish the allowlisted metadata textfile.')
-    require(any(volume.get('source') == 'container-metadata-textfiles'
-                and volume.get('target') == '/textfile' and volume.get('read_only')
-                for volume in node.get('volumes', [])),
-            'Node exporter must read the metadata volume without write access.')
+    require(not any(flag.startswith('--collector.textfile.directory') for flag in node.get('command', []))
+            and not any(volume.get('source') == 'container-metadata-textfiles'
+                        for consumer in services.values() for volume in consumer.get('volumes', [])),
+            'Remove the obsolete metadata textfile collector and mounts.')
+    require(service.get('user') == '0:0' and service.get('cgroup') == 'host',
+            'Native cAdvisor needs root for the daemon socket and the host cgroup namespace.')
+    require(not service.get('privileged') and 'ALL' in service.get('cap_drop', [])
+            and not service.get('cap_add') and not service.get('devices'),
+            'cAdvisor must drop all capabilities and receive no devices or extra privileges.')
+    require(service.get('read_only') and 'no-new-privileges:true' in service.get('security_opt', []),
+            'cAdvisor requires a read-only root filesystem and no new privileges.')
+    require(float(service.get('cpus', 0)) > 0 and int(service.get('mem_limit', 0)) > 0
+            and int(service.get('pids_limit', 0)) > 0, 'cAdvisor requires CPU, memory and process limits.')
+    require(set(service.get('networks', {})) == {'monitoring-network'}
+            and not service.get('network_mode') and not service.get('ports'),
+            'cAdvisor must remain on its private monitoring network without published ports.')
+    command = service.get('command') or []
+    require(len(command) == len(CADVISOR_FLAGS) and set(command) == CADVISOR_FLAGS,
+            'Use the native Docker endpoint and only the reviewed CPU/memory collection flags.')
+    mounts = service.get('volumes') or []
+    require(len(mounts) == 3 and all(volume.get('type') == 'bind' and volume.get('read_only')
+                                    for volume in mounts)
+            and {(volume.get('source'), volume.get('target')) for volume in mounts}
+            == {('/sys', '/sys'), ('/var/run/docker.sock', '/run/docker.sock'), ('/', '/rootfs')},
+            'cAdvisor requires exactly read-only sysfs, the Docker socket and host root at /rootfs.')
 
 
-def check_metadata_regressions(data):
-    check_container_metadata(data)
-    changes = [
-        ('cadvisor', 'user', '0:0'), ('cadvisor', 'read_only', False),
-        ('cadvisor', 'privileged', True), ('cadvisor', 'cap_drop', []),
-        ('cadvisor', 'cap_add', ['SYS_ADMIN']), ('cadvisor', 'security_opt', []),
-        ('cadvisor', 'cgroup', 'private'), ('cadvisor', 'mem_limit', 0),
-        ('cadvisor', 'networks', {'monitoring-network': {}, 'nightflex-network': {}}),
-        ('container-metadata', 'network_mode', 'bridge'),
-        ('container-metadata', 'read_only', False),
-        ('container-metadata', 'entrypoint', ['sh']),
-        ('container-metadata', 'cap_add', ['SYS_ADMIN']),
-    ]
+def check_cadvisor_regressions(data):
+    check_cadvisor(data)
     candidates = []
-    for service, field, value in changes:
-        candidate = deepcopy(data)
-        candidate['services'][service][field] = value
-        candidates.append(candidate)
-    for service, mount in [
-        ('cadvisor', {'type': 'bind', 'source': '/', 'target': '/rootfs', 'read_only': True}),
-        ('cadvisor', {'type': 'bind', 'source': '/run', 'target': '/runtime', 'read_only': True}),
-        ('container-metadata', {'type': 'bind', 'source': '/', 'target': '/host', 'read_only': True}),
+    for field, value in [
+        ('image', 'ghcr.io/google/cadvisor:latest'),
+        ('user', '65534:65534'), ('read_only', False), ('privileged', True),
+        ('cap_drop', []), ('cap_add', ['SYS_ADMIN']), ('devices', ['/dev/kmsg']),
+        ('security_opt', []), ('cgroup', 'private'), ('cpus', 0), ('mem_limit', 0), ('pids_limit', 0),
+        ('networks', {'monitoring-network': {}, 'nightflex-network': {}}),
+        ('network_mode', 'host'), ('ports', [{'target': 8080, 'published': '18080'}]),
     ]:
         candidate = deepcopy(data)
-        candidate['services'][service]['volumes'].append(mount)
+        candidate['services']['cadvisor'][field] = value
         candidates.append(candidate)
-    for source, replacement in [
-        ('--docker=unix:///nonexistent', '--docker=unix:///var/run/docker.sock'),
-        ('--raw_cgroup_prefix_whitelist=/system.slice/docker-', '--raw_cgroup_prefix_whitelist=/'),
+    for original, replacement in [
+        ('--docker=unix:///run/docker.sock', '--docker=unix:///nonexistent'),
+        ('--docker_only=true', '--docker_only=false'),
+        ('--enable_metrics=cpu,memory', '--enable_metrics=cpu,memory,disk'),
+        ('--store_container_labels=false', '--store_container_labels=true'),
         ('--allow_dynamic_housekeeping=false', '--allow_dynamic_housekeeping=true'),
     ]:
         candidate = deepcopy(data)
         command = candidate['services']['cadvisor']['command']
-        command[command.index(source)] = replacement
+        command[command.index(original)] = replacement
+        candidates.append(candidate)
+    # Each allowed bind must remain read-only; omission and extra host paths fail too.
+    for index in range(len(data['services']['cadvisor']['volumes'])):
+        candidate = deepcopy(data)
+        candidate['services']['cadvisor']['volumes'][index]['read_only'] = False
+        candidates.append(candidate)
+    for extra in (False, True):
+        candidate = deepcopy(data)
+        mounts = candidate['services']['cadvisor']['volumes']
+        if extra:
+            mounts.append({'type': 'bind', 'source': '/run', 'target': '/runtime', 'read_only': True})
+        else:
+            mounts.pop()
+        candidates.append(candidate)
+    for obsolete in ('service', 'volume', 'textfile'):
+        candidate = deepcopy(data)
+        if obsolete == 'service':
+            candidate['services']['container-metadata'] = {}
+        elif obsolete == 'volume':
+            candidate.setdefault('volumes', {})['container-metadata-textfiles'] = {}
+        else:
+            candidate['services']['node-exporter']['command'].append('--collector.textfile.directory=/textfile')
         candidates.append(candidate)
     for candidate in candidates:
         try:
-            check_container_metadata(candidate)
+            check_cadvisor(candidate)
         except RuntimeError:
             continue
-        raise RuntimeError('Metadata isolation guard accepted an unsafe controlled configuration.')
+        raise RuntimeError('Native cAdvisor guard accepted an unsafe controlled configuration.')
     return 1 + len(candidates)
 
 
@@ -253,7 +251,7 @@ def check_model(data):
                 'Gateway must not join data networks.')
     for network in ['monitoring-network', 'metrics-network', 'monitoring-access', 'vault-network']:
         require(networks[network].get('internal'), 'Private module network required: ' + network)
-    check_container_metadata(data)
+    check_cadvisor(data)
     require(set(services['vault']['networks']) == {'vault-network'}, 'Vault must use its isolated network.')
     require(all('docker.sock' not in volume.get('source', '')
                 for volume in services['traefik'].get('volumes', [])),
@@ -281,28 +279,133 @@ def check_monitoring():
 def check_tls():
     script = ROOT / 'infrastructure/cybersec/create-local-certs.sh'
     with tempfile.TemporaryDirectory(prefix='nightflex-tls-check-') as directory:
-        output = Path(directory) / 'tls'
-        for _ in range(2):
-            result = subprocess.run(['sh', str(script), str(output)], capture_output=True, timeout=40)
-            require(result.returncode == 0, 'Local certificate creation/reuse failed.')
-            hashes = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in output.iterdir()}
-            if _ == 0:
-                original = hashes
-            else:
-                require(hashes == original, 'Reusing a valid certificate pair must not replace it.')
-        verified = subprocess.run(['openssl', 'verify', '-CAfile', str(output / 'ca.crt'),
-                                   '-verify_hostname', 'localhost', str(output / 'edge.crt')],
-                                  capture_output=True, timeout=10)
-        require(verified.returncode == 0, 'Leaf certificate must chain to its local CA for localhost.')
+        base = Path(directory)
+
+        def snapshot(folder):
+            return {p.name: (hashlib.sha256(p.read_bytes()).hexdigest(), p.stat().st_mode & 0o777)
+                    for p in folder.iterdir() if p.is_file()}
+
+        def launch(output, env=None):
+            return subprocess.run(['sh', str(script), str(output)], capture_output=True,
+                                  env=env, timeout=180)
+
+        # Prove a failed container cannot fall back to host OpenSSL, sudo,
+        # package installation, or host/browser trust-store changes.
+        tools = base / 'fake-tools'
+        tools.mkdir()
+        calls, forbidden = base / 'docker-calls.jsonl', base / 'forbidden-call'
+        fake = tools / 'docker'
+        fake.write_text(f'#!{sys.executable}\n'
+                        'import json, os, sys\n'
+                        'with open(os.environ["TLS_CHECK_CALLS"], "a") as log:\n'
+                        '    log.write(json.dumps(sys.argv[1:]) + "\\n")\n'
+                        'sys.exit(42)\n')
+        fake.chmod(0o700)
+        blocked = (f'#!{sys.executable}\n'
+                   'import os, sys\n'
+                   'with open(os.environ["TLS_CHECK_FORBIDDEN"], "a") as log:\n'
+                   '    log.write(sys.argv[0] + "\\n")\n'
+                   'sys.exit(43)\n')
+        for name in ('openssl', 'sudo', 'apt', 'apt-get', 'apk', 'dnf', 'yum',
+                     'certutil', 'update-ca-certificates', 'update-ca-trust', 'trust', 'security'):
+            target = tools / name
+            target.write_text(blocked)
+            target.chmod(0o700)
+        environment = dict(os.environ, PATH=str(tools) + os.pathsep + os.environ.get('PATH', ''),
+                           TLS_CHECK_CALLS=str(calls), TLS_CHECK_FORBIDDEN=str(forbidden))
+
+        def option(arguments, flag):
+            for index, argument in enumerate(arguments):
+                if argument == flag:
+                    return arguments[index + 1] if index + 1 < len(arguments) else None
+                if argument.startswith(flag + '='):
+                    return argument.split('=', 1)[1]
+            return None
+
+        # Both creation and reuse must propagate container failure without
+        # changing certificate files. Paths include spaces deliberately.
+        for existing in (False, True):
+            output = base / ('existing state' if existing else 'failed creation')
+            if existing:
+                output.mkdir()
+                (output / 'edge.key').write_text('test-only-preserved-marker')
+            before = snapshot(output) if existing else {}
+            result = launch(output, environment)
+            require(result.returncode != 0, 'Certificate container failure must propagate to the caller.')
+            require(not forbidden.exists(), 'Certificate setup must not run host crypto, sudo, or trust installers.')
+            require(snapshot(output) == before,
+                    'Failed certificate work must preserve existing files and leave new directories empty.')
+            arguments = json.loads(calls.read_text().splitlines()[-1])
+            require(arguments and arguments[0] == 'run' and '--rm' in arguments and '-i' in arguments,
+                    'Certificates must use a disposable Docker run with the generator passed through stdin.')
+            require(option(arguments, '--network') == 'none'
+                    and option(arguments, '--cap-drop') == 'ALL'
+                    and option(arguments, '--security-opt') == 'no-new-privileges:true'
+                    and option(arguments, '--user') == f'{os.getuid()}:{os.getgid()}'
+                    and '--privileged' not in arguments and option(arguments, '--cap-add') is None,
+                    'Certificate containers must be isolated and use the invoking host UID/GID.')
+            mounts = [argument for argument in arguments if argument.startswith('type=bind,')]
+            require(len(mounts) == 1 and 'readonly' not in mounts[0],
+                    'Certificate containers must mount only the certificate directory, read-write.')
+            mount = dict(part.split('=', 1) for part in mounts[0].split(',') if '=' in part)
+            require(mount.get('src', mount.get('source')) == str(output)
+                    and mount.get('dst', mount.get('target')) == '/certificates',
+                    'The certificate mount must expose only the requested output directory.')
+        image = next((argument for argument in arguments if '@sha256:' in argument), '')
+        digest = image.rpartition('@sha256:')[2]
+        require(len(digest) == 64 and all(c in '0123456789abcdef' for c in digest),
+                'Certificate generation requires a digest-pinned image.')
+
+        output = base / 'valid state with spaces'
+        result = launch(output)
+        require(result.returncode == 0, 'Containerized certificate creation failed.')
+        original = snapshot(output)
+        require(set(original) == {'ca.crt', 'ca.key', 'edge.crt', 'edge.key'},
+                'TLS generation must publish only the expected certificate and key files.')
+        result = launch(output)
+        require(result.returncode == 0 and snapshot(output) == original,
+                'Reusing valid certificates must preserve their bytes and permissions.')
         require(output.stat().st_mode & 0o777 == 0o700, 'TLS directory must be private.')
-        require((output / 'ca.key').stat().st_mode & 0o777 == 0o600, 'CA key must be private.')
-        invalid = Path(directory) / 'incomplete'
+        for name, mode in [('ca.key', 0o600), ('ca.crt', 0o644), ('edge.crt', 0o644), ('edge.key', 0o644)]:
+            path = output / name
+            require(path.stat().st_mode & 0o777 == mode, 'Unexpected TLS file permissions: ' + name)
+            require(path.stat().st_uid == os.getuid() and path.stat().st_gid == os.getgid(),
+                    'Generated TLS files must belong to the invoking host user: ' + name)
+
+        # Verification uses the same pinned image, so the checker also needs
+        # neither a host OpenSSL installation nor system certificate changes.
+        for identity in (['-verify_hostname', 'localhost'], ['-verify_ip', '127.0.0.1']):
+            command = ['docker', 'run', '--rm', '--network', 'none', '--cap-drop', 'ALL',
+                       '--security-opt', 'no-new-privileges:true', '--user', f'{os.getuid()}:{os.getgid()}',
+                       '--mount', f'type=bind,src={output},dst=/certificates,readonly',
+                       '--entrypoint', 'openssl', image, 'verify', '-CAfile', '/certificates/ca.crt',
+                       '-purpose', 'sslserver'] + identity + ['/certificates/edge.crt']
+            verified = subprocess.run(command, capture_output=True, timeout=60)
+            require(verified.returncode == 0, 'Leaf certificate must chain to its local CA for localhost and loopback.')
+
+        invalid = base / 'incomplete'
         invalid.mkdir()
         marker = invalid / 'edge.key'
         marker.write_text('test-only-existing-file')
-        result = subprocess.run(['sh', str(script), str(invalid)], capture_output=True, timeout=10)
-        require(result.returncode != 0 and marker.read_text() == 'test-only-existing-file',
+        before = snapshot(invalid)
+        result = launch(invalid)
+        require(result.returncode != 0 and snapshot(invalid) == before,
                 'Incomplete existing TLS state must be rejected without replacement.')
+        corrupted = base / 'invalid complete state'
+        shutil.copytree(output, corrupted)
+        (corrupted / 'edge.crt').write_text('test-only-invalid-certificate')
+        before = snapshot(corrupted)
+        result = launch(corrupted)
+        require(result.returncode != 0 and snapshot(corrupted) == before,
+                'Invalid complete TLS state must be rejected without replacement.')
+        for key, replacement in [('ca.key', 'edge.key'), ('edge.key', 'ca.key')]:
+            mismatched = base / ('mismatched-' + key)
+            shutil.copytree(output, mismatched)
+            shutil.copyfile(output / replacement, mismatched / key)
+            before = snapshot(mismatched)
+            result = launch(mismatched)
+            require(result.returncode != 0 and snapshot(mismatched) == before,
+                    'Mismatched certificate keys must be rejected without replacement: ' + key)
 
 
 def main():
@@ -312,12 +415,12 @@ def main():
     data = model()
     check_model(data)
     proxy_checks = check_proxy_regressions(data)
-    metadata_checks = check_metadata_regressions(data)
+    cadvisor_checks = check_cadvisor_regressions(data)
     check_monitoring()
     if not args.skip_tls_generation:
         check_tls()
     print(f'Monitoring/cybersecurity configuration checks passed ({proxy_checks} proxy trust checks, '
-          f'{metadata_checks} metadata isolation checks); '
+          f'{cadvisor_checks} native cAdvisor checks); '
           'no runtime credentials or containers changed.')
 
 

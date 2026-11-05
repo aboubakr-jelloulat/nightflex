@@ -26,8 +26,8 @@ services:
   waf:
     image: ghcr.io/coreruleset/modsecurity-crs:4.30.0-nginx-202610180210@sha256:7698c48a41a43138ae317feeec964d1515b861cc1d9e50617bc1cdfe9f314e1d
     restart: unless-stopped
-    env_file: ../waf/waf.env
-    cap_drop: [ALL]
+    env_file: ../waf/.env
+    user: "101:101"
     security_opt: ["no-new-privileges:true"]
     ports:
       - "127.0.0.1:8080:8080"
