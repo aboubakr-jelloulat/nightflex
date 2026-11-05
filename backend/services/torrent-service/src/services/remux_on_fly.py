@@ -4,16 +4,26 @@ from pathlib import Path
 
 _remux_slots = asyncio.Semaphore(10)
 _transcode_slots = asyncio.Semaphore(5)
+_probe_slots = asyncio.Semaphore(10)
+FFPROBE_TIMEOUT_SECONDS = 5
 
 
 async def _video_codec(video_path: Path) -> str:
-    probe = await asyncio.create_subprocess_exec(
-        "ffprobe", "-v", "error", "-select_streams", "v:0",
-        "-show_entries", "stream=codec_name",
-        "-of", "default=noprint_wrappers=1:nokey=1", str(video_path),
-        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
-    )
-    output, _ = await probe.communicate()
+    async with _probe_slots:
+        probe = await asyncio.create_subprocess_exec(
+            "ffprobe", "-v", "error", "-select_streams", "v:0",
+            "-show_entries", "stream=codec_name",
+            "-of", "default=noprint_wrappers=1:nokey=1", str(video_path),
+            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
+        )
+        try:
+            output, _ = await asyncio.wait_for(
+                probe.communicate(), timeout=FFPROBE_TIMEOUT_SECONDS)
+        except (TimeoutError, asyncio.CancelledError):
+            if probe.returncode is None:
+                probe.kill()
+            await probe.wait()
+            raise
     return output.decode().strip()
 
 
@@ -74,4 +84,3 @@ async def mkv_to_fmp4_stream(video_path: Path) -> AsyncIterator[bytes]:
         # faststart : moves the 'moov' atom to the start of the file, which allows playback to start before the entire file is downloaded.
     # -f mp4 : specifies the output format as MP4
     # pipe:1 : normally, FFmpeg writes to a file,(pipe:1) sends the output bytes to Python instead of saving them to a destination file.
-
