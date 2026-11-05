@@ -8,224 +8,46 @@ Nightflex is a video-streaming website that allows users to search for and watch
 
 ## Instructions
 
-This deployment integrates team `main` at
-`71a3862a03fddcf4177997624345e3390b2d1aa2` with the monitoring and cybersecurity
-module. Use the root Makefile so the base, monitoring, cybersecurity and Vault
-Compose files are combined consistently.
+Run Nightflex with Docker Compose through the root Makefile. You need Docker
+Engine/Compose v2, Python 3, OpenSSL, Make, and private TMDB, SMTP and OAuth
+credentials.
 
-### Prerequisites
-
-- Docker Engine and Docker Compose v2 with support for `!reset`
-- Python 3, OpenSSL and Make
-- A TMDB access token
-- SMTP credentials for email features
-- OAuth credentials for the providers you want to enable
-- Enough free disk space for image builds, database writes and logs
-
-### One-time setup for a new installation
-
-1. Prepare the auth configuration:
+1. Create the local configuration files and add the required secret files to
+   `infrastructure/secrets/`:
 
    ```bash
    cp backend/services/auth-service/.env.example backend/services/auth-service/.env
-   ```
-
-2. Fill in `backend/services/auth-service/.env`. Configure the database, SMTP, frontend URL, OAuth providers, and 2FA settings for your environment.
-
-3. Create `infrastructure/secrets/` and add the files used by Docker Compose:
-   Configure its database, SMTP, OAuth and email-verification settings. Use
-   `https://localhost:8443` for the local frontend URL and matching provider
-   callback/origin settings.
-
-2. Prepare the separate Grafana login:
-
-   ```bash
    cp infrastructure/monitoring/.env.example infrastructure/monitoring/.env
    ```
 
-   Replace the placeholders privately. Grafana signup and anonymous access are
-   disabled.
+   Set `https://localhost:8443` as the local frontend URL and OAuth callback.
+   Never commit `.env` files, secrets, certificates, Vault data or recovery keys.
 
-3. Create `infrastructure/secrets/` and supply the team's existing private inputs:
-
-   ```text
-   tmdb_access_token.txt                 redis_password.txt
-   postgres_password.txt                 social_app_password.txt
-   auth_jwt_secret.txt                   auth_db_password.txt
-   auth_smtp_password.txt                google_client_secret.txt
-   google_token_encryption_key.txt       facebook_client_secret.txt
-   intra42_client_secret.txt             two_factor_enrollment_secret_key.txt
-   two_factor_keys_local.txt             social_db_root_password.txt
-   ```
-
-   Keep environment values, secret files and operator material out of Git. Keep
-   existing private inputs when upgrading an initialized installation.
-   `social_db_root_password.txt` remains an input of the existing Vault runtime
-   document for compatibility; PostgreSQL does not use it.
-
-4. Create and trust the local certificate authority:
+2. Create the local certificate authority, then trust
+   `infrastructure/cybersec/tls/ca.crt` in your browser:
 
    ```bash
    make certs
    ```
 
-   Trust `infrastructure/cybersec/tls/ca.crt` in the browser/client you actually
-   use. Browsers must trust it for the stream-authentication service worker;
-   bypassing a certificate warning is not a replacement for CA trust. Do not
-   share the CA private key. Valid existing certificates are reused on later
-   starts, so this trust step is normally done once. Incomplete, invalid or
-   near-expiry existing state is rejected without overwriting working files.
-
-5. Initialize Vault only if this is a **new, uninitialized Vault**:
+3. Validate and start the project:
 
    ```bash
-   make vault-up
-   make vault-status
-   make vault-init
-   make vault-unseal
-   make vault-login
-   make vault-bootstrap
-   make vault-import
-   make vault-token
-   make vault-logout
+   make config
+   make all
    ```
 
-   Check status before initialization. Never run `vault-init` to repair an
-   existing installation. Initialization output and the restricted reader are
-   saved privately; protect them and do not commit them. `vault-import` imports
-   the prepared inputs into the runtime document. Export validates and stages
-   the expected files; replacement is atomic per file, not across the whole set.
+   `make all` prepares a new Vault automatically and reuses an existing Vault.
+   Do not delete or reinitialize Vault data to repair an existing installation.
 
-### Daily startup and an existing installation
+Open the app at [https://localhost:8443](https://localhost:8443), HTTP at
+[http://localhost:8080](http://localhost:8080) (redirects to HTTPS), and Grafana
+at [https://localhost:8443/grafana/](https://localhost:8443/grafana/).
 
-Preserve existing Vault data, initialization material and private inputs. Start
-Vault if it is stopped and check its status:
-
-```bash
-make vault-up
-make vault-status
-```
-
-Unseal with `make vault-unseal` **only when sealed**. If the restricted reader has
-expired, run `make vault-login`, `make vault-token`, then `make vault-logout`.
-Do not repeat initialization, bootstrap or import as a normal daily step.
-
-Then start the full deployment:
-
-```bash
-make config
-make all
-```
-
-`make all` reuses valid certificates, exports Vault inputs and recreates the
-application consumers. It leaves Vault running so it is not sealed again.
-
-- Application: [https://localhost:8443](https://localhost:8443)
-- HTTP entry: [http://localhost:8080](http://localhost:8080), redirected to HTTPS
-- Grafana: [https://localhost:8443/grafana/](https://localhost:8443/grafana/)
-
-Useful commands:
-
-```bash
-make stop     # Stop consumers while keeping Vault available
-make restart  # Restart consumers
-make clean    # Bring the stack down while retaining named volumes
-```
-
-Stopping Vault seals it again. Review optional local Compose overrides before
-use. Upstream auth startup runs database migrations: back up existing databases
-and review new migrations before starting a newer version. Changing source
-files alone does not undo a migration.
-
-### Local checks
-
-```bash
-make check
-sh scripts/check-alerts.sh
-python3 infrastructure/monitoring/container-metadata/check_collector.py
-```
-
-These credential-free module checks validate Compose/TLS boundaries, proxy and
-collector isolation, alert firing/recovery and collector input handling. CI
-runs them; they do not substitute for peer application acceptance tests.
-
-After building and starting this source version:
-
-```bash
-python3 scripts/security-smoke.py --output /tmp/nightflex-edge-checks.json
-```
-
-The smoke script uses the local CA and checks the gateway boundary. It does not
-create accounts, send real email or start downloads, and does not certify all
-application logic or peer torrent-source validation.
-
-## Monitoring and security deployment
-
-- WAF: `http://localhost:8080` redirects to `https://localhost:8443`.
-- Traefik accepts traffic from the WAF on the private edge network. File routing
-  clears client identity headers and applies forward authentication to protected
-  API prefixes. Public catalogue routes remain public.
-- Database/cache networks are separate from the edge. Exporters, application
-  metrics and Grafana access have separate private monitoring networks.
-- Discovery, social and torrent trust forwarded scheme information only from
-  Traefik at its fixed application-network address. This keeps authenticated
-  redirects on HTTPS without trusting client-supplied forwarding headers.
-- Docker limits the torrent container to 2 CPUs, 2 GiB and 128 processes by
-  default; CPU/memory limits can be set with `TORRENT_CPUS` and
-  `TORRENT_MEMORY_LIMIT`. These are infrastructure limits, not changes to
-  upstream torrent admission or download logic.
-- Grafana: `https://localhost:8443/grafana/`, with its own login. Signup and
-  anonymous access are disabled. Use a private `infrastructure/monitoring/.env`;
-  `.env.example` contains placeholder input names only.
-- Prometheus scrapes itself, node-exporter, cAdvisor, discovery and torrent.
-  Existing `/livez` probes are excluded by the upstream application wrappers.
-  The dashboard contains eight panels; HTTP duration is a mean. `TargetDown`,
-  `HostMemoryHigh` and `ContainerMetadataUnavailable` rules are provisioned.
-  External notification delivery
-  is not configured by this module.
-- Vault stores one restricted runtime document and exports the existing input
-  file interfaces. Applications do not need a new Vault SDK. Its API is HTTP
-  on an isolated internal network; storage uses encrypted Raft persistence.
-
-cAdvisor runs as an unprivileged user with read-only sysfs access and reads
-container CPU/memory counters from host cgroups. It has no Docker socket, host
-root or Docker-data mounts. A separate networkless collector reads only the
-container list through the Docker socket and writes allowlisted ID/name/Compose
-labels to a textfile volume. Node-exporter reads that volume, and the dashboard
-joins those labels to cAdvisor counters. The collector remains a trusted Docker
-component: its socket mount grants daemon authority even when mounted read-only.
-Node-exporter retains its read-only host mount for host metrics. Host/Docker
-administrators control the deployment. The container panels require the tested
-Linux systemd cgroup layout (`/system.slice/docker-<id>.scope`).
-cAdvisor uses a fixed sampling interval so idle containers remain visible in
-short CPU-rate charts; stale or failed name collection suppresses the joins.
-
-### Recovery and maintenance
-
-Unseal shares disclosed in chat, logs or screenshots require a controlled
-`vault operator rekey` operation; renewing the reader token does not replace
-them. Take a Raft snapshot, request verification, save the replacement shares
-privately before completing verification, and retain historical shares with
-their corresponding backups. Separately revoke any tokens that were exposed.
-Keep current replacement shares in a separate ignored recovery record, such as
-`infrastructure/cybersec/private/vault-current-recovery.json`. After a rekey,
-use the current record to unseal; original `vault-init.json` shares belong to
-historical backups. Its separate administrator token may still be active.
-Do not commit or attach either file.
-
-For an existing installation, preserve its data and initialization material.
-The retained Vault input schema includes an unused legacy social-root-password
-input for compatibility; it is not mounted into the upstream social database.
-Do not reinitialize or delete Vault storage as a recovery shortcut.
-
-A real deployment hostname requires its own certificate and matching
-origin/OAuth settings. Certificate renewal is a deliberate operator procedure;
-never automatically delete working keys on startup. External alert notification
-delivery and disk-space alerts are not configured by this module.
-
-Local runtime inputs, exported secrets, certificates, Vault data and private
-operator material are excluded from Git. Review the public diff before a push;
-older audit reports do not prove that peer application fixes are present.
+Useful commands: `make stop`, `make restart`, and `make check`. `make clean`
+removes the stack and its volumes.
+The stack includes Vault for secrets, Traefik/WAF for HTTPS routing, and
+Prometheus/Grafana for monitoring.
 
 ## Team Information
 
