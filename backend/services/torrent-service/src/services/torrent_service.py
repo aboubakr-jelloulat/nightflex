@@ -26,7 +26,7 @@ from infrastructure.db.repository import (
 	mark_streamable,
 	touch_last_accessed,
 )
-from src.core.config import DOWNLOAD_PATH, STREAM_PROGRESS
+from src.core.config import DOWNLOAD_PATH, JOB_LIMITS, STREAM_PROGRESS
 from src.core.job_store import all_jobs, get_handle, get_job, remove_handle, save_job, set_handle
 from src.schemas.torrent import TorrentPayload
 
@@ -38,6 +38,8 @@ torrent_session = lt.session({
 })
 torrent_session.listen_on(6881, 6891)
 start_lock = asyncio.Lock()
+download_slots = asyncio.Semaphore(JOB_LIMITS)
+download_executor = ThreadPoolExecutor(max_workers=JOB_LIMITS, thread_name_prefix="torrent")
 
 STALE_AFTER_DAYS = 30
 MP4_START_BYTES = 10 * 1024 * 1024
@@ -174,6 +176,7 @@ async def _start_torrent(payload: TorrentPayload, background_tasks: BackgroundTa
 	job_id = str(uuid4())
 	initial_job = build_queued_job(job_id, payload)
 	save_job(job_id, initial_job)
+	print(f"job {job_id}: status queued, progress 0% (waiting for a download slot)")
 	background_tasks.add_task(run_download, job_id, payload, tmdb_id_int)
 
 	return initial_job
@@ -371,18 +374,28 @@ async def cleanup_stale_movies() -> list[int]: # this well delete the movie and 
 	return removed
 
 
+def _run_download_worker(loop, job_id: str, payload: TorrentPayload, job: dict, tmdb_id: int) -> None:
+	completed = False
+	try:
+		_download_torrent_sync(loop, job_id, payload, job, tmdb_id)
+		completed = True
+	finally:
+		handle = get_handle(job_id)
+		if handle is not None and handle.is_valid():
+			handle.pause()
+
+			if not completed:
+				torrent_session.remove_torrent(handle)
+				remove_handle(job_id)
+
 async def run_download(job_id: str, payload: TorrentPayload, tmdb_id: int):
 	job = get_job(job_id)
 	if not job:
 		return
 	try:
 		loop = asyncio.get_running_loop()
-		# Each download gets a worker immediately, without a shared concurrency cap.
-		download_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix=f"torrent-{job_id}")
-		try:
-			await loop.run_in_executor(download_executor, _download_torrent_sync, loop, job_id, payload, job, tmdb_id)
-		finally:
-			download_executor.shutdown(wait=False)
+		async with download_slots:
+			await loop.run_in_executor(download_executor, _run_download_worker, loop, job_id, payload, job, tmdb_id)
 		print(f"job {job_id}: finished")
 	except httpx.HTTPStatusError as exc:
 		error_message = f"torrent_url returned HTTP {exc.response.status_code}: {exc.request.url}"
@@ -398,11 +411,3 @@ async def run_download(job_id: str, payload: TorrentPayload, tmdb_id: int):
 		async with AsyncSessionLocal() as db:
 			await mark_failed(db, tmdb_id=tmdb_id, error_message=error_message)
 		print(f"job {job_id}: failed - {error_message}")
-	finally:
-		# Retain the paused handle so an existing MP4 range reader stays valid.
-		handle = get_handle(job_id)
-		if handle is not None and handle.is_valid():
-			handle.pause()
-			if job.get("status") == "failed":
-				torrent_session.remove_torrent(handle)
-				remove_handle(job_id)

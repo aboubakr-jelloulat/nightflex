@@ -25,7 +25,7 @@ def cases():
     def add(name, path, expected, method="GET", headers=None, body=None):
         checks.append((name, path, tuple(expected), method, headers or {}, body))
 
-    # Upstream's frontend redirects the root URL to /login.
+    # The frontend redirects the root URL to the public dashboard.
     add("homepage", "/", [200, 302])
     add("WAF health", "/healthz", [200])
     for path in ("/internal/validate", "/metrics", "/docs", "/redoc", "/openapi.json",

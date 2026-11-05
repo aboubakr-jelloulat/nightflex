@@ -60,7 +60,7 @@ def find_english_subtitle(job: dict) -> Path | None:
 
 async def wait_for_streamable_job(job_id: str) -> dict:
     """Wait without blocking the event loop until the existing job is playable."""
-    deadline = asyncio.get_running_loop().time() + WAIT_TIMEOUT
+    deadline = None
     while True:
         job = get_job(job_id)
         if not job:
@@ -69,6 +69,13 @@ async def wait_for_streamable_job(job_id: str) -> dict:
             raise HTTPException(500, f"Download failed: {job.get('error', 'unknown error')}")
         if job.get("streamable", False):
             return job
+
+        # Waiting for a download slot does not consume the playback-ready timeout.
+        if job.get("status") == "queued":
+            await asyncio.sleep(POLL_INTERVAL)
+            continue
+        if deadline is None:
+            deadline = asyncio.get_running_loop().time() + WAIT_TIMEOUT
 
         remaining = deadline - asyncio.get_running_loop().time()
         if remaining <= 0:
