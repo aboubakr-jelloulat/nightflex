@@ -20,8 +20,8 @@ interface AuthContextType {
 export const AuthContext = createContext<AuthContextType | null>(null);
 
 function clearLegacyStorage(): void {
-  try { sessionStorage.removeItem('nightflex:refresh-token'); } catch { /* Storage may be unavailable. */ }
-  try { localStorage.removeItem('refreshToken'); } catch { /* Storage may be unavailable. */ }
+  try { sessionStorage.removeItem('nightflex:refresh-token'); } catch {  }
+  try { localStorage.removeItem('refreshToken'); } catch {  }
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {

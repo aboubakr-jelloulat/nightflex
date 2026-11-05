@@ -15,6 +15,7 @@ export function ProfileDropdown() {
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const profileLinkRef = useRef<HTMLAnchorElement>(null);
+  const logoutRef = useRef<HTMLButtonElement>(null);
   const [position, setPosition] = useState({ left: 0, top: 0, maxHeight: 'calc(100dvh - 24px)' });
 
   const close = useCallback(() => setOpen(false), []);
@@ -122,10 +123,10 @@ export function ProfileDropdown() {
             const last = controls[controls.length - 1];
             if (event.shiftKey && document.activeElement === first) {
               event.preventDefault();
-              last.focus();
-            } else if (!event.shiftKey && document.activeElement === last) {
+              logoutRef.current?.focus();
+            } else if (event.key === 'Tab' && !event.shiftKey && event.target === logoutRef.current) {
               event.preventDefault();
-              first.focus();
+              profileLinkRef.current?.focus();
             }
           }}
         >
@@ -147,7 +148,7 @@ export function ProfileDropdown() {
             ref={profileLinkRef}
             to="/profile"
             onClick={close}
-            className="flex items-center gap-3 w-full px-2 py-3 rounded-lg text-[15px] text-[#9A9AA0] hover:text-[#F5F5F5] transition-colors"
+            className="flex items-center gap-3 w-full px-2 py-3 rounded-lg text-[15px] text-[#9A9AA0] hover:text-[#F5F5F5] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white transition-colors"
           >
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-[#8A8A8E]">
               <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
@@ -157,9 +158,10 @@ export function ProfileDropdown() {
           </Link>
 
           <button
+            ref={logoutRef}
             type="button"
             onClick={handleLogout}
-            className="flex items-center gap-3 w-full px-2 py-3 rounded-lg text-[15px] text-[#9A9AA0] hover:text-[#E5342A] transition-colors cursor-pointer"
+            className="flex items-center gap-3 w-full px-2 py-3 rounded-lg text-[15px] text-[#9A9AA0] hover:text-[#E5342A] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white transition-colors cursor-pointer"
           >
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
               <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />

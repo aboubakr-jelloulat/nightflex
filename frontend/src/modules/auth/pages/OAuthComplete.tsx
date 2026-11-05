@@ -54,7 +54,6 @@ export function OAuthComplete({ provider }: { provider: OAuthProvider }) {
   useEffect(() => {
     if (isAuthenticated) return;
     let active = true;
-    // Share initialization and automatic completion across Strict Mode replays.
     pending.current ??= getOAuthSession(provider).then(async (session): Promise<Completion> =>
       session.mode !== 'sign_in' ? { step: 'password', session }
         : completed(await finishOAuthLogin(provider, session.csrf_token)));
@@ -125,15 +124,12 @@ export function OAuthComplete({ provider }: { provider: OAuthProvider }) {
   const session = state.session;
   const linking = session.mode === 'link_account';
   return <AuthLayout>
-    <h1 className="text-[28px] font-bold text-[#F5F5F5] mb-2">{linking ? `Connect ${providerName}` : 'Choose your Nightflex password'}</h1>
+    <h1 className="text-[28px] font-bold text-[#F5F5F5] mb-2">{linking ? `Connect ${providerName}` : 'Choose your password'}</h1>
     {error && <div className="my-4"><Alert variant="error">{error}</Alert></div>}
     {remaining > 0 && <p>Try again in {remaining}s.</p>}
     <form onSubmit={(event) => { void submit(event); }} className="space-y-4">
-      <p className="text-sm text-[#9A9AA0]">{linking
-        ? `An account already uses this email. Enter your Nightflex password to connect ${providerName}.`
-        : `Create a password for Nightflex. You can then sign in with ${providerName} or your Nightflex username and password.`}</p>
-      {!linking && <p id="password-requirements" className="text-sm text-[#9A9AA0]">Use 8–128 characters. Spaces and passphrases are welcome; avoid common passwords.</p>}
-      <Input label="Nightflex password" type={visible ? 'text' : 'password'} autoComplete={linking ? "current-password" : "new-password"} aria-describedby={linking ? undefined : "password-requirements"} required maxLength={128} value={password} disabled={busy} onChange={(e) => setPassword(e.target.value)} />
+      {linking && <p className="text-sm text-[#9A9AA0]">{`An account already uses this email. Enter your Nightflex password to connect ${providerName}.`}</p>}
+      <Input label="Nightflex password" type={visible ? 'text' : 'password'} autoComplete={linking ? "current-password" : "new-password"} required maxLength={128} value={password} disabled={busy} onChange={(e) => setPassword(e.target.value)} />
       {!linking && <Input label="Confirm Nightflex password" type={visible ? 'text' : 'password'} autoComplete="new-password" required maxLength={128} value={confirm} disabled={busy} onChange={(e) => setConfirm(e.target.value)} />}
       <label className="flex gap-2 text-sm text-[#9A9AA0]"><input type="checkbox" checked={visible} onChange={(e) => setVisible(e.target.checked)} />{linking ? 'Show password' : 'Show passwords'}</label>
       {session.mode === 'register' && <PolicyAgreement checked={policiesAccepted} error={policyError} disabled={busy}

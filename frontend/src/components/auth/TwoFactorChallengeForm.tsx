@@ -30,12 +30,13 @@ export function TwoFactorChallengeForm({ challenge, onVerified, onCancel }: {
     setError(err instanceof Error ? err.message : 'Verification failed. Try again.');
   }
   async function resend() {
-    if (submitting.current || terminal || cooldown) return;
+    if (submitting.current || terminal || cooldown) return false;
     submitting.current = true; setBusy(true); setError(null);
     try {
       const next = await resendLoginChallenge(current);
       if (mounted.current) { setCurrent({ ...current, ...next }); setProof(emptyProof('email_code')); }
-    } catch (err) { failure(err); }
+      return true;
+    } catch (err) { failure(err); return false; }
     finally { submitting.current = false; if (mounted.current) setBusy(false); }
   }
   const remaining = useExpiry(challenge.challenge_expires_in ?? challenge.expires_in);
@@ -58,7 +59,6 @@ export function TwoFactorChallengeForm({ challenge, onVerified, onCancel }: {
   function cancel() {
     if (submitting.current) return;
     submitting.current = true;
-    // Leaving a stale challenge never depends on cleanup succeeding.
     void cancelLoginChallenge(current).catch(() => {});
     mounted.current = false; setProof(emptyProof()); onCancel();
   }
@@ -72,7 +72,7 @@ export function TwoFactorChallengeForm({ challenge, onVerified, onCancel }: {
       : terminal || !remaining ? <Alert variant="error">Verification expired. Start a new sign-in.</Alert> : <>
       <p className="text-xs text-[#9A9AA0]">Expires in {Math.floor(remaining / 60)}:{String(remaining % 60).padStart(2, '0')}</p>
       <form onSubmit={(event) => { void submit(event); }} className="space-y-4">
-        <EmailCodeInput key={`${current.challenge_token}:${current.generation ?? 0}`} value={proof} onChange={setProof} disabled={busy || cooldown > 0}
+        <EmailCodeInput key={current.challenge_token} value={proof} onChange={setProof} disabled={busy || cooldown > 0}
           challenge={{ expires_in: current.expires_in,
             challenge_expires_in: current.challenge_expires_in ?? current.expires_in, masked_email: current.masked_email ?? '',
             resend_after: current.resend_after ?? 0, generation: current.generation ?? 0 }}

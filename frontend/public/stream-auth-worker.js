@@ -75,9 +75,6 @@ async function requestRefreshFromPage(clientId) {
 function authorizedStreamRequest(request, accessToken) {
   const headers = new Headers(request.headers);
   headers.set('Authorization', `Bearer ${accessToken}`);
-  // Native media requests use `no-cors`; cloning that request preserves its
-  // restricted header guard and silently drops Authorization. This route is
-  // same-origin by design, so recreate it with a same-origin request guard.
   return new Request(request.url, {
     method: request.method,
     headers,
@@ -127,13 +124,8 @@ async function refreshStreamToken(clientId, rejectedToken) {
   if (activeRefresh) return activeRefresh;
 
   const refresh = (async () => {
-    // A normal apiFetch may have renewed the page while this 401 was in
-    // flight. Reuse that token rather than rotating the refresh cookie again.
     const currentToken = await replacementTokenFromPage(clientId, rejectedToken);
     if (currentToken) return currentToken;
-
-    // The page owns refresh-token rotation.  That keeps AuthContext, normal
-    // API requests, and the media worker on one current access token.
     const accessToken = await requestRefreshFromPage(clientId);
     if (!accessToken || !isSameAccountToken(accessToken, rejectedToken)) return null;
     accessTokensByClient.set(clientId, accessToken);
@@ -151,17 +143,10 @@ self.addEventListener('fetch', (event) => {
       || (!url.pathname.startsWith('/api/v1/stream/watch/') && !url.pathname.startsWith('/api/v1/stream/subtitles/'))) return;
   event.respondWith((async () => {
     const clientId = event.clientId || event.resultingClientId;
-    // Worker globals disappear whenever the browser stops the worker. Request
-    // the in-memory token from the owning page in that case; keeping tokens per
-    // client also prevents one signed-in tab from authorizing another tab.
     const accessToken = accessTokensByClient.get(clientId) ?? await requestToken(clientId);
     if (!accessToken) return fetch(event.request);
     const response = await fetch(authorizedStreamRequest(event.request, accessToken));
     if (response.status !== 401) return response;
-
-    // Video range requests bypass apiFetch. Refresh once per client (several
-    // ranges can arrive at once), retain the replacement only in worker
-    // memory, then replay the original request with the new bearer token.
     const refreshedToken = await refreshStreamToken(clientId, accessToken);
     return refreshedToken
       ? fetch(authorizedStreamRequest(event.request, refreshedToken))

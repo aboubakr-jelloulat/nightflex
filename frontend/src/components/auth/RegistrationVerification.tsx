@@ -84,7 +84,6 @@ export function RegistrationVerification({ session, onVerified, onBack, operatio
       await operations.cancel(current.csrf_token);
       onBack(destination, undefined, current.registration);
     } catch (err) {
-      // Fetch the current draft, but never automatically cancel its new CSRF token.
       await recover(err);
     } finally { submitting.current = false; setBusy(false); }
   }
@@ -105,15 +104,17 @@ export function RegistrationVerification({ session, onVerified, onBack, operatio
       Refresh registration
     </Button>}
     <form onSubmit={(event) => { void submit(event); }} className="space-y-4">
-      <EmailCodeInput key={`${current.csrf_token}:${current.generation}`} challenge={current} receivedAt={receivedAt}
+      <EmailCodeInput key={current.csrf_token} challenge={current} receivedAt={receivedAt}
         value={proof} onChange={setProof} disabled={busy || needsRefresh || terminal || retryRemaining > 0}
         onResend={async () => {
-          if (submitting.current || needsRefresh || terminal || retryRemaining > 0) return;
+          if (submitting.current || needsRefresh || terminal || retryRemaining > 0) return false;
           submitting.current = true; setBusy(true); setError(null);
           try {
             applySession(await operations.resend(current.csrf_token));
+            return true;
           } catch (err) {
             await recover(err);
+            return false;
           } finally { submitting.current = false; setBusy(false); }
         }} />
       <Button type="submit" isLoading={busy} disabled={busy || needsRefresh || terminal || retryRemaining > 0 || !lifetime || !/^\d{6}$/.test(proof.code.trim())} className="w-full">

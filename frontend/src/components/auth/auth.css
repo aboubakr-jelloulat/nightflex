@@ -1,4 +1,4 @@
-/* Auth/account styles are scoped to the page shell. */
+
 .auth-page { position: relative; isolation: isolate; display: flex; flex: 1; flex-direction: column; padding: 40px 16px; background: #101113; }
 .auth-page::before { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none; background-image: linear-gradient(#ffffff04 1px, transparent 1px), linear-gradient(90deg, #ffffff04 1px, transparent 1px); background-size: 96px 96px; }
 .auth-panel { width: 100%; max-width: 420px; margin: auto; padding: 28px 24px; border: 1px solid #343438; background: #141416; min-width: 0; }

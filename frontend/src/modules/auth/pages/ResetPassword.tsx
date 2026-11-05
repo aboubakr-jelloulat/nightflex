@@ -14,7 +14,6 @@ export function ResetPassword() {
   const location = useLocation();
   const navigate = useNavigate();
   const { isAuthenticated } = useAuth();
-  // Query support preserves already-delivered links during deployment; new mail uses fragments.
   const [token, setToken] = useState(() => new URLSearchParams(location.hash.slice(1)).get('token')
     ?? new URLSearchParams(location.search).get('token') ?? '');
   const [password, setPassword] = useState('');
@@ -77,7 +76,6 @@ export function ResetPassword() {
     try {
       await resetPassword(token, password);
       setDone(true); setPassword(''); setConfirmPassword(''); setToken('');
-      // Non-secret success state survives the profile subtree remount when auth is cleared.
       navigate('/reset-password', { replace: true, state: { passwordResetComplete: true } });
       await checkSession();
     } catch (err) {
