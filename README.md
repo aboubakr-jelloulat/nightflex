@@ -15,14 +15,25 @@ Compose files are combined consistently.
 
 ### Prerequisites
 
-- Docker Engine and Docker Compose v2 with support for `!reset`
-- Python 3, OpenSSL and Make
+Linux is the primary deployment target.
+
+- Docker Engine or Docker Desktop, with Docker Compose v2 supporting `!reset`
+- Python 3 and Make
 - A TMDB access token
 - SMTP credentials for email features
 - OAuth credentials for the providers you want to enable
 - Enough free disk space for image builds, database writes and logs
 
 ### One-time setup for a new installation
+
+Prepare the local WAF configuration:
+
+```bash
+cp infrastructure/waf/.env.example infrastructure/waf/.env
+```
+
+This ignored `.env` contains nonsecret WAF settings. It is separate from the
+17 Vault-managed runtime input files.
 
 1. Prepare the auth configuration:
 
@@ -32,12 +43,10 @@ Compose files are combined consistently.
 
 2. Fill in `backend/services/auth-service/.env`. Configure the database, SMTP, frontend URL, OAuth providers, and 2FA settings for your environment.
 
-3. Create `infrastructure/secrets/` and add the files used by Docker Compose:
-   Configure its database, SMTP, OAuth and email-verification settings. Use
-   `https://localhost:8443` for the local frontend URL and matching provider
+   Use `https://localhost:8443` for the local frontend URL and matching provider
    callback/origin settings.
 
-2. Prepare the separate Grafana login:
+3. Prepare the separate Grafana login:
 
    ```bash
    cp infrastructure/monitoring/.env.example infrastructure/monitoring/.env
@@ -46,7 +55,7 @@ Compose files are combined consistently.
    Replace the placeholders privately. Grafana signup and anonymous access are
    disabled.
 
-3. Create `infrastructure/secrets/` and supply the team's existing private inputs:
+4. Create `infrastructure/secrets/` and supply the team's existing private inputs:
 
    ```text
    tmdb_access_token.txt                 redis_password.txt
@@ -56,6 +65,7 @@ Compose files are combined consistently.
    google_token_encryption_key.txt       facebook_client_secret.txt
    intra42_client_secret.txt             two_factor_enrollment_secret_key.txt
    two_factor_keys_local.txt             social_db_root_password.txt
+   auth_csrf_secret.txt
    ```
 
    Keep environment values, secret files and operator material out of Git. Keep
@@ -63,62 +73,80 @@ Compose files are combined consistently.
    `social_db_root_password.txt` remains an input of the existing Vault runtime
    document for compatibility; PostgreSQL does not use it.
 
-4. Create and trust the local certificate authority:
+5. Generate the local TLS certificates:
 
    ```bash
    make certs
    ```
 
-   Trust `infrastructure/cybersec/tls/ca.crt` in the browser/client you actually
-   use. Browsers must trust it for the stream-authentication service worker;
-   bypassing a certificate warning is not a replacement for CA trust. Do not
-   share the CA private key. Valid existing certificates are reused on later
-   starts, so this trust step is normally done once. Incomplete, invalid or
-   near-expiry existing state is rejected without overwriting working files.
+   This runs OpenSSL in a one-shot Docker container using the pinned WAF image,
+   which Docker downloads if absent. Files are saved in the ignored
+   `infrastructure/cybersec/tls/` directory. Valid certificates are reused;
+   incomplete, invalid or expired state is rejected without replacing
+   working files. Docker must be running and able to bind-mount the project.
+   The command does not use `sudo`, install host packages or change trust stores.
 
-5. Initialize Vault only if this is a **new, uninitialized Vault**:
+   Run one certificate-generation command at a time. If the first generation
+   is interrupted, partial files are preserved for inspection; later runs
+   reject incomplete state instead of overwriting it.
+
+   Trust `infrastructure/cybersec/tls/ca.crt` manually in your browser/client.
+   On Linux, use the certificate authority settings supported by your browser
+   or client. Installing the CA into the system-wide trust store is optional
+   and may require administrator privileges.
+
+   On macOS, import it into your **login** keychain using Keychain Access, then
+   review its **Trust** settings for SSL. See Apple's
+   [import instructions](https://support.apple.com/guide/keychain-access/kyca35961/mac)
+   and [certificate trust settings](https://support.apple.com/guide/keychain-access/kyca11871/mac).
+   School policies may restrict these changes or require administrator approval.
+
+   Browsers must trust the CA for the stream-authentication service worker;
+   bypassing a certificate warning is not a replacement for CA trust. Import
+   only `ca.crt`, never a `.key` file. Keep the CA private key private. Trust
+   normally needs to be configured once while the same CA is reused.
+
+   After the stack is running, verify HTTPS without changing system trust:
 
    ```bash
-   make vault-up
-   make vault-status
-   make vault-init
-   make vault-unseal
-   make vault-login
-   make vault-bootstrap
-   make vault-import
-   make vault-token
-   make vault-logout
+   curl --cacert infrastructure/cybersec/tls/ca.crt https://localhost:8443/healthz
    ```
 
-   Check status before initialization. Never run `vault-init` to repair an
-   existing installation. Initialization output and the restricted reader are
-   saved privately; protect them and do not commit them. `vault-import` imports
-   the prepared inputs into the runtime document. Export validates and stages
-   the expected files; replacement is atomic per file, not across the whole set.
+6. Prepare Vault and start the deployment:
+
+   ```bash
+   make
+   ```
+
+   `make` reuses the certificates, starts Vault, initializes a genuinely new
+   store, unseals it, seeds the new Agent document from the 17 prepared inputs if absent,
+   configures the Agent AppRole, renders the stored inputs and starts the apps.
+   To prepare only Vault, use `make vault-ready`.
+
+   Setup stops if Vault is uninitialized while old recovery records exist.
+   Confirm or restore the intended storage before proceeding; do not delete
+   recovery records to bypass this check. Unseal keys are not a backup of the
+   stored secrets. Initialization output and AppRole credentials are saved privately;
+   protect them and do not commit them. Export replacement is atomic
+   per file, not across the whole set.
 
 ### Daily startup and an existing installation
 
-Preserve existing Vault data, initialization material and private inputs. Start
-Vault if it is stopped and check its status:
+Preserve existing Vault data, recovery material and private inputs, then run:
 
 ```bash
-make vault-up
-make vault-status
+make
 ```
 
-Unseal with `make vault-unseal` **only when sealed**. If the restricted reader has
-expired, run `make vault-login`, `make vault-token`, then `make vault-logout`.
-Do not repeat initialization, bootstrap or import as a normal daily step.
-
-Then start the full deployment:
-
-```bash
-make config
-make all
-```
-
-`make all` reuses valid certificates, exports Vault inputs and recreates the
-application consumers. It leaves Vault running so it is not sealed again.
+The bootstrap reuses the initialized store, uses the verified current
+recovery record after a rekey when present, and unseals if needed. It issues
+fresh AppRole credentials; Agent authenticates with them and renders the files. Local input edits are not imported automatically on later starts:
+startup exports the stored Vault values. To update stored values, use `make vault-import` before starting the apps.
+The bootstrap validates all 17 text inputs before a write. `make vault-check`
+is a quicker file-presence check.
+The temporary bootstrap container reads its operator credential privately;
+no interactive login is required. Agent receives RoleID/SecretID files only. `make vault-status` reports state and
+`make vault-shell` opens the container for advanced operator procedures.
 
 - Application: [https://localhost:8443](https://localhost:8443)
 - HTTP entry: [http://localhost:8080](http://localhost:8080), redirected to HTTPS
@@ -130,7 +158,13 @@ Useful commands:
 make stop     # Stop consumers while keeping Vault available
 make restart  # Restart consumers
 make clean    # Bring the stack down while retaining named volumes
+make fclean   # Remove the stack and named volumes, including databases and Vault
 ```
+
+`make fclean` keeps local `.env` files, secret inputs and recovery records on disk.
+The following startup will stop if its now-empty Vault volume conflicts with
+those retained recovery records. Restore the intended storage or explicitly
+prepare a separate fresh installation; `fclean` is not a Vault repair command.
 
 Stopping Vault seals it again. Review optional local Compose overrides before
 use. Upstream auth startup runs database migrations: back up existing databases
@@ -142,11 +176,10 @@ files alone does not undo a migration.
 ```bash
 make check
 sh scripts/check-alerts.sh
-python3 infrastructure/monitoring/container-metadata/check_collector.py
 ```
 
 These credential-free module checks validate Compose/TLS boundaries, proxy and
-collector isolation, alert firing/recovery and collector input handling. CI
+cAdvisor isolation and alert firing/recovery. CI
 runs them; they do not substitute for peer application acceptance tests.
 
 After building and starting this source version:
@@ -180,30 +213,36 @@ application logic or peer torrent-source validation.
 - Prometheus scrapes itself, node-exporter, cAdvisor, discovery and torrent.
   Existing `/livez` probes are excluded by the upstream application wrappers.
   The dashboard contains eight panels; HTTP duration is a mean. `TargetDown`,
-  `HostMemoryHigh` and `ContainerMetadataUnavailable` rules are provisioned.
+  `HostMemoryHigh` and `ContainerMetricsMissing` rules are provisioned.
   External notification delivery
   is not configured by this module.
-- Vault stores one restricted runtime document and exports the existing input
-  file interfaces. Applications do not need a new Vault SDK. Its API is HTTP
-  on an isolated internal network; storage uses encrypted Raft persistence.
+- Vault stores the flat `nightflex/agent-runtime` document and Agent renders
+  the existing 17 input files. No new backend SDK is needed. Its API is HTTP on
+  an isolated internal network; storage uses encrypted Raft persistence.
+  Bootstrap issues a 24-hour reusable SecretID each startup; Agent obtains a
+  one-hour read-only token. Older SecretIDs expire or can be revoked explicitly.
 
-cAdvisor runs as an unprivileged user with read-only sysfs access and reads
-container CPU/memory counters from host cgroups. It has no Docker socket, host
-root or Docker-data mounts. A separate networkless collector reads only the
-container list through the Docker socket and writes allowlisted ID/name/Compose
-labels to a textfile volume. Node-exporter reads that volume, and the dashboard
-joins those labels to cAdvisor counters. The collector remains a trusted Docker
-component: its socket mount grants daemon authority even when mounted read-only.
-Node-exporter retains its read-only host mount for host metrics. Host/Docker
-administrators control the deployment. The container panels require the tested
-Linux systemd cgroup layout (`/system.slice/docker-<id>.scope`).
-cAdvisor uses a fixed sampling interval so idle containers remain visible in
-short CPU-rate charts; stale or failed name collection suppresses the joins.
+cAdvisor reads Docker names and container CPU/memory metrics directly. Grafana
+uses its native `name` label; there is no custom Python metadata collector or
+textfile volume. Node-exporter supplies host metrics separately.
+
+cAdvisor connects to the Docker API as UID 0, drops all capabilities, uses a
+read-only root filesystem and stays on the private monitoring network. Its
+read-only Docker socket mount still grants Docker API authority. It mounts
+sysfs and the host root read-only for cgroups and Docker container discovery.
+This broader host access replaces the isolated helper design; no host ports,
+extra capabilities, devices or privileged mode are enabled.
+`ContainerMetricsMissing` detects a reachable cAdvisor without named memory
+metrics. It replaces the old helper-specific freshness alert.
 
 ### Recovery and maintenance
 
+Automatic local unsealing reads the matching key from the ignored private
+recovery record. AppRole authenticates Agent after unsealing; it is not a
+KMS/HSM auto-unseal provider. Keep recovery material private and backed up.
+
 Unseal shares disclosed in chat, logs or screenshots require a controlled
-`vault operator rekey` operation; renewing the reader token does not replace
+`vault operator rekey` operation; refreshing AppRole credentials does not replace
 them. Take a Raft snapshot, request verification, save the replacement shares
 privately before completing verification, and retain historical shares with
 their corresponding backups. Separately revoke any tokens that were exposed.
@@ -268,8 +307,8 @@ see auth database at: https://dbdiagram.io/d/Copy-of-Untitled-Diagram-6ae3cb6bed
 | Torrent Service | (achat fill in). | achat |
 | Streaming Service | Stream video to the browser while the remaining pieces download in the background. Support HTTP byte-range requests, allowing users to seek to any part of the video while it is still downloading. Serve MP4 files directly, convert MKV files to MP4 on the fly using FFmpeg, and stream them to the user. | ajelloul |
 | Social Service | Allow users to save movies to their watchlist, track watch history, and leave comments on movies. | ajelloul |
-| Security | Local CA/TLS, ModSecurity WAF and private Traefik routing with forward authentication; separate data/metrics networks; Vault runtime-secret storage/export with a restricted reader; deployment resource and privilege controls. | aqrafi |
-| Monitoring | Prometheus scrapes five targets; Grafana provisions eight panels; target, host-memory and container-metadata alerts; unprivileged cAdvisor CPU/memory counters joined to allowlisted names from a networkless collector; local and CI regression checks. | aqrafi |
+| Security | Local CA/TLS, ModSecurity WAF and private Traefik routing with forward authentication; separate data/metrics networks; Vault Agent AppRole authentication and runtime-secret rendering; deployment resource and privilege controls. | aqrafi |
+| Monitoring | Prometheus scrapes five targets; Grafana provisions eight panels; target, host-memory and missing-container-metric alerts; cAdvisor CPU/memory counters with native Docker names; local and CI regression checks. | aqrafi |
 
 ## Modules
 

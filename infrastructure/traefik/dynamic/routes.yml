@@ -9,30 +9,32 @@ http:
     auth:
       rule: "Path(`/api/v1/auth`) || PathPrefix(`/api/v1/auth/`) || Path(`/api/v1/profile`) || PathPrefix(`/api/v1/profile/`) || Path(`/api/v1/users`) || PathPrefix(`/api/v1/users/`)"
       entryPoints: [web]
+      middlewares: [api-rate-limit]
       service: auth
 
     discovery:
       rule: "Path(`/api/v1/movies`) || PathPrefix(`/api/v1/movies/`)"
       entryPoints: [web]
+      middlewares: [api-rate-limit]
       service: discovery
 
     discovery-search:
       rule: "Path(`/api/v1/movies/search`) || PathPrefix(`/api/v1/movies/search/`)"
       entryPoints: [web]
       priority: 100
-      middlewares: [auth-forward]
+      middlewares: [api-rate-limit, auth-forward]
       service: discovery
 
     torrent:
       rule: "Path(`/api/v1/stream`) || PathPrefix(`/api/v1/stream/`)"
       entryPoints: [web]
-      middlewares: [auth-forward]
+      middlewares: [api-rate-limit, auth-forward]
       service: torrent
 
     social:
       rule: "Path(`/api/v1/comments`) || PathPrefix(`/api/v1/comments/`) || Path(`/api/v1/watch-history`) || PathPrefix(`/api/v1/watch-history/`) || Path(`/api/v1/saved-movies`) || PathPrefix(`/api/v1/saved-movies/`)"
       entryPoints: [web]
-      middlewares: [auth-forward]
+      middlewares: [api-rate-limit, auth-forward]
       service: social
 
     grafana:
@@ -41,6 +43,14 @@ http:
       service: grafana
 
   middlewares:
+    api-rate-limit:
+      rateLimit:
+        average: 20
+        period: 1s
+        burst: 40
+        sourceCriterion:
+          ipStrategy:
+            depth: 1
     clear-identity:
       headers:
         customRequestHeaders:

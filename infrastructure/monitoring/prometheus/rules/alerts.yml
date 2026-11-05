@@ -19,27 +19,14 @@ groups:
           summary: "Host memory usage is high"
           description: "Host {{ $labels.instance }} has less than 15% available memory for at least 5 minutes."
 
-      - alert: ContainerMetadataUnavailable
+      - alert: ContainerMetricsMissing
         expr: |
-          (
-            (docker_container_metadata_collection_success{job="node-exporter"} == 0)
-            or on (job, instance)
-            (time() - docker_container_metadata_last_success_timestamp_seconds{job="node-exporter"} > 60)
-            or on (job, instance)
-            (
-              (up{job="node-exporter"} == 1)
-              unless on (job, instance) docker_container_metadata_collection_success{job="node-exporter"}
-            )
-            or on (job, instance)
-            (
-              (up{job="node-exporter"} == 1)
-              unless on (job, instance) docker_container_metadata_last_success_timestamp_seconds{job="node-exporter"}
-            )
-          )
-          and on (job, instance) (up{job="node-exporter"} == 1)
+          up{job="cadvisor"} == 1
+          unless on (job, instance)
+          container_memory_working_set_bytes{job="cadvisor",name!=""}
         for: 1m
         labels:
           severity: warning
         annotations:
-          summary: "Container metadata is unavailable"
-          description: "Node exporter {{ $labels.instance }} is up, but container metadata collection failed, its last success is older than 60 seconds, or a required metric is missing. Check the metadata collector."
+          summary: "Named container metrics are missing"
+          description: "cAdvisor {{ $labels.instance }} is up but has no named container memory metrics. Check Docker socket access and cgroup permissions."

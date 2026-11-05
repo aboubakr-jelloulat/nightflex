@@ -85,11 +85,11 @@
       "gridPos": {"h": 8, "w": 12, "x": 0, "y": 14},
       "datasource": {"type": "prometheus", "uid": "prometheus"},
       "targets": [
-        {"refId": "A", "expr": "sum by (name) (label_replace(rate(container_cpu_usage_seconds_total{job=\"cadvisor\",name=\"\",id=~\"/system[.]slice/docker-[0-9a-f]{64}[.]scope\"}[$__rate_interval]), \"container_id\", \"$1\", \"id\", \"/system[.]slice/docker-([0-9a-f]{64})[.]scope\") * on(container_id) group_left(name) (docker_container_info{job=\"node-exporter\"} and on(job, instance) (docker_container_metadata_collection_success{job=\"node-exporter\"} == 1) and on(job, instance) (time() - docker_container_metadata_last_success_timestamp_seconds{job=\"node-exporter\"} < 60)))", "legendFormat": "{{name}}"}
+        {"refId": "A", "expr": "sum by (name) (rate(container_cpu_usage_seconds_total{job=\"cadvisor\",name!=\"\"}[$__rate_interval]))", "legendFormat": "{{name}}"}
       ],
       "fieldConfig": {"defaults": {"unit": "short", "min": 0, "decimals": 2}, "overrides": []},
       "options": {},
-      "description": "CPU seconds consumed per second, grouped by Docker container name. A value of 1 means one fully used CPU core; multi-core workloads can exceed 1. Names come from allowlisted Docker metadata via node-exporter; names disappear when collection fails or its last success is over 60 seconds old. Requires the documented systemd Docker cgroup layout."
+      "description": "CPU seconds consumed per second, grouped by native Docker container name from cAdvisor. A value of 1 means one fully used CPU core; multi-core workloads can exceed 1."
     },
     {
       "id": 6,
@@ -98,11 +98,11 @@
       "gridPos": {"h": 8, "w": 12, "x": 12, "y": 14},
       "datasource": {"type": "prometheus", "uid": "prometheus"},
       "targets": [
-        {"refId": "A", "expr": "sum by (name) (label_replace(container_memory_working_set_bytes{job=\"cadvisor\",name=\"\",id=~\"/system[.]slice/docker-[0-9a-f]{64}[.]scope\"}, \"container_id\", \"$1\", \"id\", \"/system[.]slice/docker-([0-9a-f]{64})[.]scope\") * on(container_id) group_left(name) (docker_container_info{job=\"node-exporter\"} and on(job, instance) (docker_container_metadata_collection_success{job=\"node-exporter\"} == 1) and on(job, instance) (time() - docker_container_metadata_last_success_timestamp_seconds{job=\"node-exporter\"} < 60)))", "legendFormat": "{{name}}"}
+        {"refId": "A", "expr": "sum by (name) (container_memory_working_set_bytes{job=\"cadvisor\",name!=\"\"})", "legendFormat": "{{name}}"}
       ],
       "fieldConfig": {"defaults": {"unit": "bytes"}, "overrides": []},
       "options": {},
-      "description": "Container working-set memory reported by cAdvisor. Collection depends on Linux host and Docker permissions. Names come from allowlisted Docker metadata via node-exporter; names disappear when collection fails or its last success is over 60 seconds old. Requires the documented systemd Docker cgroup layout."
+      "description": "Container working-set memory reported by cAdvisor, grouped by its native Docker container name. Requires access to the Docker API and host cgroups."
     },
     {
       "id": 7,
