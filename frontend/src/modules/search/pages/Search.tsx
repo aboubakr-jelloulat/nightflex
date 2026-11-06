@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { NoTorrentDialog } from '../../../components/NoTorrentDialog';
-import { findStreamingMovie, searchMovies, type BrowseMovie, type TorrentSearchPage } from '../../browse/api';
+import { searchMovies, type BrowseMovie, type TorrentSearchPage } from '../../browse/api';
 import { MovieCard } from '../../browse/components/MovieCard';
 import { SearchBar } from '../../browse/components/SearchBar';
+import { ApiError } from '../../../lib/client';
+import { startStreaming } from '../../watch/api';
 import { normalizeSearchQuery } from '../../../lib/validation';
 import '../../browse/browse.css';
 
@@ -64,21 +66,22 @@ export function Search() {
     setSearchParams({ query, page: String(nextPage) });
   };
 
-  // handlePlay function to find streaming movie 
   const handlePlay = async (movie: BrowseMovie) => {
     playButtonRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setPreparingMovieId(movie.id);
     try {
-      const streamingMovie = await findStreamingMovie(movie);
-      if (!streamingMovie?.tmdbId) {
-        setNotice({ title: 'No torrent available yet', description: `“${movie.title}” is not streamable from the current torrent results.` });
+      const job = await startStreaming(movie);
+      if (!job.job_id) {
+        setNotice({ title: 'No torrent available yet', description: `“${movie.title}” is not streamable right now.` });
         return;
       }
-      const watchTmdbId = streamingMovie.tmdbId;
-      sessionStorage.setItem(`nightflex:watch-movie:${watchTmdbId}`, JSON.stringify(streamingMovie));
-      navigate(`/watch/${encodeURIComponent(watchTmdbId)}`, { state: { movie: streamingMovie } });
-    } catch {
-      setNotice({ title: 'Availability check failed', description: 'We could not check this title right now. Please browse another movie shortly.' });
+      const watchTmdbId = movie.tmdbId!;
+      sessionStorage.setItem(`nightflex:watch-movie:${watchTmdbId}`, JSON.stringify(movie));
+      navigate(`/watch/${encodeURIComponent(watchTmdbId)}`, { state: { movie, jobId: job.job_id } });
+    } catch (error) {
+      setNotice(error instanceof ApiError && error.status === 404
+        ? { title: 'No torrent available yet', description: `“${movie.title}” is not streamable right now.` }
+        : { title: 'Availability check failed', description: 'We could not check this title right now. Please browse another movie shortly.' });
     } finally {
       setPreparingMovieId(null);
     }
@@ -114,7 +117,7 @@ export function Search() {
     <section className="browse-page browse-search-page">
       <header className="browse-page__header">
         <h1>Search</h1>
-        <p>{query ? 'Search the live torrent index' : 'Find a movie to watch'}</p>
+        <p>{query ? 'Search movies from TMDB' : 'Find a movie to watch'}</p>
       </header>
 
       <SearchBar value={input} onChange={setInput} onSubmit={submitSearch} />
@@ -124,10 +127,10 @@ export function Search() {
 
       {query && <div className="browse-results-header"><h2>Results for “{query}”</h2>{!isLoading && !error && <span>{result?.totalResults ?? 0} results</span>}</div>}
 
-      {!query ? <div className="browse-state">Enter a title to search the torrent index.</div> : isLoading ? (
+      {!query ? <div className="browse-state">Enter a title to search movies.</div> : isLoading ? (
         <div className="browse-grid" aria-label="Searching titles">{Array.from({ length: 12 }, (_, index) => <div className="browse-skeleton" key={index} />)}</div>
-      ) : error ? <div className="browse-state browse-state--error">We couldn’t search the torrent index. Please try again.</div> : movies.length === 0 ? (
-        <><div className="browse-state">No torrent results for “{query}” on this page. Try another page or title.</div>{pagination}</>
+      ) : error ? <div className="browse-state browse-state--error">We couldn’t search movies. Please try again.</div> : movies.length === 0 ? (
+        <><div className="browse-state">No movies found for “{query}”. Try another title.</div>{pagination}</>
       ) : (
         <>
           <div className="browse-grid">

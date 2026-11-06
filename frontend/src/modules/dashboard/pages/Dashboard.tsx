@@ -2,8 +2,10 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../../hooks/auth/useAuth';
 import { NoTorrentDialog } from '../../../components/NoTorrentDialog';
-import { findStreamingMovie, getPopularMovies, getTopRatedMovies, getTrendingMovies, getWatchHistory, type BrowseMovie } from '../../browse/api';
+import { getPopularMovies, getTopRatedMovies, getTrendingMovies, getWatchHistory, type BrowseMovie } from '../../browse/api';
 import { MovieCard } from '../../browse/components/MovieCard';
+import { ApiError } from '../../../lib/client';
+import { startStreaming } from '../../watch/api';
 import '../../browse/browse.css';
 
 type SectionState = { movies: BrowseMovie[]; loading: boolean; error: boolean };
@@ -78,15 +80,19 @@ export function Dashboard() {
     playButtonRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setPreparingMovieId(movie.id);
     try {
-      const streamingMovie = await findStreamingMovie(movie);
-      if (!streamingMovie?.tmdbId) {
+      const job = await startStreaming(movie);
+      if (!job.job_id) {
         setNotice({ title: 'No torrent available yet', description: `“${movie.title}” is in the library, but a playable torrent is not available right now.` });
         return;
       }
-      const watchTmdbId = streamingMovie.tmdbId;
-      sessionStorage.setItem(`nightflex:watch-movie:${watchTmdbId}`, JSON.stringify(streamingMovie));
-      navigate(`/watch/${encodeURIComponent(watchTmdbId)}`, { state: { movie: streamingMovie } });
-    } catch { setNotice({ title: 'Availability check failed', description: 'We could not check this title right now. Please browse another movie or try again shortly.' }); }
+      const watchTmdbId = movie.tmdbId!;
+      sessionStorage.setItem(`nightflex:watch-movie:${watchTmdbId}`, JSON.stringify(movie));
+      navigate(`/watch/${encodeURIComponent(watchTmdbId)}`, { state: { movie, jobId: job.job_id } });
+    } catch (error) {
+      setNotice(error instanceof ApiError && error.status === 404
+        ? { title: 'No torrent available yet', description: `“${movie.title}” is in the library, but a playable torrent is not available right now.` }
+        : { title: 'Availability check failed', description: 'We could not check this title right now. Please browse another movie or try again shortly.' });
+    }
     finally { setPreparingMovieId(null); }
   };
 

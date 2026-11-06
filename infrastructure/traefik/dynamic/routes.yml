@@ -29,6 +29,13 @@ http:
       middlewares: [auth-forward]
       service: torrent
 
+    torrent-media:
+      rule: "PathPrefix(`/api/v1/stream/watch/`) || PathPrefix(`/api/v1/stream/subtitles/`)"
+      entryPoints: [web]
+      priority: 100
+      middlewares: [stream-auth-forward]
+      service: torrent
+
     social:
       rule: "Path(`/api/v1/comments`) || PathPrefix(`/api/v1/comments/`) || Path(`/api/v1/watch-history`) || PathPrefix(`/api/v1/watch-history/`) || Path(`/api/v1/saved-movies`) || PathPrefix(`/api/v1/saved-movies/`)"
       entryPoints: [web]
@@ -51,6 +58,14 @@ http:
         address: http://auth-service:8000/internal/validate
         trustForwardHeader: true
         authRequestHeaders: [Authorization]
+        authResponseHeaders: [X-User-Id, X-Username]
+        maxResponseBodySize: 65536
+
+    stream-auth-forward:
+      forwardAuth:
+        address: http://auth-service:8000/internal/stream/validate
+        trustForwardHeader: false
+        authRequestHeaders: [Cookie]
         authResponseHeaders: [X-User-Id, X-Username]
         maxResponseBodySize: 65536
 

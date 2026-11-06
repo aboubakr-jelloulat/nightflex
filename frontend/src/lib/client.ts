@@ -195,112 +195,17 @@ export async function sessionRequest<T>(operation: () => Promise<T>, onSuccess?:
   });
 }
 
-let currentStreamAccessToken: string | null = null;
-let streamWorkerListenerInstalled = false;
-let streamWorkerControllerListenerInstalled = false;
+let legacyStreamWorkerCleanupStarted = false;
 
-function publishStreamAccessToken(): void {
-  if (!('serviceWorker' in navigator)) return;
-  void navigator.serviceWorker.ready.then((registration) => {
-    (navigator.serviceWorker.controller ?? registration.active)?.postMessage({
-      type: 'NIGHTFLEX_STREAM_TOKEN_UPDATE',
-      accessToken: currentStreamAccessToken,
-    });
+/** Remove the retired bearer-injecting worker from browsers that used an older build. */
+export function removeLegacyStreamWorker(): void {
+  if (legacyStreamWorkerCleanupStarted || !('serviceWorker' in navigator)) return;
+  legacyStreamWorkerCleanupStarted = true;
+  void navigator.serviceWorker.getRegistration('/').then(async (registration) => {
+    if (!registration?.active?.scriptURL.endsWith('/stream-auth-worker.js')) return;
+    const controlled = navigator.serviceWorker.controller === registration.active;
+    if (await registration.unregister() && controlled) window.location.reload();
   }).catch(() => undefined);
-}
-
-/**
- * Delivers the token to the controlling worker and waits for its acknowledgement.
- * Watch uses this just before it creates a native media request, which closes
- * the activation race that can occur immediately after sign-in or a reload.
- */
-export async function authorizeStreamWorker(): Promise<void> {
-  if (!('serviceWorker' in navigator)) throw new Error('STREAM_AUTH_UNSUPPORTED');
-  if (!currentStreamAccessToken) throw new Error('STREAM_AUTH_UNAVAILABLE');
-  const registration = await Promise.race<ServiceWorkerRegistration | null>([
-    navigator.serviceWorker.ready,
-    new Promise((resolve) => window.setTimeout(() => resolve(null), 2500)),
-  ]);
-  const worker = navigator.serviceWorker.controller ?? registration?.active;
-  if (!worker) throw new Error('STREAM_AUTH_UNAVAILABLE');
-
-  await new Promise<void>((resolve, reject) => {
-    const channel = new MessageChannel();
-    const timer = window.setTimeout(() => reject(new Error('STREAM_AUTH_UNAVAILABLE')), 1500);
-    channel.port1.onmessage = (event) => {
-      window.clearTimeout(timer);
-      if (event.data?.type === 'NIGHTFLEX_STREAM_TOKEN_ACK') resolve();
-      else reject(new Error('STREAM_AUTH_UNAVAILABLE'));
-    };
-    worker.postMessage({
-      type: 'NIGHTFLEX_STREAM_TOKEN_UPDATE',
-      accessToken: currentStreamAccessToken,
-    }, [channel.port2]);
-  });
-}
-
-/**
- * A video element cannot set Authorization itself. The same-origin service
- * worker asks the active page for this in-memory token only when it handles a
- * stream request; it never persists or returns the token to another origin.
- */
-export function setStreamAccessToken(accessToken: string | null): void {
-  currentStreamAccessToken = accessToken;
-  if (!('serviceWorker' in navigator)) return;
-  publishStreamAccessToken();
-  if (!streamWorkerControllerListenerInstalled) {
-    streamWorkerControllerListenerInstalled = true;
-    navigator.serviceWorker.addEventListener('controllerchange', () => {
-      // A newly activated worker has an empty in-memory token map. Republish
-      // the current token before its first media Range request reaches it.
-      if (currentStreamAccessToken) void authorizeStreamWorker().catch(() => undefined);
-    });
-  }
-  if (streamWorkerListenerInstalled) return;
-  streamWorkerListenerInstalled = true;
-  navigator.serviceWorker.addEventListener('message', (event) => {
-    if (event.source !== navigator.serviceWorker.controller) return;
-    const data = event.data as { type?: string; requestId?: string } | null;
-    if (data?.type === 'NIGHTFLEX_STREAM_TOKEN_REQUEST' && data.requestId) {
-      event.source?.postMessage({
-        type: 'NIGHTFLEX_STREAM_TOKEN_RESPONSE',
-        requestId: data.requestId,
-        accessToken: currentStreamAccessToken,
-      });
-      return;
-    }
-    if (data?.type === 'NIGHTFLEX_STREAM_TOKEN_REFRESH_REQUEST' && data.requestId) {
-      // Do not rotate the HttpOnly refresh cookie inside the worker.  The page
-      // owns refreshSession(), so AuthContext receives the replacement token
-      // and all normal API requests stay synchronized with media playback.
-      void refreshSession()
-        .then((tokens) => event.source?.postMessage({
-          type: 'NIGHTFLEX_STREAM_TOKEN_REFRESH_RESPONSE',
-          requestId: data.requestId,
-          accessToken: tokens.access_token,
-        }))
-        .catch(() => event.source?.postMessage({
-          type: 'NIGHTFLEX_STREAM_TOKEN_REFRESH_RESPONSE',
-          requestId: data.requestId,
-          accessToken: null,
-        }));
-    }
-  });
-  // ***** Register the service worker for stream authorization.
-  void navigator.serviceWorker.register('/stream-auth-worker.js').catch(() => {
-    // API fetches still work; the Watch page provides a clear stream error.
-  });
-}
-
-export async function waitForStreamAuthorization(): Promise<void> {
-  if (!('serviceWorker' in navigator)) throw new Error('STREAM_AUTH_UNSUPPORTED');
-  const registration = await Promise.race<ServiceWorkerRegistration | null>([
-    navigator.serviceWorker.ready,
-    new Promise((resolve) => window.setTimeout(() => resolve(null), 2500)),
-  ]);
-  if (!registration || !navigator.serviceWorker.controller) {
-    throw new Error('STREAM_AUTH_UNAVAILABLE');
-  }
 }
 
 export function setAuthClientHandlers(handlers: {

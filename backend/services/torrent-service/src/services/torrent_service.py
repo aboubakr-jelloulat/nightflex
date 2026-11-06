@@ -1,12 +1,15 @@
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
+import ipaddress
+import os
 import shutil
+import socket
 import subprocess
 import tempfile
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import urljoin, urlparse
 from uuid import uuid4
 
 import httpx
@@ -28,7 +31,7 @@ from infrastructure.db.repository import (
 )
 from src.core.config import DOWNLOAD_PATH, STREAM_PROGRESS
 from src.core.job_store import all_jobs, get_handle, get_job, remove_handle, save_job, set_handle
-from src.schemas.torrent import TorrentPayload
+from src.schemas.torrent import StartStreamRequest, TorrentPayload
 
 torrent_session = lt.session({
 	"download_rate_limit": 0,
@@ -42,6 +45,11 @@ start_lock = asyncio.Lock()
 STALE_AFTER_DAYS = 30
 MP4_START_BYTES = 10 * 1024 * 1024
 MP4_END_BYTES = 15 * 1024 * 1024
+DISCOVERY_SERVICE_URL = os.getenv("DISCOVERY_SERVICE_URL", "http://discovery-service:8000").rstrip("/")
+DISCOVERY_TIMEOUT = httpx.Timeout(connect=2.0, read=10.0, write=5.0, pool=2.0)
+TORRENT_FETCH_TIMEOUT = httpx.Timeout(connect=3.0, read=10.0, write=5.0, pool=2.0)
+MAX_TORRENT_FILE_BYTES = 2 * 1024 * 1024
+ALLOWED_TORRENT_HOSTS = frozenset({"yts.gg", "yts.mx"})
 
 
 def validate_magnet(magnet: str) -> None:
@@ -49,45 +57,70 @@ def validate_magnet(magnet: str) -> None:
 		raise HTTPException(status_code=400, detail="magnet must start with magnet:?")
 
 
-def select_torrent_payload(payload: TorrentPayload, tmdb_id: int) -> TorrentPayload:
-	"""Choose a matching YTS source, then a matching Pirate Bay source."""
-	if payload.torrents is None:
-		# Existing clients and saved sources still submit one torrent directly.
-		return payload.model_copy(update={"tmdb_id": str(tmdb_id)})
+async def resolve_trusted_torrent(tmdb_id: int, authorization: str) -> TorrentPayload:
+	"""Resolve a source inside Discovery; browser torrent locations are ignored."""
+	try:
+		async with httpx.AsyncClient(timeout=DISCOVERY_TIMEOUT, trust_env=False) as client:
+			response = await client.post(
+				f"{DISCOVERY_SERVICE_URL}/internal/torrent-source",
+				headers={"Authorization": authorization},
+				json={"tmdb_id": tmdb_id},
+			)
+	except httpx.HTTPError as exc:
+		raise HTTPException(503, "Torrent discovery is unavailable") from exc
 
-	matching = []
-	for candidate in payload.torrents:
-		try:
-			if int(candidate.tmdb_id) != tmdb_id:
-				continue
-		except (TypeError, ValueError):
-			continue
-		magnet = candidate.magnet
-		torrent_url = candidate.torrent_url
-		try:
-			if magnet:
-				validate_magnet(magnet)
-			if torrent_url:
-				url = urlparse(torrent_url)
-				if url.scheme not in {"http", "https"} or not url.hostname:
-					torrent_url = None
-		except (HTTPException, ValueError):
-			continue
-		if magnet or torrent_url:
-			matching.append((candidate, magnet, torrent_url))
+	if response.status_code == 404:
+		raise HTTPException(404, "No playable torrent is available for this movie")
+	if response.status_code != 200:
+		raise HTTPException(503, "Torrent discovery is unavailable")
+	try:
+		payload = TorrentPayload.model_validate(response.json())
+	except ValueError as exc:
+		raise HTTPException(503, "Torrent discovery returned an invalid source") from exc
+	if payload.tmdb_id != str(tmdb_id) or not payload.source or not (payload.magnet or payload.torrent_url):
+		raise HTTPException(503, "Torrent discovery returned an invalid source")
+	return payload
 
-	for sources in ({"yts"}, {"the pirate bay", "pirate bay", "tpb"}):
-		for candidate, magnet, torrent_url in matching:
-			if (candidate.source or "").strip().casefold() in sources:
-				return payload.model_copy(update={
-					"tmdb_id": str(tmdb_id),
-					"source": candidate.source,
-					"magnet": magnet,
-					"torrent_url": torrent_url,
-					"size": candidate.size,
-					"torrents": None,
-				})
-	raise HTTPException(400, "No playable YTS or Pirate Bay torrent matches the requested tmdb_id")
+
+def validate_torrent_url(torrent_url: str) -> str:
+	"""Only fetch the known HTTPS torrent provider at public IP addresses."""
+	try:
+		url = urlparse(torrent_url)
+		host = (url.hostname or "").casefold().rstrip(".")
+		port = url.port
+		addresses = {item[4][0] for item in socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)}
+	except (OSError, ValueError):
+		raise ValueError("Invalid approved torrent source") from None
+	if (
+		url.scheme != "https" or not host or url.username or url.password
+		or port not in {None, 443} or host not in ALLOWED_TORRENT_HOSTS
+		or not addresses or any(not ipaddress.ip_address(address).is_global for address in addresses)
+	):
+		raise ValueError("Invalid approved torrent source")
+	return torrent_url
+
+
+def fetch_torrent_file(torrent_url: str) -> bytes:
+	url = validate_torrent_url(torrent_url)
+	with httpx.Client(follow_redirects=False, timeout=TORRENT_FETCH_TIMEOUT, trust_env=False) as client:
+		for _ in range(4):
+			with client.stream("GET", url) as response:
+				if response.is_redirect:
+					location = response.headers.get("Location")
+					if not location:
+						raise ValueError("Approved torrent source returned an invalid redirect")
+					url = validate_torrent_url(urljoin(url, location))
+					continue
+				response.raise_for_status()
+				if int(response.headers.get("Content-Length", 0) or 0) > MAX_TORRENT_FILE_BYTES:
+					raise ValueError("Torrent file is too large")
+				content = bytearray()
+				for chunk in response.iter_bytes():
+					content.extend(chunk)
+					if len(content) > MAX_TORRENT_FILE_BYTES:
+						raise ValueError("Torrent file is too large")
+				return bytes(content)
+	raise ValueError("Approved torrent source redirected too many times")
 
 
 def build_existing_job_response(payload: TorrentPayload, existing) -> dict:
@@ -116,28 +149,15 @@ def build_queued_job(job_id: str, payload: TorrentPayload) -> dict:
 	}
 
 
-async def start_torrent(payload: TorrentPayload, background_tasks: BackgroundTasks, db: AsyncSession) -> dict:
-	"""Reuse or queue a download for an internal caller with an explicit DB session."""
-	# Serialize lookup + creation, including repeated requests for an active movie.
-	async with start_lock:
-		return await _start_torrent(payload, background_tasks, db)
-
-
-async def _start_torrent(payload: TorrentPayload, background_tasks: BackgroundTasks, db: AsyncSession) -> dict:
-	if not payload.tmdb_id:
-		raise HTTPException(status_code=400, detail="tmdb_id is required")
-
+async def start_torrent(payload: StartStreamRequest, background_tasks: BackgroundTasks,
+	db: AsyncSession, authorization: str) -> dict:
+	"""Reuse a movie or resolve its source only after the user presses Watch."""
 	try:
 		tmdb_id_int = int(payload.tmdb_id)
 		if tmdb_id_int <= 0:
 			raise ValueError()
 	except (TypeError, ValueError):
 		raise HTTPException(400, "tmdb_id must be a positive integer") from None
-	payload = select_torrent_payload(payload, tmdb_id_int)
-	if not payload.magnet and not payload.torrent_url:
-		raise HTTPException(status_code=400, detail="magnet or torrent_url is required")
-	if payload.magnet:
-		validate_magnet(payload.magnet)
 	for job in reversed(all_jobs()):
 		if str(job.get("payload", {}).get("tmdb_id")) == str(tmdb_id_int) and job.get("status") in {"queued", "downloading", "complete"}:
 			if job["status"] != "complete" or Path(job.get("video_path") or job["download_path"]).exists():
@@ -146,18 +166,43 @@ async def _start_torrent(payload: TorrentPayload, background_tasks: BackgroundTa
 	# Only completed files are safe to reuse without a live torrent handle.
 	existing = await get_by_tmdb_id(db, tmdb_id_int)
 	if existing is not None and existing.status == "complete" and existing.file_path and Path(existing.file_path).exists():
-		return build_existing_job_response(payload, existing)
+		return build_existing_job_response(TorrentPayload(
+			title=existing.title,
+			tmdb_id=str(tmdb_id_int),
+			year=existing.year,
+			source=existing.source_type,
+		), existing)
+
+	trusted_payload = await resolve_trusted_torrent(tmdb_id_int, authorization)
+	if trusted_payload.magnet:
+		validate_magnet(trusted_payload.magnet)
+	# Source lookup happens outside the lock: different movies must not wait for
+	# another movie's provider request. The lock only protects DB/job creation.
+	async with start_lock:
+		return await _start_torrent(tmdb_id_int, trusted_payload, background_tasks, db)
+
+
+async def _start_torrent(tmdb_id_int: int, trusted_payload: TorrentPayload,
+	background_tasks: BackgroundTasks, db: AsyncSession) -> dict:
+	for job in reversed(all_jobs()):
+		if str(job.get("payload", {}).get("tmdb_id")) == str(tmdb_id_int) and job.get("status") in {"queued", "downloading", "complete"}:
+			if job["status"] != "complete" or Path(job.get("video_path") or job["download_path"]).exists():
+				return job
+
+	existing = await get_by_tmdb_id(db, tmdb_id_int)
+	if existing is not None and existing.status == "complete" and existing.file_path and Path(existing.file_path).exists():
+		return build_existing_job_response(trusted_payload, existing)
 
 	if existing is None:
 		try:
 			await create_downloading_record(
 				db,
 				tmdb_id=tmdb_id_int,
-				title=payload.title,
-				year=payload.year,
-				source_type="magnet" if payload.magnet else "torrent_url",
-				magnet_link=payload.magnet,
-				torrent_url=payload.torrent_url,
+				title=trusted_payload.title,
+				year=trusted_payload.year,
+				source_type="magnet" if trusted_payload.magnet else "torrent_url",
+				magnet_link=trusted_payload.magnet,
+				torrent_url=trusted_payload.torrent_url,
 			)
 		except IntegrityError:
 			await db.rollback()
@@ -165,16 +210,16 @@ async def _start_torrent(payload: TorrentPayload, background_tasks: BackgroundTa
 			if existing is None:
 				raise HTTPException(500, "Concurrency conflict while creating movie record")
 			if existing.status == "complete" and existing.file_path and Path(existing.file_path).exists():
-				return build_existing_job_response(payload, existing)
+				return build_existing_job_response(trusted_payload, existing)
 			raise HTTPException(
 				status_code=409,
 				detail=f"Movie with tmdb_id {tmdb_id_int} is already being downloaded",
 			)
 
 	job_id = str(uuid4())
-	initial_job = build_queued_job(job_id, payload)
+	initial_job = build_queued_job(job_id, trusted_payload)
 	save_job(job_id, initial_job)
-	background_tasks.add_task(run_download, job_id, payload, tmdb_id_int)
+	background_tasks.add_task(run_download, job_id, trusted_payload, tmdb_id_int)
 
 	return initial_job
 
@@ -205,12 +250,9 @@ def _add_torrent(payload: TorrentPayload, save_path: Path) -> lt.torrent_handle:
 	else:
 		if not payload.torrent_url:
 			raise ValueError("torrent_url is required when magnet is missing")
-		with httpx.Client(follow_redirects=True, timeout=None) as client:
-			response = client.get(payload.torrent_url)
-			response.raise_for_status()
-			with tempfile.NamedTemporaryFile(suffix=".torrent", delete=False) as temp_file:
-				temp_file.write(response.content)
-				torrent_file_path = Path(temp_file.name)
+		with tempfile.NamedTemporaryFile(suffix=".torrent", delete=False) as temp_file:
+			temp_file.write(fetch_torrent_file(payload.torrent_url))
+			torrent_file_path = Path(temp_file.name)
 		try:
 			info = lt.torrent_info(str(torrent_file_path))
 			params = lt.add_torrent_params()
@@ -385,14 +427,14 @@ async def run_download(job_id: str, payload: TorrentPayload, tmdb_id: int):
 			download_executor.shutdown(wait=False)
 		print(f"job {job_id}: finished")
 	except httpx.HTTPStatusError as exc:
-		error_message = f"torrent_url returned HTTP {exc.response.status_code}: {exc.request.url}"
+		error_message = f"Torrent source returned HTTP {exc.response.status_code}"
 		job.update(status="failed", streamable=False, error=error_message)
 		save_job(job_id, job)
 		async with AsyncSessionLocal() as db:
 			await mark_failed(db, tmdb_id=tmdb_id, error_message=error_message)
 		print(f"job {job_id}: failed - {error_message}")
 	except Exception as exc:
-		error_message = str(exc)
+		error_message = "Torrent download failed"
 		job.update(status="failed", streamable=False, error=error_message)
 		save_job(job_id, job)
 		async with AsyncSessionLocal() as db:

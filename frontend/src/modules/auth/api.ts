@@ -110,6 +110,10 @@ export function refresh(): Promise<TokenResponse> {
   return refreshSession();
 }
 
+export function createStreamSession(): Promise<void> {
+  return apiJson<void>(`${API_BASE}/stream-session`, { method: 'POST', cache: 'no-store' });
+}
+
 export type OAuthResult = LoginResponse;
 
 export interface OAuthSession {

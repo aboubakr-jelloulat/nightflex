@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type SyntheticEvent } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import { useAuth } from '../../../hooks/auth/useAuth';
-import { authorizeStreamWorker, setStreamAccessToken } from '../../../lib/client';
+import { createStreamSession } from '../../auth/api';
 import { getProfile, type Profile } from '../../profile/api';
 import type { BrowseMovie } from '../../browse/api';
 import { getSavedMovies, removeSavedMovie, saveMovie } from '../../browse/api';
@@ -16,16 +16,17 @@ import {
   subtitleUrl,
   type WatchHistoryEntry,
   updateWatchHistory,
-  waitForStreamingAuthorization,
 } from '../api';
 import '../watch.css';
 
 interface LocationState {
   movie?: BrowseMovie;
+  jobId?: string;
 }
 
 type StreamState = 'starting' | 'waiting' | 'ready' | 'playing' | 'error';
 const MAX_MEDIA_RECOVERY_ATTEMPTS = 1;
+const STREAM_PREPARATION_TIMEOUT_MS = 5 * 60 * 1000;
 
 function BufferingSpinner() {
   return (
@@ -90,7 +91,7 @@ function SaveMovieButton({ movie }: { movie: BrowseMovie }) {
 export function Watch() {
   const { movieId } = useParams();
   const location = useLocation();
-  const { accessToken, isAuthenticated } = useAuth(); // context = context is used to get the access token in the top level
+  const { isAuthenticated } = useAuth(); // context = context is used to get the access token in the top level
   const videoRef = useRef<HTMLVideoElement>(null);
   const retryButtonRef = useRef<HTMLButtonElement>(null);
   const startKeyRef = useRef<string | null>(null);
@@ -116,6 +117,9 @@ export function Watch() {
     const fromState = (location.state as LocationState | null)?.movie;
     return fromState ?? readSavedMovie(movieId);
   }, [location.state, movieId]);
+  const initialJobId = typeof (location.state as LocationState | null)?.jobId === 'string'
+    ? (location.state as LocationState).jobId
+    : null;
   const movieTitle = movie?.title;
   const tmdbId = Number(movie?.tmdbId ?? movie?.id);
   const validTmdbId = Number.isSafeInteger(tmdbId) && tmdbId > 0 ? tmdbId : null;
@@ -129,17 +133,6 @@ export function Watch() {
     const frame = window.requestAnimationFrame(() => retryButtonRef.current?.focus());
     return () => window.cancelAnimationFrame(frame);
   }, [streamState]);
-
-  // Stream requests originate from the native video element, so the service
-  // worker cannot use apiFetch's normal 401/refresh handling. Keep its
-  // in-memory token aligned whenever the auth client renews the session.
-  useEffect(() => {
-    if (!accessToken) return;
-    setStreamAccessToken(accessToken);
-    // The acknowledgement closes the race between a renewed token and the
-    // next media range request. Startup also waits for this explicitly.
-    void authorizeStreamWorker().catch(() => undefined);
-  }, [accessToken]);
 
   useEffect(() => {
     let cancelled = false;
@@ -186,16 +179,15 @@ export function Watch() {
       setStreamError('Movie details are unavailable. Return to Browse and select a title to watch.');
       return;
     }
-    // check if the movie has a valid tmdbId and either a magnet link or torrent URL
-    if (!movie.tmdbId || (!movie.magnet && !movie.torrentUrl)) {
+    if (!movie.tmdbId) {
       startKeyRef.current = null;
       setJobId(null);
       setStreamState('error');
-      setStreamError(`No torrent is available for “${movie.title}” yet.`);
+      setStreamError(`Movie details are unavailable for “${movie.title}”.`);
       return;
     }
 
-    const streamKey = `${movie.tmdbId}:${movie.magnet ?? movie.torrentUrl}`;
+    const streamKey = movie.tmdbId;
     if (startKeyRef.current === streamKey) return;
     startKeyRef.current = streamKey;
     let cancelled = false;
@@ -203,9 +195,13 @@ export function Watch() {
     setHasEnglishSubtitle(false);
     setStreamState('starting');
     setStreamError(null);
+    const preparationDeadline = Date.now() + STREAM_PREPARATION_TIMEOUT_MS;
 
-    // **** Start the streaming job and poll for its status until it is ready to stream.
-    void startStreaming(movie).then(async (job) => {
+    // Browse/Search already start the job to check availability before navigation.
+    void (initialJobId && streamRequestAttempt === 0
+      ? Promise.resolve({ job_id: initialJobId })
+      : startStreaming(movie)).then(async (job) => {
+      if (!job.job_id) throw new Error('TORRENT_UNAVAILABLE');
       if (cancelled) return;
       setStreamState('waiting'); 
       while (!cancelled) {
@@ -216,17 +212,22 @@ export function Watch() {
           setHasEnglishSubtitle(status.has_english_subtitle);
           break;
         }
-        await new Promise((resolve) => window.setTimeout(resolve, 3000));// **** waiting for the stream to be ready and polling every 3 seconds and see Buffering stream in the UI
+        const remaining = preparationDeadline - Date.now();
+        if (remaining <= 0) throw new Error('STREAM_PREPARATION_TIMEOUT');
+        await new Promise((resolve) => window.setTimeout(resolve, Math.min(3000, remaining)));
       }
       if (cancelled) return;
-      await waitForStreamingAuthorization(); // wait for the stream worker to authorize the stream, this will resolve when the user is authorized to stream content and reject if the user is not authorized
-      await authorizeStreamWorker(); // authorize the stream worker to start streaming the movie
+      await createStreamSession();
       if (cancelled) return;
       setJobId(job.job_id);
     }).catch((error: unknown) => {
       if (!cancelled) {
         setStreamState('error');
-        setStreamError(error instanceof Error && error.message.startsWith('STREAM_AUTH_')
+        setStreamError(error instanceof Error && error.message === 'TORRENT_UNAVAILABLE'
+          ? `No torrent is available for “${movie.title}” right now.`
+          : error instanceof Error && error.message === 'STREAM_PREPARATION_TIMEOUT'
+          ? 'This stream took too long to prepare. Please try again later.'
+          : error instanceof Error && error.message.startsWith('STREAM_AUTH_')
           ? 'Secure stream authorization is not ready. Refresh the page and try again.'
           : 'We couldn’t prepare this movie. Please try another available title.');
       }
@@ -237,7 +238,7 @@ export function Watch() {
       // Allow the next retry or Strict Mode effect run to finish setup.
       if (startKeyRef.current === streamKey) startKeyRef.current = null;
     };
-  }, [movie, streamRequestAttempt]);
+  }, [initialJobId, movie, streamRequestAttempt]);
 
   // Resume playback from the last watched position 
   const resumeFromHistory = (video: HTMLVideoElement) => {
@@ -308,6 +309,7 @@ export function Watch() {
       return;
     }
     resumeFromHistory(event.currentTarget);
+    void persistProgress(false, true);
   };
 
   const checkpointProgress = (event: SyntheticEvent<HTMLVideoElement>) => {
