@@ -81,8 +81,8 @@ export function streamUrl(jobId: string): string {
 /**
  * Get the status of a streaming job by job ID.
  */
-export function getStreamJobStatus(jobId: string): Promise<StreamJobStatus> {
-  return apiJson<StreamJobStatus>(`${STREAM_API}/jobs/${encodeURIComponent(jobId)}`);
+export function getStreamJobStatus(jobId: string, signal?: AbortSignal): Promise<StreamJobStatus> {
+  return apiJson<StreamJobStatus>(`${STREAM_API}/jobs/${encodeURIComponent(jobId)}`, { signal });
 }
 
 /**
@@ -163,7 +163,7 @@ export function createWatchHistory(data: {
       const existing = await getExistingWatchHistory(data.tmdbId);
       if (existing) {
         return updateWatchHistory(existing.id, {
-          progressSeconds: data.progressSeconds,
+          progressSeconds: Math.min(data.progressSeconds, existing.movie_duration_seconds),
           completed: data.completed,
         }, keepalive);
       }

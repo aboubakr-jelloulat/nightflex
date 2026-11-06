@@ -27,8 +27,10 @@ interface LocationState {
 type StreamState = 'starting' | 'waiting' | 'ready' | 'playing' | 'error';
 const MAX_MEDIA_RECOVERY_ATTEMPTS = 1;
 const STREAM_PREPARATION_TIMEOUT_MS = 5 * 60 * 1000;
+const STREAM_STATUS_REQUEST_TIMEOUT_MS = 10 * 1000;
 const STREAM_SESSION_RENEWAL_MS = 150 * 60 * 1000;
 const STREAM_SESSION_RETRY_MS = 60 * 1000;
+const PROGRESS_CHECKPOINT_SECONDS = 30;
 
 function BufferingSpinner() {
   return (
@@ -193,6 +195,7 @@ export function Watch() {
     if (startKeyRef.current === streamKey) return;
     startKeyRef.current = streamKey;
     let cancelled = false;
+    let statusRequest: AbortController | undefined;
     setJobId(null);
     setHasEnglishSubtitle(false);
     setStreamState('starting');
@@ -207,16 +210,32 @@ export function Watch() {
       if (cancelled) return;
       setStreamState('waiting'); 
       while (!cancelled) {
-        const status = await getStreamJobStatus(job.job_id);
+        const remaining = preparationDeadline - Date.now();
+        if (remaining <= 0) throw new Error('STREAM_PREPARATION_TIMEOUT');
+        statusRequest = new AbortController();
+        const timer = window.setTimeout(
+          () => statusRequest?.abort(),
+          Math.min(STREAM_STATUS_REQUEST_TIMEOUT_MS, remaining),
+        );
+        let status;
+        try {
+          status = await getStreamJobStatus(job.job_id, statusRequest.signal);
+        } catch (error) {
+          if (statusRequest.signal.aborted && !cancelled) throw new Error('STREAM_PREPARATION_TIMEOUT');
+          throw error;
+        } finally {
+          window.clearTimeout(timer);
+          statusRequest = undefined;
+        }
         if (cancelled) return;
         if (status.status === 'failed') throw new Error(status.error ?? 'Download failed');
         if (status.streamable) {
           setHasEnglishSubtitle(status.has_english_subtitle);
           break;
         }
-        const remaining = preparationDeadline - Date.now();
-        if (remaining <= 0) throw new Error('STREAM_PREPARATION_TIMEOUT');
-        await new Promise((resolve) => window.setTimeout(resolve, Math.min(3000, remaining)));
+        const wait = preparationDeadline - Date.now();
+        if (wait <= 0) throw new Error('STREAM_PREPARATION_TIMEOUT');
+        await new Promise((resolve) => window.setTimeout(resolve, Math.min(3000, wait)));
       }
       if (cancelled) return;
       await createStreamSession();
@@ -237,6 +256,7 @@ export function Watch() {
 
     return () => {
       cancelled = true;
+      statusRequest?.abort();
       // Allow the next retry or Strict Mode effect run to finish setup.
       if (startKeyRef.current === streamKey) startKeyRef.current = null;
     };
@@ -284,8 +304,11 @@ export function Watch() {
     if (!video || !isAuthenticated || !validTmdbId || !movie || !Number.isFinite(video.duration) || video.duration <= 0) return;
     if (isPersistingProgressRef.current) return;
     isPersistingProgressRef.current = true;
-    const progressSeconds = Math.max(0, Math.floor(video.currentTime));
     const durationSeconds = Math.max(1, Math.floor(video.duration));
+    const progressSeconds = Math.min(
+      Math.max(0, Math.floor(video.currentTime)),
+      history?.movie_duration_seconds ?? durationSeconds,
+    );
     try {
       if (history) { // if there is an existing history entry, update it
         const updated = await updateWatchHistory(history.id, { progressSeconds, completed }, keepalive);
@@ -340,7 +363,7 @@ export function Watch() {
 
   const checkpointProgress = (event: SyntheticEvent<HTMLVideoElement>) => {
     const progressSeconds = Math.floor(event.currentTarget.currentTime);
-    if (progressSeconds - lastProgressCheckpointRef.current < 10) return;
+    if (progressSeconds - lastProgressCheckpointRef.current < PROGRESS_CHECKPOINT_SECONDS) return;
     lastProgressCheckpointRef.current = progressSeconds;
     void persistProgress(false);
   };
@@ -372,7 +395,13 @@ export function Watch() {
       mediaRecoveryPositionRef.current = Number.isFinite(video.currentTime) ? video.currentTime : null;
       setIsReconnecting(true);
       setStreamState('waiting');
-      setMediaRequestAttempt((attempt) => attempt + 1);
+      void createStreamSession()
+        .then(() => setMediaRequestAttempt((attempt) => attempt + 1))
+        .catch(() => {
+          setIsReconnecting(false);
+          setStreamState('error');
+          setStreamError('Secure stream authorization could not be renewed. Please try again.');
+        });
       return;
     }
     setStreamState('error');
