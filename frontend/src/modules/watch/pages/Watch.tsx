@@ -27,6 +27,8 @@ interface LocationState {
 type StreamState = 'starting' | 'waiting' | 'ready' | 'playing' | 'error';
 const MAX_MEDIA_RECOVERY_ATTEMPTS = 1;
 const STREAM_PREPARATION_TIMEOUT_MS = 5 * 60 * 1000;
+const STREAM_SESSION_RENEWAL_MS = 150 * 60 * 1000;
+const STREAM_SESSION_RETRY_MS = 60 * 1000;
 
 function BufferingSpinner() {
   return (
@@ -239,6 +241,30 @@ export function Watch() {
       if (startKeyRef.current === streamKey) startKeyRef.current = null;
     };
   }, [initialJobId, movie, streamRequestAttempt]);
+
+  useEffect(() => {
+    if (!jobId) return;
+
+    let cancelled = false;
+    let timer: number;
+    const renewStreamSession = (delay: number) => {
+      timer = window.setTimeout(() => {
+        void createStreamSession()
+          .then(() => {
+            if (!cancelled) renewStreamSession(STREAM_SESSION_RENEWAL_MS);
+          })
+          .catch(() => {
+            if (!cancelled) renewStreamSession(STREAM_SESSION_RETRY_MS);
+          });
+      }, delay);
+    };
+
+    renewStreamSession(STREAM_SESSION_RENEWAL_MS);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [jobId]);
 
   // Resume playback from the last watched position 
   const resumeFromHistory = (video: HTMLVideoElement) => {
