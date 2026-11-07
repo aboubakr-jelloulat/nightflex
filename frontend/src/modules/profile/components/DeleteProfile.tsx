@@ -50,7 +50,7 @@ export function DeleteProfile({ onOpen, twoFactorStatus }: { onOpen: () => void;
     try {
       if (pending) sessionStorage.setItem('nightflex:deletion-unconfirmed', '1');
       else sessionStorage.removeItem('nightflex:deletion-unconfirmed');
-    } catch { /* Notifications are optional. */ }
+    } catch {  }
   }
   useEffect(() => {
     mounted.current = true;
@@ -110,13 +110,11 @@ export function DeleteProfile({ onOpen, twoFactorStatus }: { onOpen: () => void;
       }
       finishing = true;
       await api.finishDeletion(csrf, () => {
-        // Accepted under the session lock, before a queued login can change cookies.
         if (current(id)) {
           outcomeNotice(false);
-          try { sessionStorage.setItem('nightflex:account-deleted', '1'); } catch { /* Optional notice. */ }
+          try { sessionStorage.setItem('nightflex:account-deleted', '1'); } catch {  }
         }
         clearSession();
-        // ProtectedRoute handles the single transition to Login after session invalidation.
       });
     } catch (err) {
       if (!current(id)) return;
@@ -127,7 +125,6 @@ export function DeleteProfile({ onOpen, twoFactorStatus }: { onOpen: () => void;
           setError('Deletion was not confirmed. Check its status before retrying; a timeout does not cancel server cleanup.');
           outcomeNotice(true);
         }
-        // Reconcile state, never automatically replay a destructive request.
         try { await load(id); if (current(id)) outcomeNotice(false); }
         catch (statusError) {
           if (current(id)) {
@@ -175,7 +172,7 @@ export function DeleteProfile({ onOpen, twoFactorStatus }: { onOpen: () => void;
       {error && <Alert variant="error">{error}</Alert>}
       {notice && <p role="status" className="my-3 text-sm">{notice}</p>}
       {loading && !status && <p role="status">Checking deletion status…</p>}
-      {cooldown > 0 && <p role="status">Try again in {cooldown}s.</p>}
+      {cooldown > 0 && <p role="status" aria-label="Please wait before trying again.">Try again in {cooldown}s.</p>}
       {status?.cleanup_pending && <p className="my-3 text-sm">{status.phase === 'ready' ? 'Deletion is verified but cleanup has not started.' : 'Cleanup has started and cannot be cancelled. Retry to finish it.'}</p>}
       {status?.cleanup_pending && !resumable && !loading && <p className="my-3 text-sm">Verify your password again to continue cleanup.</p>}
       {status && !resumable && !reauthenticate && <>

@@ -44,18 +44,15 @@ services:
       - --path.rootfs=/host
       - --path.procfs=/host/proc
       - --path.sysfs=/host/sys
-      - --collector.textfile.directory=/textfile
     volumes:
       - /:/host:ro,rslave
-      - container-metadata-textfiles:/textfile:ro
 
-  # No daemon API or host root/runtime mounts: collect only Docker cgroups.
-  # This Linux deployment uses the systemd cgroup driver and cgroup v2.
+  # Native Docker names and CPU/memory metrics; keep the endpoint private.
   cadvisor:
-    image: ghcr.io/google/cadvisor:0.60.6
+    image: ghcr.io/google/cadvisor:0.60.6@sha256:b8e7d1093144fd088f425ff003d75a4aa405de075db78dae3bc563730b1bd07a
     <<: *monitoring-defaults
     privileged: false
-    user: "65534:65534"
+    user: "0:0"
     read_only: true
     cgroup: host
     cpus: 0.5
@@ -64,9 +61,8 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     command:
-      - --docker=unix:///nonexistent
+      - --docker=unix:///run/docker.sock
       - --docker_only=true
-      - --raw_cgroup_prefix_whitelist=/system.slice/docker-
       - --enable_metrics=cpu,memory
       - --store_container_labels=false
       - --housekeeping_interval=5s
@@ -75,30 +71,8 @@ services:
       - --logtostderr=true
     volumes:
       - /sys:/sys:ro
-
-  # This small trusted helper is the sole monitoring daemon-socket consumer.
-  # A read-only bind does not make the Docker API read-only; keep its code fixed,
-  # no network, no listener, and export only the four projected metadata fields.
-  container-metadata:
-    build: ../monitoring/container-metadata
-    restart: unless-stopped
-    network_mode: none
-    user: "0:0"
-    read_only: true
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
-    cpus: 0.25
-    mem_limit: 64m
-    pids_limit: 32
-    healthcheck:
-      test: [CMD, python, -c, "from pathlib import Path; import time; p=Path('/textfile/container-metadata.prom'); assert time.time()-p.stat().st_mtime<60 and 'docker_container_metadata_collection_success 1\\n' in p.read_text()"]
-      interval: 30s
-      timeout: 5s
-      retries: 2
-      start_period: 20s
-    volumes:
       - /var/run/docker.sock:/run/docker.sock:ro
-      - container-metadata-textfiles:/textfile
+      - /:/rootfs:ro
 
   # Only the scrape endpoints join this network; exporters and their host
   # mounts are reachable solely from the monitoring network.
@@ -136,5 +110,4 @@ networks:
 volumes:
   prometheus-beginner-data:
   grafana-beginner-data:
-  container-metadata-textfiles:
 

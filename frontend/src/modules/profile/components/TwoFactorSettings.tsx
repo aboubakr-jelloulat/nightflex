@@ -82,7 +82,7 @@ export function TwoFactorSettings({ status, statusError, onRefresh }: {
       busy={busy} onCancel={cancel}>
     {action && <form onSubmit={event => { void submit(event); }} className="space-y-4">
       {error && <Alert variant="error">{error}</Alert>}
-      {cooldown > 0 && <p role="status">Try again in {cooldown}s.</p>}
+      {cooldown > 0 && <p role="status" aria-label="Please wait before trying again.">Try again in {cooldown}s.</p>}
       {terminal ? <Alert variant="error">This verification cannot continue. Cancel and start again.</Alert> : <>
         <Input label="Current password" type="password" autoComplete="current-password" required maxLength={128}
           disabled={busy} value={password} onChange={event => setPassword(event.target.value)} />

@@ -90,8 +90,8 @@ see auth database at: https://dbdiagram.io/d/Copy-of-Untitled-Diagram-6ae3cb6bed
 | Torrent Service | (achat fill in). | achat |
 | Streaming Service | Stream video to the browser while the remaining pieces download in the background. Support HTTP byte-range requests, allowing users to seek to any part of the video while it is still downloading. Serve MP4 files directly, convert MKV files to MP4 on the fly using FFmpeg, and stream them to the user. | ajelloul |
 | Social Service | Allow users to save movies to their watchlist, track watch history, and leave comments on movies. | ajelloul |
-| Security | Local CA/TLS, ModSecurity WAF and private Traefik routing with forward authentication; separate data/metrics networks; Vault runtime-secret storage/export with a restricted reader; deployment resource and privilege controls. | aqrafi |
-| Monitoring | Prometheus scrapes five targets; Grafana provisions eight panels; target, host-memory and container-metadata alerts; unprivileged cAdvisor CPU/memory counters joined to allowlisted names from a networkless collector; local and CI regression checks. | aqrafi |
+| Security | Local CA/TLS, ModSecurity WAF and private Traefik routing with forward authentication; separate data/metrics networks; Vault Agent AppRole authentication and runtime-secret rendering; deployment resource and privilege controls. | aqrafi |
+| Monitoring | Prometheus scrapes five targets; Grafana provisions eight panels; target, host-memory and missing-container-metric alerts; cAdvisor CPU/memory counters with native Docker names; local and CI regression checks. | aqrafi |
 
 ## Modules
 

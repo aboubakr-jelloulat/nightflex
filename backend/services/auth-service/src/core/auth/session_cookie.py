@@ -72,7 +72,7 @@ def session_response(response, issued, *, preserve_stream: bool = False):
         max_age=max_age,
         expires=expires,
     )
-    # Readable startup hint only; authentication always validates the refresh token.
+
     response.set_cookie(
         HINT_COOKIE,
         "1",

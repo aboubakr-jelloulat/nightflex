@@ -41,119 +41,50 @@ tests:
         alertname: HostMemoryHigh
         exp_alerts: []
 
-  - interval: 15s
-    input_series:
-      - series: up{job="node-exporter",instance="unit-failed"}
-        values: 1x12
-      - series: docker_container_metadata_collection_success{job="node-exporter",instance="unit-failed"}
-        values: 1 0x4 1x7
-      - series: docker_container_metadata_last_success_timestamp_seconds{job="node-exporter",instance="unit-failed"}
-        values: 0x5 90+15x6
-      - series: up{job="node-exporter",instance="unit-healthy"}
-        values: 1x12
-      - series: docker_container_metadata_collection_success{job="node-exporter",instance="unit-healthy"}
-        values: 1x12
-      - series: docker_container_metadata_last_success_timestamp_seconds{job="node-exporter",instance="unit-healthy"}
-        values: 0+15x12
-      - series: up{job="node-exporter",instance="unit-exporter-down"}
-        values: 0x12
-      - series: docker_container_metadata_collection_success{job="node-exporter",instance="unit-exporter-down"}
-        values: 0x12
-      - series: docker_container_metadata_last_success_timestamp_seconds{job="node-exporter",instance="unit-exporter-down"}
-        values: 0x12
-    alert_rule_test:
-      - eval_time: 75s
-        alertname: ContainerMetadataUnavailable
-        exp_alerts:
-          - exp_labels:
-              job: node-exporter
-              instance: unit-failed
-              severity: warning
-            exp_annotations:
-              summary: Container metadata is unavailable
-              description: Node exporter unit-failed is up, but container metadata collection failed,
-                its last success is older than 60 seconds, or a required metric is missing.
-                Check the metadata collector.
-      - eval_time: 90s
-        alertname: ContainerMetadataUnavailable
-        exp_alerts: []
-
-  - interval: 15s
-    input_series:
-      - series: up{job="node-exporter",instance="unit-stale"}
-        values: 1x12
-      - series: docker_container_metadata_collection_success{job="node-exporter",instance="unit-stale"}
-        values: 1x12
-      - series: docker_container_metadata_last_success_timestamp_seconds{job="node-exporter",instance="unit-stale"}
-        values: 0x9 150+15x2
-    alert_rule_test:
-      - eval_time: 135s
-        alertname: ContainerMetadataUnavailable
-        exp_alerts:
-          - exp_labels:
-              job: node-exporter
-              instance: unit-stale
-              severity: warning
-            exp_annotations:
-              summary: Container metadata is unavailable
-              description: Node exporter unit-stale is up, but container metadata collection failed,
-                its last success is older than 60 seconds, or a required metric is missing.
-                Check the metadata collector.
-      - eval_time: 150s
-        alertname: ContainerMetadataUnavailable
-        exp_alerts: []
-
   - interval: 1m
     input_series:
-      - series: up{job="node-exporter",instance="unit-missing-all"}
-        values: 1x3
-      - series: docker_container_metadata_collection_success{job="node-exporter",instance="unit-missing-all"}
-        values: _ _ 1 1
-      - series: docker_container_metadata_last_success_timestamp_seconds{job="node-exporter",instance="unit-missing-all"}
-        values: _ _ 120 180
-      - series: up{job="node-exporter",instance="unit-missing-success"}
-        values: 1x3
-      - series: docker_container_metadata_collection_success{job="node-exporter",instance="unit-missing-success"}
-        values: _ _ 1 1
-      - series: docker_container_metadata_last_success_timestamp_seconds{job="node-exporter",instance="unit-missing-success"}
-        values: 0 60 120 180
-      - series: up{job="node-exporter",instance="unit-missing-timestamp"}
-        values: 1x3
-      - series: docker_container_metadata_collection_success{job="node-exporter",instance="unit-missing-timestamp"}
-        values: 1x3
-      - series: docker_container_metadata_last_success_timestamp_seconds{job="node-exporter",instance="unit-missing-timestamp"}
-        values: _ _ 120 180
+      - series: up{job="cadvisor",instance="healthy"}
+        values: 1x5
+      - series: container_memory_working_set_bytes{job="cadvisor",instance="healthy",name="app"}
+        values: 0x5
+      - series: up{job="cadvisor",instance="missing"}
+        values: 1x5
+      - series: container_memory_working_set_bytes{job="cadvisor",instance="missing",name="app"}
+        values: _ _ 100x3
+      - series: up{job="cadvisor",instance="unnamed"}
+        values: 1x5
+      - series: container_memory_working_set_bytes{job="cadvisor",instance="unnamed",name=""}
+        values: 100x5
+      - series: up{job="cadvisor",instance="down"}
+        values: 0x5
     alert_rule_test:
       - eval_time: 1m
-        alertname: ContainerMetadataUnavailable
+        alertname: ContainerMetricsMissing
         exp_alerts:
           - exp_labels:
-              job: node-exporter
-              instance: unit-missing-all
+              job: cadvisor
+              instance: missing
               severity: warning
             exp_annotations:
-              summary: Container metadata is unavailable
-              description: Node exporter unit-missing-all is up, but container metadata collection failed,
-                its last success is older than 60 seconds, or a required metric is missing.
-                Check the metadata collector.
+              summary: Named container metrics are missing
+              description: cAdvisor missing is up but has no named container memory metrics.
+                Check Docker socket access and cgroup permissions.
           - exp_labels:
-              job: node-exporter
-              instance: unit-missing-success
+              job: cadvisor
+              instance: unnamed
               severity: warning
             exp_annotations:
-              summary: Container metadata is unavailable
-              description: Node exporter unit-missing-success is up, but container metadata collection failed,
-                its last success is older than 60 seconds, or a required metric is missing.
-                Check the metadata collector.
-          - exp_labels:
-              job: node-exporter
-              instance: unit-missing-timestamp
-              severity: warning
-            exp_annotations:
-              summary: Container metadata is unavailable
-              description: Node exporter unit-missing-timestamp is up, but container metadata collection failed,
-                its last success is older than 60 seconds, or a required metric is missing.
-                Check the metadata collector.
+              summary: Named container metrics are missing
+              description: cAdvisor unnamed is up but has no named container memory metrics.
+                Check Docker socket access and cgroup permissions.
       - eval_time: 2m
-        alertname: ContainerMetadataUnavailable
-        exp_alerts: []
+        alertname: ContainerMetricsMissing
+        exp_alerts:
+          - exp_labels:
+              job: cadvisor
+              instance: unnamed
+              severity: warning
+            exp_annotations:
+              summary: Named container metrics are missing
+              description: cAdvisor unnamed is up but has no named container memory metrics.
+                Check Docker socket access and cgroup permissions.

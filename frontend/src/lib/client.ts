@@ -311,6 +311,11 @@ export function apiFetch(path: string, init: RequestInit = {}): Promise<Response
   return authenticatedFetch(path, init);
 }
 
+export async function publicApiJson<T>(path: string): Promise<T> {
+  const response = await fetch(apiUrl(path), { credentials: 'omit' });
+  return parseResponse<T>(response);
+}
+
 
 /*
   get the access token from the getTokens function

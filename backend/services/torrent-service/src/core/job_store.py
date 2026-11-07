@@ -18,10 +18,6 @@ def all_jobs():
 	return list(_job_store.values())
 
 
-def get_jobs_by_tmdb_id(tmdb_id: str) -> list[dict]:
-	return [job for job in all_jobs() if job.get("payload", {}).get("tmdb_id") == tmdb_id]
-
-
 def set_handle(job_id: str, handle: lt.torrent_handle) -> None:
 	_torrent_handles[job_id] = handle
 

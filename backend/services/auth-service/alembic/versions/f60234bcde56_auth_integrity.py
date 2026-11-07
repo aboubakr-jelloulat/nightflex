@@ -1,4 +1,4 @@
-"""Enforce counters, deletion states, and complete refresh-session metadata."""
+
 from alembic import op
 
 revision = "f60234bcde56"
@@ -16,8 +16,8 @@ REQUIRED_REFRESH_FIELDS = ("family_id", "auth_version", "authenticated_at", "met
 
 
 def upgrade():
-    # No guessed authentication metadata or silent data repair: PostgreSQL checks
-    # existing rows and rolls back this migration if incompatible rows are found.
+
+
     for table, name, condition in CHECKS:
         op.create_check_constraint(name, table, condition)
     for column in REQUIRED_REFRESH_FIELDS:
