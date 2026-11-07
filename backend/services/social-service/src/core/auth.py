@@ -38,9 +38,9 @@ async def get_current_user(request: Request) -> CurrentUser:
 
     user_id = response.headers.get("X-User-Id")
     username = response.headers.get("X-Username", "")
-    
+
     try:
-        return CurrentUser(UUID(user_id) if user_id else None, username)
+        return CurrentUser(UUID(user_id), username)
     except (TypeError, ValueError) as exc:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,

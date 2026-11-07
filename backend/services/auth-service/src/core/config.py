@@ -35,6 +35,7 @@ class Settings(BaseSettings):
     JWT_ISSUER: str = "auth-service"
     JWT_AUDIENCE: str = "nightflex"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = Field(default=15, ge=1, le=60)
+    STREAM_TOKEN_EXPIRE_MINUTES: int = Field(default=180, ge=15, le=360)
     REFRESH_TOKEN_EXPIRE_DAYS: int = Field(default=7, ge=1, le=30)
 
     TWO_FACTOR_ENROLLMENT_ENABLED: bool = False

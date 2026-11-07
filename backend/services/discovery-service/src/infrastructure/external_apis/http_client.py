@@ -47,9 +47,6 @@ async def get_json(url: str, *,
     try:
         response = await _get_client().get(url, params=params, headers=headers)
         response.raise_for_status()
-                
-        if len(response.content) > 1_048_576: # reject responses larger than 1 MB to prevent DoS
-            raise ValueError("provider response too large")
 
         return response.json()
     except (httpx.HTTPError, ValueError) as exc:

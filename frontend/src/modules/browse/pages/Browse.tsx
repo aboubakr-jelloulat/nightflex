@@ -8,7 +8,8 @@ import {
   type BrowseFilter,
   type BrowseMovie,
 } from '../api';
-import { useWatchMovie } from '../useWatchMovie';
+import { ApiError } from '../../../lib/client';
+import { startStreaming } from '../../watch/api';
 import { FilterTabs } from '../components/FilterTabs';
 import { MovieCard } from '../components/MovieCard';
 import { SearchBar } from '../components/SearchBar';
@@ -40,7 +41,8 @@ export function Browse() {
   const [movies, setMovies] = useState<BrowseMovie[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<'auth' | 'request' | null>(null);
-  const { play, preparingMovieId, dialogProps } = useWatchMovie();
+  const [notice, setNotice] = useState<{ title: string; description: string } | null>(null);
+  const [preparingMovieId, setPreparingMovieId] = useState<string | null>(null);
   const [requestVersion, setRequestVersion] = useState(0);
 
   const userId = userIdFromAccessToken(accessToken);
@@ -76,6 +78,27 @@ export function Browse() {
     navigate(`/search?query=${encodeURIComponent(searchQuery)}&page=1`);
   };
 
+  const handlePlay = async (movie: BrowseMovie) => {
+    setPreparingMovieId(movie.id);
+    try {
+      const job = await startStreaming(movie);
+      if (!job.job_id) {
+        setNotice({ title: 'No torrent available yet', description: `“${movie.title}” does not have a playable torrent at the moment.` });
+        return;
+      }
+      const watchTmdbId = movie.tmdbId!;
+      const storageKey = `nightflex:watch-movie:${watchTmdbId}`;
+      sessionStorage.setItem(storageKey, JSON.stringify(movie));
+      navigate(`/watch/${encodeURIComponent(watchTmdbId)}`, { state: { movie, jobId: job.job_id } });
+    } catch (error) {
+      setNotice(error instanceof ApiError && error.status === 404
+        ? { title: 'No torrent available yet', description: `“${movie.title}” does not have a playable torrent at the moment.` }
+        : { title: 'Availability check failed', description: 'We could not check this title right now. Please try another movie shortly.' });
+    } finally {
+      setPreparingMovieId(null);
+    }
+  };
+
   const titleCount = movies.length;
   const sectionTitle = filterLabels[activeFilter];
 
@@ -109,14 +132,14 @@ export function Browse() {
             <MovieCard
               key={movie.id}
               movie={movie}
-              onPlay={play}
+              onPlay={handlePlay}
               isPreparing={preparingMovieId === movie.id}
               showProgress={activeFilter === 'continue'}
             />
           ))}
         </div>
       )}
-      <NoTorrentDialog {...dialogProps} onBrowse={dialogProps.onClose} />
+      <NoTorrentDialog open={Boolean(notice)} title={notice?.title ?? ''} description={notice?.description ?? ''} onClose={() => setNotice(null)} onBrowse={() => setNotice(null)} />
     </section>
   );
 }

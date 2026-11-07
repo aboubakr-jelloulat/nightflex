@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useEffect, useRef, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { NoTorrentDialog } from '../../../components/NoTorrentDialog';
-import { searchMovies, type TorrentSearchPage } from '../../browse/api';
-import { useWatchMovie } from '../../browse/useWatchMovie';
+import { searchMovies, type BrowseMovie, type TorrentSearchPage } from '../../browse/api';
 import { MovieCard } from '../../browse/components/MovieCard';
 import { SearchBar } from '../../browse/components/SearchBar';
+import { ApiError } from '../../../lib/client';
+import { startStreaming } from '../../watch/api';
 import { normalizeSearchQuery } from '../../../lib/validation';
 import '../../browse/browse.css';
 
@@ -14,6 +15,7 @@ function pageFromParam(value: string | null): number {
 }
 
 export function Search() {
+  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const query = normalizeSearchQuery(searchParams.get('query') ?? '');
   const page = pageFromParam(searchParams.get('page'));
@@ -21,7 +23,9 @@ export function Search() {
   const [result, setResult] = useState<TorrentSearchPage | null>(null);
   const [isLoading, setIsLoading] = useState(Boolean(query));
   const [error, setError] = useState(false);
-  const { play, preparingMovieId, dialogProps } = useWatchMovie();
+  const [preparingMovieId, setPreparingMovieId] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{ title: string; description: string } | null>(null);
+  const playButtonRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => setInput(query), [query]);
 
@@ -62,6 +66,27 @@ export function Search() {
     setSearchParams({ query, page: String(nextPage) });
   };
 
+  const handlePlay = async (movie: BrowseMovie) => {
+    playButtonRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setPreparingMovieId(movie.id);
+    try {
+      const job = await startStreaming(movie);
+      if (!job.job_id) {
+        setNotice({ title: 'No torrent available yet', description: `“${movie.title}” is not streamable right now.` });
+        return;
+      }
+      const watchTmdbId = movie.tmdbId!;
+      sessionStorage.setItem(`nightflex:watch-movie:${watchTmdbId}`, JSON.stringify(movie));
+      navigate(`/watch/${encodeURIComponent(watchTmdbId)}`, { state: { movie, jobId: job.job_id } });
+    } catch (error) {
+      setNotice(error instanceof ApiError && error.status === 404
+        ? { title: 'No torrent available yet', description: `“${movie.title}” is not streamable right now.` }
+        : { title: 'Availability check failed', description: 'We could not check this title right now. Please browse another movie shortly.' });
+    } finally {
+      setPreparingMovieId(null);
+    }
+  };
+
   const movies = result?.movies ?? [];
   const totalPages = Math.min(500, Math.max(page, Math.ceil((result?.totalResults ?? 0) / 20)));
   const canGoNext = page < totalPages;
@@ -92,7 +117,7 @@ export function Search() {
     <section className="browse-page browse-search-page">
       <header className="browse-page__header">
         <h1>Search</h1>
-        <p>{query ? 'Search the live torrent index' : 'Find a movie to watch'}</p>
+        <p>{query ? 'Search movies from TMDB' : 'Find a movie to watch'}</p>
       </header>
 
       <SearchBar value={input} onChange={setInput} onSubmit={submitSearch} />
@@ -102,19 +127,19 @@ export function Search() {
 
       {query && <div className="browse-results-header"><h2>Results for “{query}”</h2>{!isLoading && !error && <span>{result?.totalResults ?? 0} results</span>}</div>}
 
-      {!query ? <div className="browse-state">Enter a title to search the torrent index.</div> : isLoading ? (
+      {!query ? <div className="browse-state">Enter a title to search movies.</div> : isLoading ? (
         <div className="browse-grid" aria-label="Searching titles">{Array.from({ length: 12 }, (_, index) => <div className="browse-skeleton" key={index} />)}</div>
-      ) : error ? <div className="browse-state browse-state--error">We couldn’t search the torrent index. Please try again.</div> : movies.length === 0 ? (
-        <><div className="browse-state">No torrent results for “{query}” on this page. Try another page or title.</div>{pagination}</>
+      ) : error ? <div className="browse-state browse-state--error">We couldn’t search movies. Please try again.</div> : movies.length === 0 ? (
+        <><div className="browse-state">No movies found for “{query}”. Try another title.</div>{pagination}</>
       ) : (
         <>
           <div className="browse-grid">
-            {movies.map((movie) => <MovieCard key={movie.id} movie={movie} onPlay={play} isPreparing={preparingMovieId === movie.id} />)}
+            {movies.map((movie) => <MovieCard key={movie.id} movie={movie} onPlay={handlePlay} isPreparing={preparingMovieId === movie.id} />)}
           </div>
           {pagination}
         </>
       )}
-      <NoTorrentDialog {...dialogProps} />
+      <NoTorrentDialog open={Boolean(notice)} title={notice?.title ?? ''} description={notice?.description ?? ''} returnFocusTo={playButtonRef.current} onClose={() => setNotice(null)} onBrowse={() => { setNotice(null); navigate('/browse'); }} />
     </section>
   );
 }

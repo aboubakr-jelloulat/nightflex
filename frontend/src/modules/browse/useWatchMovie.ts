@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../hooks/auth/useAuth';
-import { findStreamingMovie, type BrowseMovie } from './api';
+import { startStreaming } from '../watch/api';
+import type { BrowseMovie } from './api';
 
 type Notice = { title: string; description: string; returnFocusTo: HTMLElement | null };
 
@@ -20,14 +21,14 @@ export function useWatchMovie() {
     const returnFocusTo = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setPreparingMovieId(movie.id);
     try {
-      const streamingMovie = await findStreamingMovie(movie);
-      if (!streamingMovie?.tmdbId) {
+      const job = await startStreaming(movie);
+      if (!job.job_id) {
         setNotice({ title: 'No torrent available yet', description: `“${movie.title}” does not have a playable torrent at the moment.`, returnFocusTo });
         return;
       }
-      const id = streamingMovie.tmdbId;
-      sessionStorage.setItem(`nightflex:watch-movie:${id}`, JSON.stringify(streamingMovie));
-      navigate(`/watch/${encodeURIComponent(id)}`, { state: { movie: streamingMovie } });
+      const id = movie.tmdbId!;
+      sessionStorage.setItem(`nightflex:watch-movie:${id}`, JSON.stringify(movie));
+      navigate(`/watch/${encodeURIComponent(id)}`, { state: { movie, jobId: job.job_id } });
     } catch {
       setNotice({ title: 'Availability check failed', description: 'We could not check this title right now. Please try again shortly.', returnFocusTo });
     } finally {

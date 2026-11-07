@@ -1,6 +1,6 @@
 import { createContext, useState, useCallback, useEffect, useRef, type ReactNode } from 'react';
 import * as api from '../../modules/auth/api';
-import { setAuthClientHandlers, setStreamAccessToken, invalidateSessionRequests, RefreshError,
+import { setAuthClientHandlers, removeLegacyStreamWorker, invalidateSessionRequests, RefreshError,
   confirmAcceptedSession, hasPendingLogout, hasSessionHint } from '../../lib/client';
 
 type SessionState = 'restoring' | 'authenticated' | 'anonymous' | 'unavailable' | 'logout-pending';
@@ -42,7 +42,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setSessionState('anonymous');
     setSessionError(null);
     clearLegacyStorage();
-    setStreamAccessToken(null);
   }, []);
 
   const handleAuth = useCallback((tokens: api.TokenResponse) => {
@@ -51,7 +50,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setAccessToken(tokens.access_token);
     setSessionState('authenticated');
     setSessionError(null);
-    setStreamAccessToken(tokens.access_token);
   }, []);
 
   const acceptSession = useCallback((tokens: api.TokenResponse) => {
@@ -104,6 +102,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [clearSession, logout]);
 
   useEffect(() => {
+    removeLegacyStreamWorker();
     setAuthClientHandlers({
       getTokens: () => ({ accessToken: accessRef.current }),
       onTokensRefreshed: handleAuth,
