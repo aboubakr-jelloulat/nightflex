@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Depends, Request, Response, HTTPException
+from fastapi.responses import JSONResponse
 from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession
 from src.app.auth import register as registration, signup_codes
@@ -26,7 +27,14 @@ async def start(
 
 @router.get("/session", response_model=RegistrationSession)
 async def status(request: Request, session: AsyncSession = Depends(get_db)):
-    return registration.result(await registration.pending(session, request), registration.browser(request))
+    try:
+        return registration.result(await registration.pending(session, request), registration.browser(request))
+    except HTTPException as exc:
+        if exc.status_code not in (404, 410):
+            raise
+        response = JSONResponse(status_code=exc.status_code, content={"detail": exc.detail}, headers=exc.headers)
+        registration.clear_cookie(response)
+        return response
 
 
 @router.post("/verify", response_model=TokenResponse, status_code=201)
@@ -34,6 +42,7 @@ async def verify(
     payload: RegistrationCode, request: Request, response: Response, session: AsyncSession = Depends(get_db)
 ):
     tokens = await registration.verify(session, request, payload.code)
+    registration.clear_cookie(response)
     return session_cookie.session_response(response, tokens)
 
 
@@ -52,9 +61,10 @@ async def resend(request: Request, session: AsyncSession = Depends(get_db)):
 
 
 @router.post("/cancel", status_code=204)
-async def cancel(request: Request, session: AsyncSession = Depends(get_db)):
+async def cancel(request: Request, response: Response, session: AsyncSession = Depends(get_db)):
     session_cookie.check_origin(request)
     if request.cookies.get(registration.COOKIE):
         value = registration.browser(request, csrf=True)
         await session.execute(delete(PendingRegistration).where(PendingRegistration.browser_hash == hash_token(value)))
         await session.commit()
+    registration.clear_cookie(response)

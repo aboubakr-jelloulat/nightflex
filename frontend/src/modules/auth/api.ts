@@ -69,6 +69,9 @@ export interface RegistrationSession {
 
 export async function getRegistrationSession(): Promise<RegistrationSession | null> {
   try {
+    if (!document.cookie.split(';').some(cookie => cookie.trim() === 'registration_hint=1')) return null;
+  } catch { return null; }
+  try {
     return await publicAuthRequest(`${API_BASE}/register/session`, { method: 'GET' });
   } catch (err) {
     if (err instanceof ApiError && [404, 410].includes(err.status)) return null;
