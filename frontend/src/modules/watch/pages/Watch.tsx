@@ -27,7 +27,7 @@ interface LocationState {
 type StreamState = 'starting' | 'waiting' | 'ready' | 'playing' | 'error';
 const MAX_MEDIA_RECOVERY_ATTEMPTS = 1;
 const STREAM_PREPARATION_TIMEOUT_MS = 5 * 60 * 1000;
-const STREAM_STATUS_REQUEST_TIMEOUT_MS = 10 * 1000;
+const STREAM_STATUS_REQUEST_TIMEOUT_MS = 30 * 1000;
 const STREAM_SESSION_RENEWAL_MS = 150 * 60 * 1000;
 const STREAM_SESSION_RETRY_MS = 60 * 1000;
 const PROGRESS_CHECKPOINT_SECONDS = 30;
@@ -99,6 +99,7 @@ export function Watch() {
   const videoRef = useRef<HTMLVideoElement>(null);
   const retryButtonRef = useRef<HTMLButtonElement>(null);
   const startKeyRef = useRef<string | null>(null);
+  const streamReadyRef = useRef(false);
   const isPersistingProgressRef = useRef(false);
   const resumeAppliedForHistoryRef = useRef<string | null>(null);
   const hasPlaybackStartedRef = useRef(false);
@@ -196,6 +197,7 @@ export function Watch() {
     startKeyRef.current = streamKey;
     let cancelled = false;
     let statusRequest: AbortController | undefined;
+    streamReadyRef.current = false;
     setJobId(null);
     setHasEnglishSubtitle(false);
     setStreamState('starting');
@@ -221,7 +223,7 @@ export function Watch() {
         try {
           status = await getStreamJobStatus(job.job_id, statusRequest.signal);
         } catch (error) {
-          if (statusRequest.signal.aborted && !cancelled) throw new Error('STREAM_PREPARATION_TIMEOUT');
+          if (statusRequest.signal.aborted && !cancelled) continue;
           throw error;
         } finally {
           window.clearTimeout(timer);
@@ -240,9 +242,10 @@ export function Watch() {
       if (cancelled) return;
       await createStreamSession();
       if (cancelled) return;
+      streamReadyRef.current = true;
       setJobId(job.job_id);
     }).catch((error: unknown) => {
-      if (!cancelled) {
+      if (!cancelled && !streamReadyRef.current) {
         setStreamState('error');
         setStreamError(error instanceof Error && error.message === 'TORRENT_UNAVAILABLE'
           ? `No torrent is available for “${movie.title}” right now.`
@@ -285,6 +288,17 @@ export function Watch() {
       window.clearTimeout(timer);
     };
   }, [jobId]);
+
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video) return;
+
+    return () => {
+      video.pause();
+      video.removeAttribute('src');
+      video.load();
+    };
+  }, [jobId, mediaRequestAttempt]);
 
   // Resume playback from the last watched position 
   const resumeFromHistory = (video: HTMLVideoElement) => {
