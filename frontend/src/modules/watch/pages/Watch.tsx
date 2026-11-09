@@ -297,6 +297,10 @@ export function Watch() {
       video.pause();
       video.removeAttribute('src');
       video.load();
+      if ('mediaSession' in navigator) {
+        navigator.mediaSession.metadata = null;
+        navigator.mediaSession.playbackState = 'none';
+      }
     };
   }, [jobId, mediaRequestAttempt]);
 
