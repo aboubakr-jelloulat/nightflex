@@ -32,7 +32,6 @@ async def create_downloading_record(
         torrent_url=torrent_url,
         size_bytes=size_bytes,
         status="downloading",
-        downloaded_bytes=0,
         retry_count=0,
     )
     db.add(movie)
@@ -77,7 +76,6 @@ async def mark_completed(
     movie.file_name = file_name
     if size_bytes is not None:
         movie.size_bytes = size_bytes
-        movie.downloaded_bytes = size_bytes
     movie.completed_at = datetime.now(timezone.utc)
     await db.commit()
     await db.refresh(movie)
