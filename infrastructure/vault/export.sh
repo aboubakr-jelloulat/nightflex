@@ -36,4 +36,4 @@ chmod 700 infrastructure/secrets
 while read -r key path; do
     mv "$stage/$key" "$path"
 done < "$MANIFEST"
-echo "Published all 17 Agent outputs; recreate application containers to refresh mounts."
+echo "Published all Agent outputs; recreate application containers to refresh mounts."

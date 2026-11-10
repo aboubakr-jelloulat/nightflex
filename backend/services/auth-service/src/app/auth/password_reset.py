@@ -2,7 +2,7 @@ import asyncio
 import logging
 from datetime import timedelta
 
-from sqlalchemy import func, select, update
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.app.profile.deletion_state import has_active_deletion
@@ -38,14 +38,7 @@ async def create_password_reset_token(session: AsyncSession, email: str) -> None
         logger.info("password_reset_email status=skipped reason=ineligible")
         return
     token_plain = generate_opaque_token()
-    if not await send_password_reset_email(user.email, token_plain):
-        await session.rollback()
-        return
-    await session.execute(
-        update(PasswordResetToken)
-        .where(PasswordResetToken.user_id == user.id, PasswordResetToken.used.is_(False))
-        .values(used=True)
-    )
+    delivery_address = user.email
     issued_at = now()
     session.add(
         PasswordResetToken(
@@ -56,6 +49,7 @@ async def create_password_reset_token(session: AsyncSession, email: str) -> None
         )
     )
     await session.commit()
+    await send_password_reset_email(delivery_address, token_plain)
 
 
 def reset_token_valid(token: PasswordResetToken | None, user: User | None = None) -> bool:
@@ -84,6 +78,8 @@ async def reset_password(session: AsyncSession, token_plain: str, new_password: 
     )
     if not reset_token_valid(token):
         return False
+    await session.commit()
+    replacement = await asyncio.to_thread(hash_password, new_password)
     user = await session.scalar(
         select(User).where(User.id == token.user_id).with_for_update().execution_options(populate_existing=True)
     )
@@ -97,7 +93,7 @@ async def reset_password(session: AsyncSession, token_plain: str, new_password: 
     )
     if not reset_token_valid(token, user):
         return False
-    user.password_hash = await asyncio.to_thread(hash_password, new_password)
+    user.password_hash = replacement
     from src.app.two_factor.two_factor import invalidate
     await invalidate(session, user)
     await session.commit()

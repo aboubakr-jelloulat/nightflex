@@ -1,5 +1,7 @@
 from src.app.profile.deletion_state import REVOCATION_COMPLETE_PHASES
 from datetime import datetime, timedelta, timezone
+from uuid import uuid4
+from src.core.shared.external_work import external_work
 
 import httpx
 import jwt
@@ -83,12 +85,27 @@ async def locked_job(session, user_id):
 
 
 async def finalize(session, user, job):
+    user_id, job_id = user.id, job.id
+    if job.worker_expires_at and job.worker_expires_at.replace(tzinfo=timezone.utc) > now():
+        raise HTTPException(409, "Account cleanup is already running. Please retry shortly.", headers={"Retry-After": "5"})
+    worker_id = str(uuid4())
+    job.worker_id = worker_id
+    job.worker_expires_at = now() + timedelta(seconds=120)
+
+    async def resume():
+        current = await locked_job(session, user_id)
+        if (
+            current is None or current.id != job_id or current.worker_id != worker_id
+            or current.worker_expires_at is None
+            or current.worker_expires_at.replace(tzinfo=timezone.utc) <= now()
+        ):
+            raise HTTPException(409, "Account cleanup changed. Please reload your profile.")
+        return current
+
     if job.phase in {"ready", "revoking"}:
         job.phase = "revoking"
         await session.commit()
-        job = await locked_job(session, user.id)
-        if job is None:
-            return
+        job = await resume()
         if job.phase in {"ready", "revoking"}:
             link = (
                 await session.execute(
@@ -100,17 +117,27 @@ async def finalize(session, user, job):
                     if not link.google_refresh_token:
                         raise RevocationUnconfirmed()
                     token = google_credentials.decrypt(link.google_refresh_token)
-                    await revoke_google(token)
+                    job.worker_expires_at = now() + timedelta(seconds=120)
+                    await session.commit()
+                    async with external_work(20):
+                        await revoke_google(token)
+                    job = await resume()
                 except (RevocationUnconfirmed, InvalidToken, UnicodeDecodeError):
+                    job = await resume()
                     link.google_refresh_token = None
                     job.phase = "blocked"
+                    job.worker_id = None
+                    job.worker_expires_at = None
                     await session.commit()
                     raise HTTPException(
                         409,
                         "Google disconnection could not be confirmed. Update your Google connection from your profile, then retry deletion.",
                     ) from None
-                except httpx.HTTPError:
-                    await session.rollback()
+                except (httpx.HTTPError, OSError):
+                    job = await resume()
+                    job.worker_id = None
+                    job.worker_expires_at = None
+                    await session.commit()
                     raise HTTPException(
                         503,
                         "Google disconnection is temporarily unavailable. Retry deletion; your account has not been deleted.",
@@ -118,23 +145,24 @@ async def finalize(session, user, job):
                 link.google_refresh_token = None
             job.phase = "revoked"
             await session.commit()
-            job = await locked_job(session, user.id)
-            if job is None:
-                return
+            job = await resume()
     if job.phase not in REVOCATION_COMPLETE_PHASES:
         raise HTTPException(409, "Deletion cannot continue. Please check your Google connection and retry.")
     job.phase = "deleting"
+    job.worker_expires_at = now() + timedelta(seconds=120)
     await session.commit()
-    job = await locked_job(session, user.id)
-    if job is None:
-        return
     try:
-        await purge_social(job)
-    except httpx.HTTPError:
-        await session.rollback()
+        async with external_work(25):
+            await purge_social(job)
+    except (httpx.HTTPError, OSError):
+        job = await resume()
+        job.worker_id = None
+        job.worker_expires_at = None
+        await session.commit()
         raise HTTPException(
             503, "Account cleanup is incomplete. Please retry deletion; your account has not been fully deleted."
         ) from None
+    job = await resume()
     links = (await session.execute(select(OAuthLink).where(OAuthLink.user_id == user.id))).scalars().all()
     conditions = [func.lower(OAuthLoginAttempt.email) == user.email.lower()]
     for link in links:

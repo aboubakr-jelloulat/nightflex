@@ -1,10 +1,4 @@
 #!/usr/bin/env python3
-"""Read-only checks for Nightflex's local HTTPS edge; uses the Python stdlib.
-
-Run: python3 scripts/security-smoke.py --output /tmp/nightflex-smoke.json
-These checks do not authenticate, create accounts, or start downloads.
-They are a regression smoke test, not a complete security assessment.
-"""
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor
@@ -25,7 +19,7 @@ def cases():
     def add(name, path, expected, method="GET", headers=None, body=None):
         checks.append((name, path, tuple(expected), method, headers or {}, body))
 
-    # The frontend redirects the root URL to the public dashboard.
+
     add("homepage", "/", [200, 302])
     add("WAF health", "/healthz", [200])
     for path in ("/internal/validate", "/metrics", "/docs", "/redoc", "/openapi.json",
@@ -86,7 +80,7 @@ def main():
             response = connection.getresponse()
             response.read(4096)
             result.update(status=response.status, passed=response.status in expected)
-            # Save browser policy headers; never save cookies, tokens, or response bodies.
+
             result["headers"] = {
                 key: value for key, value in response.getheaders()
                 if key.lower() in ("cache-control", "content-type", "content-security-policy",

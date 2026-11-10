@@ -1,5 +1,12 @@
-# The image already loads ModSecurity and the CRS rules for all locations.
 server_tokens off;
+map $http_accept $nightflex_outage_type {
+    default application/json;
+    ~*text/html text/html;
+}
+map $http_accept $nightflex_outage_body {
+    default '{"detail":"Nightflex is temporarily unavailable. Please try again shortly."}';
+    ~*text/html '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Nightflex temporarily unavailable</title><main><h1>Nightflex is temporarily unavailable</h1><p>Please wait a moment, then return to sign in. If you were signing in with Google or 42, start a new sign-in attempt.</p><a href="/login">Return to sign in</a></main></html>';
+}
 map $http_upgrade $connection_upgrade {
     default upgrade;
     '' close;
@@ -35,13 +42,11 @@ server {
     add_header X-Frame-Options DENY always;
     add_header Referrer-Policy $nightflex_referrer_policy always;
 
-# This first skeleton deliberately uses a single local origin.
     if ($host !~ ^(localhost|127\.0\.0\.1)$)   
     {
         return 421;
     }
 
-# Only the WAF web server's health; application readiness is separate.
     location = /healthz 
     {
         access_log off;
@@ -49,13 +54,24 @@ server {
         return 200 "OK\n";
     }
 
-# These endpoints are private; Prometheus uses Docker service DNS instead.
     location ~ ^/(internal|metrics|docs|redoc|openapi\.json|api/v1/torrent)(/|$) {
         return 404;
     }
 
+    location @temporary_unavailable {
+        default_type "";
+        add_header Content-Type $nightflex_outage_type always;
+        add_header Retry-After 5 always;
+        add_header Cache-Control no-store always;
+        add_header X-Content-Type-Options nosniff always;
+        add_header X-Frame-Options DENY always;
+        add_header Referrer-Policy no-referrer always;
+        return 503 $nightflex_outage_body;
+    }
+
     location / {
-# Docker's DNS resolves a recreated Traefik
+        proxy_intercept_errors on;
+        error_page 502 504 =503 @temporary_unavailable;
         resolver 127.0.0.11 valid=5s ipv6=off;
         set $gateway http://traefik:8080;
         proxy_pass $gateway;

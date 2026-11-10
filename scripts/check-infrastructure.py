@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Check monitoring/cybersecurity configuration without runtime credentials or startup."""
 import argparse
 import configparser
 from copy import deepcopy
@@ -25,8 +24,8 @@ def require(condition, message):
 
 
 def model():
-    # Keep local environment files out of CI, including the WAF settings.
-    # Reset only env_file; never create, read or print a runtime .env file here.
+
+
     with tempfile.TemporaryDirectory(prefix='nightflex-config-') as directory:
         override = Path(directory) / 'validation-only.yml'
         override.write_text('services:\n  auth-service:\n    env_file: !reset []\n'
@@ -65,8 +64,8 @@ def check_proxy_trust(data):
 
 
 def check_proxy_regressions(data):
-    # Exercise trust boundaries with public fixtures; no environment files or
-    # application source changes are needed to test these deployment settings.
+
+
     services = data['services']
     fixture = {'services': {'traefik': {'networks': deepcopy(services['traefik']['networks'])}}}
     for name in PROXIED_SERVICES:
@@ -104,8 +103,8 @@ def check_proxy_regressions(data):
         candidate['services']['traefik']['networks']['nightflex-network']['ipv4_address'] = value
         rejected(candidate)
 
-    # The expected address comes from Traefik, rather than a hardcoded IP in
-    # the checker. Moving it requires every backend trust entry to move too.
+
+
     candidate = deepcopy(fixture)
     current = candidate['services']['traefik']['networks']['nightflex-network']['ipv4_address']
     moved = '172.30.51.3' if current != '172.30.51.3' else '172.30.51.4'
@@ -186,7 +185,7 @@ def check_cadvisor_regressions(data):
         command = candidate['services']['cadvisor']['command']
         command[command.index(original)] = replacement
         candidates.append(candidate)
-    # Each allowed bind must remain read-only; omission and extra host paths fail too.
+
     for index in range(len(data['services']['cadvisor']['volumes'])):
         candidate = deepcopy(data)
         candidate['services']['cadvisor']['volumes'][index]['read_only'] = False
@@ -228,6 +227,15 @@ def check_model(data):
     require({str(port['published']) for _, port in published} == {'8080', '8443'},
             'Unexpected public web ports.')
     auth = services['auth-service']
+    require(auth.get('environment', {}).get('POSTGRES_USER') == 'auth_app',
+            'Auth requests must use the restricted database role.')
+    runtime_secrets = {item['source'] for item in auth.get('secrets', [])}
+    require('auth_app_password' in runtime_secrets and 'auth_db_password' not in runtime_secrets,
+            'The auth runtime must receive only the application database password.')
+    require(auth.get('depends_on', {}).get('auth-migrate', {}).get('condition') == 'service_completed_successfully',
+            'Auth must wait for successful database migrations.')
+    require(set(services['auth-migrate'].get('networks', {})) == {'auth-database'},
+            'The privileged migration job must stay on the database network.')
     require(str(auth.get('user', '')).split(':')[0] not in {'', 'root', '0'},
             'Auth must run with the configured unprivileged numeric user.')
     require(auth.get('read_only') and 'ALL' in auth.get('cap_drop', []),
@@ -289,8 +297,8 @@ def check_tls():
             return subprocess.run(['sh', str(script), str(output)], capture_output=True,
                                   env=env, timeout=180)
 
-        # Prove a failed container cannot fall back to host OpenSSL, sudo,
-        # package installation, or host/browser trust-store changes.
+
+
         tools = base / 'fake-tools'
         tools.mkdir()
         calls, forbidden = base / 'docker-calls.jsonl', base / 'forbidden-call'
@@ -322,8 +330,8 @@ def check_tls():
                     return argument.split('=', 1)[1]
             return None
 
-        # Both creation and reuse must propagate container failure without
-        # changing certificate files. Paths include spaces deliberately.
+
+
         for existing in (False, True):
             output = base / ('existing state' if existing else 'failed creation')
             if existing:
@@ -372,8 +380,8 @@ def check_tls():
             require(path.stat().st_uid == os.getuid() and path.stat().st_gid == os.getgid(),
                     'Generated TLS files must belong to the invoking host user: ' + name)
 
-        # Verification uses the same pinned image, so the checker also needs
-        # neither a host OpenSSL installation nor system certificate changes.
+
+
         for identity in (['-verify_hostname', 'localhost'], ['-verify_ip', '127.0.0.1']):
             command = ['docker', 'run', '--rm', '--network', 'none', '--cap-drop', 'ALL',
                        '--security-opt', 'no-new-privileges:true', '--user', f'{os.getuid()}:{os.getgid()}',

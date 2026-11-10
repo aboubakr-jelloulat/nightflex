@@ -5,6 +5,7 @@ redis_password infrastructure/secrets/redis_password.txt
 postgres_password infrastructure/secrets/postgres_password.txt
 auth_jwt_secret infrastructure/secrets/auth_jwt_secret.txt
 auth_db_password infrastructure/secrets/auth_db_password.txt
+auth_app_password infrastructure/secrets/auth_app_password.txt
 auth_smtp_password infrastructure/secrets/auth_smtp_password.txt
 facebook_client_secret infrastructure/secrets/facebook_client_secret.txt
 google_client_secret infrastructure/secrets/google_client_secret.txt

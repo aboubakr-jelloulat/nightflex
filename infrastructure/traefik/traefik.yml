@@ -1,6 +1,5 @@
 entryPoints:
   web:
-    # Listen only on the private WAF network, not the application network.
     address: "172.30.50.3:8080"
     forwardedHeaders:
       trustedIPs:

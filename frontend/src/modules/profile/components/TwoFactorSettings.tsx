@@ -19,6 +19,7 @@ export function TwoFactorSettings({ status, statusError, onRefresh }: {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [terminal, setTerminal] = useState(false);
+  const [needsReload, setNeedsReload] = useState(false);
   const [retry, setRetry] = useState({ seconds: 0, at: Date.now() });
   const cooldown = useExpiry(retry.seconds, retry.at);
   const submitting = useRef(false);
@@ -43,7 +44,17 @@ export function TwoFactorSettings({ status, statusError, onRefresh }: {
         if ([401, 403, 409, 410].includes(err.status) || err.code === 'attempt_exhausted') setTerminal(true);
         if (err.retryAfter) setRetry({ seconds: err.retryAfter, at: Date.now() });
       }
-      setError(err instanceof Error ? err.message : 'Could not update security settings.');
+      if (!(err instanceof ApiError) || err.status >= 500) {
+        setTerminal(true);
+        setNeedsReload(true);
+        try {
+          await onRefresh();
+          setNeedsReload(false);
+          setError('The change was not confirmed. Review your latest security settings before trying again.');
+        } catch {
+          setError('The change was not confirmed. Reload security settings before trying again.');
+        }
+      } else setError(err.message);
     } finally { submitting.current = false; setBusy(false); }
   }
   async function updated(result: api.TokenResponse) {
@@ -70,13 +81,20 @@ export function TwoFactorSettings({ status, statusError, onRefresh }: {
       <div><h2 id="two-factor-title" className="text-xl font-bold">Two-step verification</h2>
         <p className="mt-2 text-sm text-[#9A9AA0]">Require a code sent to your email when you sign in.</p></div>
       <Switch label="Two-step verification" checked={status?.enabled ?? false}
-        disabled={!status || busy || cooldown > 0 || (!status.enabled && !status.enrollment_available)}
+        disabled={!status || terminal || needsReload || busy || cooldown > 0 || (!status.enabled && !status.enrollment_available)}
         onChange={() => { if (status?.enabled) startDisable(); else void enable(); }} />
     </div>
     {status && !status.enabled && !status.enrollment_available && <Alert variant="error">Email verification is not available yet.</Alert>}
     {statusError && <><Alert variant="error">{statusError}</Alert><Button type="button" variant="secondary" onClick={() => { void onRefresh().catch(() => {}); }}>Retry security settings</Button></>}
     {!status && !statusError && <p role="status">Loading security settings…</p>}
     {!action && error && <Alert variant="error">{error}</Alert>}
+    {(terminal || needsReload) && <Button type="button" variant="secondary" disabled={busy} onClick={() => {
+      if (submitting.current) return;
+      submitting.current = true; setBusy(true);
+      void onRefresh().then(() => { setNeedsReload(false); reset(); }).catch(() => {
+        setError('Could not reload security settings. Please retry.');
+      }).finally(() => { submitting.current = false; setBusy(false); });
+    }}>Reload security settings</Button>}
     {!action && notice && <Alert variant="success">{notice}</Alert>}
     <AuthDialog open={!!action} title="Disable two-step verification" description="Enter your password to confirm this change."
       busy={busy} onCancel={cancel}>

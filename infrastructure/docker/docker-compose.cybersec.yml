@@ -39,7 +39,11 @@ services:
       - ../cybersec/tls/edge.crt:/etc/nginx/conf/server.crt:ro
       - ../cybersec/tls/edge.key:/etc/nginx/conf/server.key:ro
       - ../cybersec/tls/ca.crt:/etc/nginx/conf/ca.crt:ro
-    depends_on: [traefik]
+    depends_on:
+      traefik:
+        condition: service_started
+      auth-service:
+        condition: service_healthy
     healthcheck:
       test: [CMD, curl, --fail, --silent, --show-error, --cacert, /etc/nginx/conf/ca.crt, "https://127.0.0.1:8443/healthz"]
       interval: 20s

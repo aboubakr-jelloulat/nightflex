@@ -126,6 +126,7 @@ async def start(
     session: AsyncSession = Depends(get_db),
 ):
     origin_check(request)
+    await two_factor.verify_sensitive(session, user, payload.password, require_factor=False, allow_deletion=True)
     link = await google_link(session, user.id)
     job = (
         await session.execute(select(AccountDeletion).where(AccountDeletion.user_id == user.id).with_for_update())
@@ -135,7 +136,6 @@ async def start(
         raise HTTPException(
             409, "Set your Nightflex password by signing in with your connected provider before deleting your account."
         )
-    await two_factor.verify_sensitive(session, user, payload.password, require_factor=False)
     if link and not (job and job.phase in REVOCATION_COMPLETE_PHASES):
         if not link.google_refresh_token:
             raise HTTPException(409, "Update your Google connection from your profile before deleting your account.")

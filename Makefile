@@ -4,7 +4,7 @@ VAULT := docker compose -f infrastructure/docker/docker-compose.vault.yml
 PRIVATE := infrastructure/cybersec/private
 export LOCAL_UID := $(shell id -u)
 export LOCAL_GID := $(shell id -g)
-APPS := frontend auth-service auth-db traefik discovery-cache discovery-service postgres torrent-service social-db social-service prometheus grafana node-exporter cadvisor waf
+APPS := frontend auth-service auth-migrate auth-db traefik discovery-cache discovery-service postgres torrent-service social-db social-service prometheus grafana node-exporter cadvisor waf
 
 all: certs vault-ready
 	$(COMPOSE) up -d --build --force-recreate $(APPS)
@@ -22,7 +22,10 @@ vault-private:
 vault-unseal:
 	$(VAULT) exec vault vault operator unseal
 
-vault-check:
+auth-db-secret:
+	python3 scripts/prepare-auth-db-secret.py
+
+vault-check: auth-db-secret
 	@while read -r key path; do \
 		test -f "$$path" && test -s "$$path" || { echo "Prepare $$path" >&2; exit 1; }; \
 	done < infrastructure/vault/agent/files.list
@@ -30,10 +33,10 @@ vault-check:
 vault-import: vault-up vault-check vault-private
 	$(VAULT) run --rm --build --no-deps vault-tools import
 
-vault-credentials: vault-up vault-private
+vault-credentials: auth-db-secret vault-up vault-private
 	$(VAULT) run --rm --build --no-deps vault-tools ready
 
-vault-ready: vault-up vault-private
+vault-ready: auth-db-secret vault-up vault-private
 	$(VAULT) run --rm --build -T --no-deps vault-tools ready
 	sh infrastructure/vault/export.sh
 
@@ -59,7 +62,7 @@ stop:
 	$(COMPOSE) stop $(APPS)
 
 restart:
-	$(COMPOSE) restart $(APPS)
+	$(COMPOSE) restart $(filter-out auth-migrate,$(APPS))
 
 clean:
 	$(COMPOSE) down
@@ -67,8 +70,7 @@ clean:
 fclean:
 	$(COMPOSE) down -v
 
-# Rebuild consumers while keeping an unsealed Vault available.
 re: stop
 	$(MAKE) all
 
-.PHONY: all certs vault-up vault-private vault-unseal vault-check vault-import vault-credentials vault-ready vault-export vault-status vault-shell config check logs stop restart clean fclean re
+.PHONY: all certs auth-db-secret vault-up vault-private vault-unseal vault-check vault-import vault-credentials vault-ready vault-export vault-status vault-shell config check logs stop restart clean fclean re

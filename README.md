@@ -40,6 +40,12 @@ credentials.
    `make all` prepares a new Vault automatically and reuses an existing Vault.
    Do not delete or reinitialize Vault data to repair an existing installation.
 
+   Auth requests use the restricted PostgreSQL role `auth_app`. The separate
+   `auth-migrate` container uses the existing database owner to run migrations
+   and grant application permissions before auth starts. `make all` creates
+   the application password if missing and stores it in Vault; existing data
+   is preserved. The auth container does not receive the owner password.
+
 Open the app at [https://localhost:8443](https://localhost:8443), HTTP at
 [http://localhost:8080](http://localhost:8080) (redirects to HTTPS), and Grafana
 at [https://localhost:8443/grafana/](https://localhost:8443/grafana/).

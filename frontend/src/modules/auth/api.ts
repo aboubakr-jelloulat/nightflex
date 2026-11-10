@@ -1,6 +1,6 @@
 import { oauthProviders, type OAuthProvider } from './providers';
 export type { OAuthProvider } from './providers';
-import { apiJson, apiUrl, ApiError, readApiError, refreshSession, logoutSession, sessionRequest, sessionApiJson, boundedAuthRequest } from '../../lib/client';
+import { apiJson, apiUrl, ApiError, readApiError, refreshSession, logoutSession, sessionRequest, sessionApiJson, boundedAuthRequest, recoveryFetch } from '../../lib/client';
 
 const API_BASE = '/api/v1/auth';
 
@@ -199,7 +199,7 @@ async function publicAuthRequest<T>(path: string, init: RequestInit): Promise<T>
   return boundedAuthRequest(async (signal) => {
     const headers = new Headers(init.headers);
     if (init.body) headers.set('Content-Type', 'application/json');
-    const response = await fetch(apiUrl(path), { ...init, headers, signal, credentials: 'same-origin', cache: 'no-store' });
+    const response = await recoveryFetch(apiUrl(path), { ...init, headers, signal, credentials: 'same-origin', cache: 'no-store' });
     if (response.status === 204) return undefined as T;
     if (!response.ok) throw await readApiError(response, `Authentication request failed (${response.status}). Please retry.`);
     const data = await response.json().catch(() => {

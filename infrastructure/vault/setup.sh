@@ -87,6 +87,17 @@ else
     fi
 fi
 
+temporary=$(mktemp /tmp/agent-document.XXXXXX)
+vault kv get -format=json -mount=secret nightflex/agent-runtime > "$temporary"
+if ! jq -e '.data.data.auth_app_password | type == "string" and length > 0' "$temporary" >/dev/null; then
+    version=$(jq -er '.data.metadata.version' "$temporary")
+    test -s /inputs/infrastructure/secrets/auth_app_password.txt
+    vault kv patch -mount=secret -cas="$version" nightflex/agent-runtime \
+        auth_app_password=@/inputs/infrastructure/secrets/auth_app_password.txt >/dev/null
+fi
+rm -f "$temporary"
+temporary=
+
 methods=$(vault auth list -format=json)
 if printf '%s' "$methods" | jq -e 'has("approle/")' >/dev/null; then
     printf '%s' "$methods" | jq -e '."approle/".type == "approle"' >/dev/null

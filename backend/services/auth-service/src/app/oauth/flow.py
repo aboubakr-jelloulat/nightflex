@@ -18,6 +18,7 @@ from src.app.oauth import profile, linking
 from src.app.oauth.base import Provider
 from src.app.two_factor import two_factor
 from src.core.shared.clock import utc
+from src.core.shared.external_work import external_work
 from src.schemas.two_factor import ChallengeResponse, SensitiveRequest
 from src.core.shared.rate_limit import source_limit, quota
 from src.core.config import settings
@@ -26,7 +27,7 @@ from src.app.profile.delete_account import invalidated_oauth_attempt
 from src.models.oauth.deleted_oauth_identity import DeletedOAuthIdentity
 from src.core.infra.database import get_db
 from src.core.shared.tokens import generate_opaque_token, hash_token
-from src.core.auth.passwords import hash_password
+from src.core.auth.passwords import hash_password, verify_password
 from src.models.oauth.oauth_login_attempt import OAuthLoginAttempt
 from src.models.oauth.oauth_link import OAuthLink
 from src.models.profile.user import User
@@ -244,10 +245,12 @@ def build_router(provider: Provider) -> APIRouter:
         source = attempt.source
         code = request.query_params.get("code", "")
         error = "cancelled" if request.query_params.get("error") == "access_denied" else "failed"
+        await session.commit()
         try:
             if request.query_params.get("error") or not code or len(code) > 4096:
                 raise ValueError("Provider authorization did not complete")
-            exchange = await provider.exchange(code, attempt)
+            async with external_work(45):
+                exchange = await provider.exchange(code, attempt)
             identity = exchange.identity
             if attempt.subject is not None and identity["subject"] != attempt.subject:
                 error = "account_mismatch"
@@ -290,7 +293,7 @@ def build_router(provider: Provider) -> APIRouter:
             ):
                 error = "expired"
                 raise ValueError("Authentication predates a security change")
-        except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError) as exc:
+        except (httpx.HTTPError, OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
             logger.info("oauth_sign_in provider=%s status=failed category=%s", provider.key, type(exc).__name__)
             await session.execute(delete(OAuthLoginAttempt).where(OAuthLoginAttempt.id == attempt_id))
             await session.commit()
@@ -401,8 +404,6 @@ def build_router(provider: Provider) -> APIRouter:
         return response
     async def create_account(session, attempt):
         avatar = attempt.avatar_data
-        if avatar is None:
-            avatar = await profile.import_avatar(attempt.picture_url, validate_url=provider.allowed_picture_url)
         user = await profile.create_user(
             session,
             email=attempt.email,
@@ -440,8 +441,46 @@ def build_router(provider: Provider) -> APIRouter:
         require_configuration()
         require_csrf(request)
         attempt = await ready_attempt(request, session)
+        initial_id = attempt.id
+        initial_user = await completion_user(session, attempt)
+        snapshot = (initial_user.id, initial_user.auth_version, initial_user.password_hash) if initial_user else None
+        initial_linking = attempt.phase == "linking"
+        if initial_user is None:
+            require_policy_acceptance(payload)
+            if not attempt.email:
+                raise HTTPException(400, "An email is required to create an account. Use another sign-in method.")
+        prepared_hash = None
+        verified_password = False
+        password = payload.password if payload else None
+        if initial_linking:
+            await quota(session, "oauth-link:" + str(attempt.id), settings.TWO_FACTOR_MAX_ATTEMPTS, charge=False)
+            await quota(session, "failure:" + str(initial_user.id), settings.TWO_FACTOR_ACCOUNT_LIMIT, charge=False)
+        elif initial_user is None or initial_user.password_hash is None:
+            if not password or password != payload.password_confirm:
+                raise HTTPException(400, "Choose and confirm a Nightflex password to continue.")
+            try:
+                validate_new_password(password)
+            except ValueError as exc:
+                raise HTTPException(400, str(exc)) from exc
+            if initial_user is None:
+                await quota(session, "registration-start:" + attempt.email.lower(), settings.EMAIL_CODE_SEND_LIMIT)
+        await session.commit()
+        if initial_linking:
+            verified_password = bool(password and snapshot[2]) and await asyncio.to_thread(verify_password, password, snapshot[2])
+        elif initial_user is None or initial_user.password_hash is None:
+            prepared_hash = await asyncio.to_thread(hash_password, password)
+        avatar = attempt.avatar_data
+        if initial_user is None and avatar is None:
+            try:
+                async with external_work(5):
+                    avatar = await profile.import_avatar(attempt.picture_url, validate_url=provider.allowed_picture_url)
+            except OSError:
+                avatar = None
         user = await completion_user(session, attempt, lock=True)
         attempt = await ready_attempt(request, session, lock=True)
+        current = (user.id, user.auth_version, user.password_hash) if user else None
+        if attempt.id != initial_id or current != snapshot or (attempt.phase == "linking") != initial_linking:
+            raise HTTPException(409, "Account changed. Please restart sign-in.")
         if await invalidated_oauth_attempt(session, provider.key, attempt.subject, attempt.started_at):
             raise HTTPException(409, f"Please start a new {provider.label} sign-in after account deletion.")
         if user is None:
@@ -477,7 +516,7 @@ def build_router(provider: Provider) -> APIRouter:
         if is_linking:
             if payload is not None and payload.password_confirm is not None:
                 raise HTTPException(400, "Enter your existing password, without a password confirmation.")
-            await linking.verify_password_for_link(session, user, attempt, payload.password if payload else None)
+            await linking.verify_password_for_link(session, user, attempt, password, verified=verified_password)
         elif user is None or user.password_hash is None:
             if payload is None or not payload.password:
                 raise HTTPException(400, "Choose a Nightflex password to continue.")
@@ -487,9 +526,7 @@ def build_router(provider: Provider) -> APIRouter:
                 validate_new_password(payload.password)
             except ValueError as exc:
                 raise HTTPException(400, str(exc)) from exc
-            if user is None:
-                await quota(session, "registration-start:" + attempt.email.lower(), settings.EMAIL_CODE_SEND_LIMIT)
-            password_hash = await asyncio.to_thread(hash_password, payload.password)
+            password_hash = prepared_hash
         elif payload is not None and (payload.password is not None or payload.password_confirm is not None):
             raise HTTPException(409, f"A password is already set. Restart {provider.label} sign-in to continue.")
         try:
@@ -498,6 +535,7 @@ def build_router(provider: Provider) -> APIRouter:
                 attempt.terms_version = payload.terms_version
                 attempt.privacy_version = payload.privacy_version
                 attempt.policies_accepted_at = now()
+                attempt.avatar_data = avatar
                 user, link = await create_account(session, attempt)
             elif password_hash is not None:
                 user.password_hash = password_hash
@@ -508,6 +546,7 @@ def build_router(provider: Provider) -> APIRouter:
             elif link is not None and not user.is_2fa_enabled:
                 provider.store_credential(link, attempt.provider_credential)
             methods = ["oauth:" + provider.key] + (["pwd"] if is_linking else [])
+            await session.delete(attempt)
             tokens = await two_factor.complete_primary(
                 session,
                 user,
@@ -519,7 +558,6 @@ def build_router(provider: Provider) -> APIRouter:
                 subject=attempt.subject,
                 link_pending=is_linking,
             )
-            await session.delete(attempt)
             await two_factor.commit(session)
         except IntegrityError:
             await session.rollback()

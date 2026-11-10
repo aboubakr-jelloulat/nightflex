@@ -55,7 +55,6 @@ def create_access_token(
 
 
 def create_stream_token(claims: dict) -> str:
-    """Create a stream-only token that cannot authenticate normal API calls."""
     return _create_token(
         claims["sub"],
         settings.STREAM_TOKEN_EXPIRE_MINUTES,

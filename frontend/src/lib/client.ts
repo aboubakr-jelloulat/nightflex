@@ -112,6 +112,29 @@ export async function boundedAuthRequest<T>(operation: (signal: AbortSignal) => 
   }
 }
 
+export async function recoveryFetch(url: string, init: RequestInit = {}): Promise<Response> {
+  const read = (init.method ?? 'GET').toUpperCase() === 'GET';
+  for (let attempt = 0; ; attempt += 1) {
+    init.signal?.throwIfAborted();
+    try {
+      const response = await fetch(url, init);
+      if (!read || attempt || ![502, 503, 504].includes(response.status)
+          || response.headers.has('Retry-After')) return response;
+      await response.body?.cancel();
+    } catch (error) {
+      if (init.signal?.aborted) throw error;
+      if (!read || attempt) throw new Error('Cannot reach Nightflex. Check your connection and try again.');
+    }
+    await new Promise<void>((resolve, reject) => {
+      const signal = init.signal;
+      const abort = () => { window.clearTimeout(timer); reject(signal?.reason); };
+      const timer = window.setTimeout(() => { signal?.removeEventListener('abort', abort); resolve(); }, 500);
+      signal?.addEventListener('abort', abort, { once: true });
+      if (signal?.aborted) abort();
+    });
+  }
+}
+
 function identity(token: string): string | null {
   try {
     const parts = token.split('.');
@@ -142,7 +165,7 @@ export function confirmAcceptedSession(tokens: TokenResponse): void {
 
 async function finishLogout(): Promise<void> {
   await boundedAuthRequest(async (signal) => {
-    const response = await fetch(apiUrl(`${AUTH_API}/logout`), {
+    const response = await recoveryFetch(apiUrl(`${AUTH_API}/logout`), {
       method: 'POST', credentials: 'same-origin', cache: 'no-store', signal,
       headers: { 'X-Nightflex-Auth': '1' },
     });
@@ -151,6 +174,7 @@ async function finishLogout(): Promise<void> {
   try { localStorage.removeItem(LOGOUT_KEY); }
   catch { /* Server confirmed logout. A retained marker can safely retry this idempotent operation. */ }
   pendingLogout = false;
+  notifySessionNotice('', false);
   sessionChannel?.postMessage({ type: 'logout-complete', epoch: stored(EPOCH_KEY) });
 }
 
@@ -223,11 +247,14 @@ export function setAuthClientHandlers(handlers: {
 async function callRefreshOnce(): Promise<TokenResponse> {
   if (hasPendingLogout()) throw new Error('Logout is pending. Please retry logout first.');
   return boundedAuthRequest(async (signal) => {
-    const response = await fetch(apiUrl(`${AUTH_API}/refresh`), {
+    const response = await recoveryFetch(apiUrl(`${AUTH_API}/refresh`), {
       method: 'POST', credentials: 'same-origin', cache: 'no-store', signal,
       headers: { 'X-Nightflex-Auth': '1' },
     });
-    if (!response.ok) throw new RefreshError(response.status, 'Refresh failed');
+    if (!response.ok) {
+      const error = await readApiError(response, 'Unable to restore your session. Please retry.');
+      throw new RefreshError(response.status, error.message);
+    }
     const tokens = await response.json() as TokenResponse;
     validateTokens(tokens);
     return tokens;
@@ -312,7 +339,7 @@ export function apiFetch(path: string, init: RequestInit = {}): Promise<Response
 }
 
 export async function publicApiJson<T>(path: string): Promise<T> {
-  const response = await fetch(apiUrl(path), { credentials: 'omit' });
+  const response = await recoveryFetch(apiUrl(path), { credentials: 'omit' });
   return parseResponse<T>(response);
 }
 
@@ -332,7 +359,7 @@ async function authenticatedFetch(path: string, init: RequestInit = {}, lockHeld
   if (hasPendingLogout()) throw new Error('Logout is pending. Please retry logout first.');
   const url = apiUrl(path);
   const request = { ...init, credentials: 'same-origin' as RequestCredentials };
-  let response = await fetch(url, withAuthorization(request, accessToken));
+  let response = await recoveryFetch(url, withAuthorization(request, accessToken));
 
 
   if (generation !== sessionGeneration || epoch !== stored(EPOCH_KEY)) throw new Error('Session changed');
@@ -353,7 +380,7 @@ async function authenticatedFetch(path: string, init: RequestInit = {}, lockHeld
   }
   if (generation !== sessionGeneration || epoch !== stored(EPOCH_KEY)) throw new Error('Session changed');
   requireSameAccount(accessToken, refreshed.access_token);
-  response = await fetch(
+  response = await recoveryFetch(
     url,
     withAuthorization(request, refreshed.access_token),
   );
@@ -393,6 +420,7 @@ export async function apiSend<T>(path: string, init: RequestInit = {}): Promise<
 }
 
 export async function readApiError(response: Response, fallback = `Request failed (${response.status}). Please retry.`): Promise<ApiError> {
+  if ([502, 503, 504].includes(response.status)) fallback = 'Nightflex is temporarily unavailable. Please try again shortly.';
   const data: unknown = await response.json().catch(() => null);
   const error = data && typeof data === 'object' ? data as { detail?: unknown; code?: unknown } : null;
   let detail = fallback;

@@ -1,5 +1,4 @@
 
-# Keep credentials, query strings, cookies, and bodies out.
 log_format nightflex '$time_iso8601 id=$request_id method=$request_method '
                     'status=$status bytes=$body_bytes_sent seconds=$request_time';
 access_log ${ACCESSLOG} nightflex;

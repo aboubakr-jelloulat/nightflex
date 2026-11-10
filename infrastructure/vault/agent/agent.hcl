@@ -80,6 +80,14 @@ template {
 }
 
 template {
+  contents = "{{ with secret \"secret/data/nightflex/agent-runtime\" }}{{ .Data.data.auth_app_password }}{{ end }}"
+  destination = "/rendered/auth_app_password"
+  perms = "0644"
+  error_on_missing_key = true
+  backup = false
+}
+
+template {
   contents = "{{ with secret \"secret/data/nightflex/agent-runtime\" }}{{ .Data.data.auth_smtp_password }}{{ end }}"
   destination = "/rendered/auth_smtp_password"
   perms = "0644"

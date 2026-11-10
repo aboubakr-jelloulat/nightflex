@@ -5,7 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.app.auth import register as registration, signup_codes
 from src.core.auth import session_cookie
 from src.core.infra.database import get_db
-from src.core.config import settings
+from src.app.two_factor.email_codes import resend_seconds
 from src.core.shared.tokens import hash_token
 from src.models.auth.pending_registration import PendingRegistration
 from src.core.shared.rate_limit import source_limit
@@ -55,7 +55,7 @@ async def resend(request: Request, session: AsyncSession = Depends(get_db)):
         raise HTTPException(
             503,
             "Could not send your registration code. Please try again later.",
-            headers={"Retry-After": str(settings.EMAIL_CODE_RESEND_SECONDS)},
+            headers={"Retry-After": str(resend_seconds())},
         )
     return registration.result(attempt, registration.browser(request))
 
