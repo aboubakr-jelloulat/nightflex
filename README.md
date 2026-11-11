@@ -59,7 +59,7 @@ Prometheus/Grafana for monitoring.
 
 | Login | Role | Responsibilities |
 |---|---|---|
-| `achat` | Product Owner, Developer | (achat pls fill in) |
+| `achat` | Product Owner, Developer | Define product priorities and review features against user requirements. Develop the torrent service, including source validation, download jobs, peer-based downloading, progress tracking, and reuse of completed movies. |
 | `ael-krai` | Project Manager, Scrum Master, Developer | Coordinate project planning, organize tasks, follow up on development progress, and facilitate team communication. Design and develop the authentication service, including user registration, email verification, login, OAuth 2.0, email-based two-factor authentication, session management, password recovery |
 | `ajelloul` | Technical Lead, Developer | Take responsibility for choosing the tech stack and distributing task delivery responsibilities among team members. Develop the discovery streaming and social service.|
 | `aqrafi` | Architect, Developer | (aqrafi pls fill in) |
@@ -92,8 +92,10 @@ see auth database at: https://dbdiagram.io/d/Copy-of-Untitled-Diagram-6ae3cb6bed
 | Feature | Description | Contributor(s) |
 |---|---|---|
 | Auth Service | Register users with email verification; sign in with a username or email and password; manage sessions; and recover passwords. Sign in and link accounts using Google, Facebook, or 42. Add email-based verification after sign-in. Manage account information, including deletion, updates, and avatar uploads. | ael-krai |
+| Dashboard | Show featured movies, category rows, and watch progress using reusable movie cards. | achat |
+| Browse | Let users explore movie categories, view saved and unfinished movies, and search for titles. | achat |
 | Discovery Service | Get movies from TMDB to display on the home page. Search for movies from two torrent sources, Pirate Bay and YTS, and get the magnet link or torrent file. Handle large datasets with filtering and validation. | ajelloul |
-| Torrent Service | (achat fill in). | achat |
+| Torrent Service | Reuse existing downloads or start a new torrent job for a selected movie. Download pieces from peers and track job progress until the movie is ready to stream. | achat |
 | Streaming Service | Stream video to the browser while the remaining pieces download in the background. Support HTTP byte-range requests, allowing users to seek to any part of the video while it is still downloading. Serve MP4 files directly, convert MKV files to MP4 on the fly using FFmpeg, and stream them to the user. | ajelloul |
 | Social Service | Allow users to save movies to their watchlist, track watch history, and leave comments on movies. | ajelloul |
 | Security | Local CA/TLS, ModSecurity WAF and private Traefik routing with forward authentication; separate data/metrics networks; Vault Agent AppRole authentication and runtime-secret rendering; deployment resource and privilege controls. | aqrafi |
