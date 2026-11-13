@@ -1,17 +1,23 @@
 services:
   vault:
-    image: hashicorp/vault:2.2.0@sha256:e0acd3c681bdf57f002d7214e5d050b876e1704678005c6b0406dd96a65be919
+    build: ../vault
     environment:
       VAULT_ADDR: http://vault:8200
-      SKIP_SETCAP: "true"
+      HOME: /tmp
+    user: "${LOCAL_UID:-1000}:${LOCAL_GID:-1000}"
     command: [server]
     restart: unless-stopped
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
-    networks: [vault-network]
+    networks: [vault-network, auth-database, discovery-cache-network, torrent-database, social-database]
     volumes:
       - ../vault/config/vault.hcl:/vault/config/vault.hcl:ro
-      - vault-cybersec-data:/vault/file
+      - ../vault/data:/vault/file
+      - ../vault/setup.sh:/work/setup.sh:ro
+      - ../vault/import.sh:/work/import.sh:ro
+      - ../vault/roles.sh:/work/roles.sh:ro
+      - ../..:/inputs:ro
+      - ../cybersec/private:/operator
     healthcheck:
       test: [CMD, vault, status]
       interval: 15s
@@ -19,46 +25,14 @@ services:
       retries: 3
       start_period: 10s
 
-  vault-tools:
-    build:
-      context: ../vault
-      dockerfile: Dockerfile.tools
-    profiles: [tools]
-    entrypoint: [timeout, "180", sh, /work/setup.sh]
-    user: "${LOCAL_UID:-1000}:${LOCAL_GID:-1000}"
-    environment:
-      VAULT_ADDR: http://vault:8200
-      HOME: /tmp
-    read_only: true
-    tmpfs: [/tmp:mode=1777]
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
-    networks: [vault-network]
-    volumes:
-      - ../vault/setup.sh:/work/setup.sh:ro
-      - ../vault/agent/files.list:/work/files.list:ro
-      - ../vault/policies/agent-read.hcl:/work/agent-read.hcl:ro
-      - ../..:/inputs:ro
-      - ../cybersec/private:/operator
-
-  vault-agent:
-    image: hashicorp/vault:2.2.0@sha256:e0acd3c681bdf57f002d7214e5d050b876e1704678005c6b0406dd96a65be919
-    profiles: [tools]
-    entrypoint: [timeout, "90", vault, agent, -config=/agent/agent.hcl]
-    user: "${LOCAL_UID:-1000}:${LOCAL_GID:-1000}"
-    read_only: true
-    tmpfs: [/tmp:mode=1777]
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
-    networks: [vault-network]
-    volumes:
-      - ../vault/agent/agent.hcl:/agent/agent.hcl:ro
-      - ../cybersec/private/vault-approle:/run/approle:ro
-      - ${VAULT_RENDER_DIR:-../cybersec/private/agent-output}:/rendered
-
 networks:
   vault-network:
     internal: true
-
-volumes:
-  vault-cybersec-data:
+  auth-database:
+    internal: true
+  discovery-cache-network:
+    internal: true
+  torrent-database:
+    internal: true
+  social-database:
+    internal: true

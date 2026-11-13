@@ -1,98 +1,179 @@
-x-monitoring-defaults: &monitoring-defaults
+x-monitoring-defaults:
   restart: unless-stopped
-  networks:
-    - monitoring-network
-
+  networks: &id001
+  - monitoring-network
 services:
   prometheus:
+    restart: unless-stopped
+    networks:
+    - monitoring-network
+    - metrics-network
     image: prom/prometheus:v3.13.5
-    <<: *monitoring-defaults
-    networks: [monitoring-network, metrics-network]
-    security_opt: ["no-new-privileges:true"]
-    cap_drop: [ALL]
+    security_opt:
+    - no-new-privileges:true
+    cap_drop:
+    - ALL
     command:
-      - --config.file=/etc/prometheus/prometheus.yml
-      - --storage.tsdb.path=/prometheus
-      - --storage.tsdb.retention.time=7d
+    - --config.file=/etc/prometheus/prometheus.yml
+    - --storage.tsdb.path=/prometheus
+    - --storage.tsdb.retention.time=7d
     volumes:
-      - ../monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
-      - ../monitoring/prometheus/rules:/etc/prometheus/rules:ro
-      - prometheus-beginner-data:/prometheus
-
+    - ../monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    - ../monitoring/prometheus/rules:/etc/prometheus/rules:ro
+    - prometheus-beginner-data:/prometheus
   grafana:
-    image: grafana/grafana:13.2.4
-    <<: *monitoring-defaults
-    networks: [monitoring-network, monitoring-access]
-    security_opt: ["no-new-privileges:true"]
-    cap_drop: [ALL]
-    env_file:
-      - ../monitoring/.env
+    restart: unless-stopped
+    networks:
+    - monitoring-network
+    - monitoring-access
+    - vault-network
+    build:
+      context: ../vault
+      dockerfile: Dockerfile.grafana
+    security_opt:
+    - no-new-privileges:true
+    cap_drop:
+    - ALL
     volumes:
-      - ../monitoring/grafana/grafana.ini:/etc/grafana/grafana.ini:ro
-      - ../monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
-      - ../monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
-      - grafana-beginner-data:/var/lib/grafana
-
+    - ../monitoring/grafana/grafana.ini:/etc/grafana/grafana.ini:ro
+    - ../monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+    - ../monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    - grafana-beginner-data:/var/lib/grafana
+    - ../vault/start.sh:/opt/vault/start.sh:ro
+    environment:
+      VAULT_ADDR: http://vault:8200
+      VAULT_SERVICE: grafana
+    secrets:
+    - grafana_role_id
+    - grafana_secret_id
   node-exporter:
+    restart: unless-stopped
+    networks: *id001
     image: quay.io/prometheus/node-exporter:v1.12.1
-    <<: *monitoring-defaults
-    security_opt: ["no-new-privileges:true"]
-    cap_drop: [ALL]
+    security_opt:
+    - no-new-privileges:true
+    cap_drop:
+    - ALL
     pid: host
     command:
-      - --path.rootfs=/host
-      - --path.procfs=/host/proc
-      - --path.sysfs=/host/sys
+    - --path.rootfs=/host
+    - --path.procfs=/host/proc
+    - --path.sysfs=/host/sys
     volumes:
-      - /:/host:ro,rslave
-
+    - /:/host:ro,rslave
   cadvisor:
-    image: ghcr.io/google/cadvisor:0.60.6@sha256:b8e7d1093144fd088f425ff003d75a4aa405de075db78dae3bc563730b1bd07a
-    <<: *monitoring-defaults
+    restart: unless-stopped
+    networks: *id001
+    image: ghcr.io/google/cadvisor:0.60.6
     privileged: false
-    user: "0:0"
+    user: 0:0
     read_only: true
     cgroup: host
     cpus: 0.5
     mem_limit: 128m
     pids_limit: 64
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
+    cap_drop:
+    - ALL
+    security_opt:
+    - no-new-privileges:true
     command:
-      - --docker=unix:///run/docker.sock
-      - --docker_only=true
-      - --enable_metrics=cpu,memory
-      - --store_container_labels=false
-      - --housekeeping_interval=5s
-      - --allow_dynamic_housekeeping=false
-      - --global_housekeeping_interval=10s
-      - --logtostderr=true
+    - --docker=unix:///run/docker.sock
+    - --docker_only=true
+    - --enable_metrics=cpu,memory
+    - --store_container_labels=false
+    - --housekeeping_interval=5s
+    - --allow_dynamic_housekeeping=false
+    - --global_housekeeping_interval=10s
+    - --logtostderr=true
     volumes:
-      - /sys:/sys:ro
-      - /var/run/docker.sock:/run/docker.sock:ro
-      - /:/rootfs:ro
-
+    - /sys:/sys:ro
+    - /var/run/docker.sock:/run/docker.sock:ro
+    - /:/rootfs:ro
+  auth-service:
+    networks:
+    - nightflex-network
+    - auth-database
+    - metrics-network
+    environment:
+      VAULT_ADDR: http://vault:8200
+    secrets:
+    - auth-service_role_id
+    - auth-service_secret_id
+    volumes:
+    - ../vault/vault_client.py:/app/vault_client.py:ro
   discovery-service:
-    networks: [nightflex-network, discovery-cache-network, metrics-network]
+    networks:
+    - nightflex-network
+    - discovery-cache-network
+    - metrics-network
     healthcheck:
-      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/livez', timeout=3).read()"]
+      test:
+      - CMD
+      - python
+      - -c
+      - import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/livez',
+        timeout=3).read()
       interval: 20s
       timeout: 5s
       retries: 3
       start_period: 30s
+    environment:
+      VAULT_ADDR: http://vault:8200
+    secrets:
+    - discovery-service_role_id
+    - discovery-service_secret_id
+    volumes:
+    - ../vault/vault_client.py:/app/vault_client.py:ro
   torrent-service:
-    networks: [nightflex-network, torrent-database, metrics-network]
+    networks:
+    - nightflex-network
+    - torrent-database
+    - metrics-network
     healthcheck:
-      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/livez', timeout=3).read()"]
+      test:
+      - CMD
+      - python
+      - -c
+      - import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/livez',
+        timeout=3).read()
       interval: 20s
       timeout: 5s
       retries: 3
       start_period: 30s
-  traefik:
+    environment:
+      VAULT_ADDR: http://vault:8200
+    secrets:
+    - torrent-service_role_id
+    - torrent-service_secret_id
+    volumes:
+    - ../vault/vault_client.py:/app/vault_client.py:ro
+  social-service:
+    networks:
+    - nightflex-network
+    - social-database
+    - metrics-network
+    healthcheck:
+      test:
+      - CMD
+      - python
+      - -c
+      - import urllib.request; urllib.request.urlopen('http://127.0.0.1:8003/livez',
+        timeout=3).read()
+      interval: 20s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    environment:
+      VAULT_ADDR: http://vault:8200
+    secrets:
+    - social-service_role_id
+    - social-service_secret_id
+    volumes:
+    - ../vault/vault_client.py:/app/vault_client.py:ro
+  waf:
     networks:
       nightflex-network: {}
       monitoring-access: {}
-
 networks:
   monitoring-network:
     internal: true
@@ -100,8 +181,6 @@ networks:
     internal: true
   monitoring-access:
     internal: true
-
 volumes:
-  prometheus-beginner-data:
-  grafana-beginner-data:
-
+  prometheus-beginner-data: null
+  grafana-beginner-data: null

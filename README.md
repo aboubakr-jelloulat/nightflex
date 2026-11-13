@@ -9,19 +9,25 @@ Nightflex is a video-streaming website that allows users to search for and watch
 ## Instructions
 
 Run Nightflex with Docker Compose through the root Makefile. You need Docker
-Engine/Compose v2, Python 3, OpenSSL, Make, and private TMDB, SMTP and OAuth
-credentials.
+Engine, Docker Compose 2.24 or newer, Python 3, Make, and private TMDB, SMTP and
+OAuth credentials. The Docker images provide OpenSSL and the other runtime tools.
 
 1. Create the local configuration files and add the required secret files to
    `infrastructure/secrets/`:
 
    ```bash
    cp backend/services/auth-service/.env.example backend/services/auth-service/.env
-   cp infrastructure/monitoring/.env.example infrastructure/monitoring/.env
+   cp infrastructure/waf/.env.example infrastructure/waf/.env
    ```
 
    Set `https://localhost:8443` as the local frontend URL and OAuth callback.
-   Never commit `.env` files, secrets, certificates, Vault data or recovery keys.
+   Add the eighteen credential files listed in
+   [the Vault import script](infrastructure/vault/import.sh), including
+   `grafana_admin_user.txt` and `grafana_admin_password.txt`. Grafana gets these
+   values from Vault and does not need a monitoring `.env` file.
+   `make` creates `auth_app_password.txt` when needed for the auth database's
+   restricted application role. Auth migrations run separately before the API starts.
+   Never commit `.env` files, secrets, certificates, Vault data or initialization records.
 
 2. Create the local certificate authority, then trust
    `infrastructure/cybersec/tls/ca.crt` in your browser:
@@ -30,15 +36,23 @@ credentials.
    make certs
    ```
 
-3. Validate and start the project:
+3. Validate the configuration and start the project:
 
    ```bash
    make config
-   make all
+   make
    ```
 
-   `make all` prepares a new Vault automatically and reuses an existing Vault.
-   Do not delete or reinitialize Vault data to repair an existing installation.
+   On the first run, `make` initializes Vault and imports the credential files
+   automatically before starting the services. Later runs unseal the existing
+   Vault and reuse its saved values. Use `make vault-import` only when you want
+   to import the files again. Keep the existing values when connecting to existing databases.
+
+   One Vault container runs the server and the setup commands. Each consumer
+   authenticates with its own AppRole credentials and reads its permitted secret
+   document. Python services use the shared hvac client; PostgreSQL, Redis and
+   Grafana use a curl startup script. Docker secrets mount the RoleID and SecretID
+   needed for login.
 
    Auth requests use the restricted PostgreSQL role `auth_app`. The separate
    `auth-migrate` container uses the existing database owner to run migrations
@@ -50,10 +64,23 @@ Open the app at [https://localhost:8443](https://localhost:8443), HTTP at
 [http://localhost:8080](http://localhost:8080) (redirects to HTTPS), and Grafana
 at [https://localhost:8443/grafana/](https://localhost:8443/grafana/).
 
-Useful commands: `make stop`, `make restart`, and `make check`. `make clean`
-removes the stack and its volumes.
-The stack includes Vault for secrets, Traefik/WAF for HTTPS routing, and
-Prometheus/Grafana for monitoring.
+Useful commands: `make stop`, `make restart`, `make reload`, and
+`make vault-status`. Use `make reload` after editing the WAF template; it validates
+and reloads Nginx. Use `make vault-ready` to unseal an existing Vault after a
+direct Docker or machine restart.
+
+`make clean` removes the containers and networks while preserving database and
+monitoring volumes, Vault data and its initialization record. `make fclean` also
+deletes those volumes, the contents of `infrastructure/vault/data/` and the Vault
+initialization and AppRole files. A fresh import afterward requires the original
+credential inputs again.
+
+The stack uses one Nginx/ModSecurity gateway for HTTPS, WAF inspection, API routing
+and rate limits. Vault stores secrets encrypted in
+`infrastructure/vault/data/`, bind-mounted at `/vault/file`. Its initialization
+record is kept in `infrastructure/cybersec/private/vault-init.json`. Keep that
+record with the matching Vault data. Prometheus collects backend, host and
+container metrics; Grafana loads the provisioned dashboards and datasource.
 
 ## Team Information
 
@@ -62,7 +89,7 @@ Prometheus/Grafana for monitoring.
 | `achat` | Product Owner, Developer | Define product priorities and review features against user requirements. Develop the torrent service, including source validation, download jobs, peer-based downloading, progress tracking, and reuse of completed movies. |
 | `ael-krai` | Project Manager, Scrum Master, Developer | Coordinate project planning, organize tasks, follow up on development progress, and facilitate team communication. Design and develop the authentication service, including user registration, email verification, login, OAuth 2.0, email-based two-factor authentication, session management, password recovery |
 | `ajelloul` | Technical Lead, Developer | Take responsibility for choosing the tech stack and distributing task delivery responsibilities among team members. Develop the discovery streaming and social service.|
-| `aqrafi` | Architect, Developer | (aqrafi pls fill in) |
+| `aqrafi` | Architect, Developer | Design the infrastructure and private service networks. Develop the cybersecurity module with an Nginx/ModSecurity WAF, HTTPS certificates and Vault secret management. Set up Prometheus metrics, Grafana dashboards and alerts. |
 
 ## Project Management
 
@@ -78,9 +105,9 @@ Work is divided by service ownership and integrated through GitHub pull requests
 | Cache | Redis | Discovery-service cache. |
 | Download | libtorrent | Torrent download. |
 | Streaming | FFmpeg | Media processing and playback. |
-| Deployment | Docker Compose, Traefik, Nginx | Local orchestration, routing, and frontend serving. |
-| Security | Vault, ModSecurity/WAF | Secret management and edge protection. |
-| Monitoring | Prometheus, Grafana | Monitoring and alerting. |
+| Deployment | Docker Compose, Nginx | Local orchestration, HTTPS routing, and frontend serving. |
+| Security | HashiCorp Vault, ModSecurity, OWASP CRS, OpenSSL | Secret management, WAF inspection, and local certificates. |
+| Monitoring | Prometheus, Grafana, node-exporter, cAdvisor | Backend, host and container metrics, dashboards, and alerts. |
 
 ## Database Schema
 
@@ -98,8 +125,8 @@ see auth database at: https://dbdiagram.io/d/Copy-of-Untitled-Diagram-6ae3cb6bed
 | Torrent Service | Reuse existing downloads or start a new torrent job for a selected movie. Download pieces from peers and track job progress until the movie is ready to stream. | achat |
 | Streaming Service | Stream video to the browser while the remaining pieces download in the background. Support HTTP byte-range requests, allowing users to seek to any part of the video while it is still downloading. Serve MP4 files directly, convert MKV files to MP4 on the fly using FFmpeg, and stream them to the user. | ajelloul |
 | Social Service | Allow users to save movies to their watchlist, track watch history, and leave comments on movies. | ajelloul |
-| Security | Local CA/TLS, ModSecurity WAF and private Traefik routing with forward authentication; separate data/metrics networks; Vault Agent AppRole authentication and runtime-secret rendering; deployment resource and privilege controls. | aqrafi |
-| Monitoring | Prometheus scrapes five targets; Grafana provisions eight panels; target, host-memory and missing-container-metric alerts; cAdvisor CPU/memory counters with native Docker names; local and CI regression checks. | aqrafi |
+| Security | Protect incoming requests with an Nginx/ModSecurity WAF, HTTPS and API rate limits. Store credentials and API keys encrypted in Vault, and let services fetch their own secrets using AppRole authentication. Keep Vault and database traffic on private Docker networks. | aqrafi |
+| Monitoring | Collect metrics from seven Prometheus targets, including all four backend services, node-exporter and cAdvisor. Display eight Grafana panels for requests, latency, host and container resources. Alert on unavailable targets, high host memory usage and missing container metrics. | aqrafi |
 
 ## Modules
 
@@ -177,6 +204,12 @@ When the service starts streaming, it first gets the final chunk of the file and
 - [OAuth 2.0 — RFC 6749](https://www.rfc-editor.org/rfc/rfc6749)
 - [JWT — RFC 7519](https://www.rfc-editor.org/rfc/rfc7519)
 - [OWASP Authentication Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html)
+
+- [NGINX reverse proxy](https://docs.nginx.com/nginx/admin-guide/web-server/reverse-proxy/)
+- [OWASP CRS documentation](https://coreruleset.org/docs/)
+- [Vault AppRole authentication](https://developer.hashicorp.com/vault/docs/auth/approle)
+- [Prometheus overview](https://prometheus.io/docs/introduction/overview/)
+- [Grafana provisioning](https://grafana.com/docs/grafana/latest/administration/provisioning/)
 
 ### AI Usage
 

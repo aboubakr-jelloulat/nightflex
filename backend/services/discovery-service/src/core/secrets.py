@@ -1,13 +1,9 @@
-import os
-from pathlib import Path
+from vault_client import load_secrets
+
+secrets = load_secrets("discovery-service")
+TMDB_ACCESS_TOKEN = secrets["tmdb_access_token"]
+REDIS_PASSWORD = secrets["redis_password"]
 
 
 def get_secret(name: str) -> str | None:
-    """Read a secret from a file or environment variable."""
-    secret_path = os.getenv(f"{name}_FILE")
-    if secret_path:
-        try:
-            return Path(secret_path).read_text(encoding="utf-8").rstrip("\r\n")
-        except (OSError, UnicodeError):
-            pass
-    return os.getenv(name)
+    return {"TMDB_ACCESS_TOKEN": TMDB_ACCESS_TOKEN, "REDIS_PASSWORD": REDIS_PASSWORD}.get(name)

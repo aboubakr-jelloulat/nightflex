@@ -1,13 +1,12 @@
 import asyncio
-from pathlib import Path
 
 import asyncpg
 
-from src.core.config import settings
+from src.core.config import secrets, settings
 
 
 async def main():
-    password = Path('/run/secrets/auth_app_password').read_text().strip()
+    password = secrets["db_password"]
     if len(password) < 32:
         raise RuntimeError('The auth application database password must contain at least 32 characters.')
     connection = await asyncpg.connect(

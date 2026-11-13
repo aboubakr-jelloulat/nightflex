@@ -1,11 +1,8 @@
 ui = false
 disable_mlock = true
-api_addr = "http://vault:8200"
-cluster_addr = "https://vault:8201"
 
-storage "raft" {
+storage "file" {
   path = "/vault/file"
-  node_id = "nightflex-vault"
 }
 
 listener "tcp" {

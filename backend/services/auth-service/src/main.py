@@ -14,6 +14,7 @@ from src.routes.profile import delete_account as account_deletion, profile, user
 from src.routes import health
 from src.routes import two_factor
 from src.core.log_redaction import RedactOAuthCallback, RedactOAuthHTTP
+from src.monitoring import install_monitoring
 
 
 @asynccontextmanager
@@ -96,3 +97,5 @@ app.include_router(account_deletion.router)
 app.include_router(internal.router)
 app.include_router(profile.router)
 app.include_router(users.router)
+
+install_monitoring(app)
