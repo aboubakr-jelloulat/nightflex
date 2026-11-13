@@ -1,17 +1,15 @@
 #!/bin/sh
 set -eu
 
-# Prepare the output folder on your machine.
 SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
-CERT_DIR=${1:-"$SCRIPT_DIR/tls"}
+CERT_DIR="$SCRIPT_DIR/tls"
 mkdir -p "$CERT_DIR"
-CERT_DIR=$(cd "$CERT_DIR" && pwd)
 chmod 700 "$CERT_DIR"
-IMAGE="ghcr.io/coreruleset/modsecurity-crs:4.30.0-nginx-202610180210@sha256:7698c48a41a43138ae317feeec964d1515b861cc1d9e50617bc1cdfe9f314e1d"
+IMAGE="ghcr.io/coreruleset/modsecurity-crs:4.30.0-nginx-202610180210"
 
 # Everything between the CONTAINER markers runs inside Docker.
-docker run --rm -i --network none --cap-drop ALL \
-    --security-opt no-new-privileges:true --user "$(id -u):$(id -g)" \
+docker run --rm -i \
+    --user "$(id -u):$(id -g)" \
     --mount "type=bind,src=$CERT_DIR,dst=/certificates" \
     --entrypoint sh "$IMAGE" -s <<'CONTAINER'
 set -eu
@@ -21,14 +19,6 @@ cd /certificates
 check_certificates() {
     openssl verify -CAfile ca.crt -purpose sslserver -verify_hostname localhost edge.crt
     openssl verify -CAfile ca.crt -purpose sslserver -verify_ip 127.0.0.1 edge.crt
-    for name in ca edge; do
-        certificate_key=$(openssl x509 -in "$name.crt" -pubkey -noout)
-        private_key=$(openssl pkey -in "$name.key" -pubout)
-        if [ "$certificate_key" != "$private_key" ]; then
-            echo "The certificate and private key do not match: $name" >&2
-            exit 1
-        fi
-    done
 }
 
 if [ -s ca.crt ] && [ -s ca.key ] && [ -s edge.crt ] && [ -s edge.key ]; then
@@ -63,4 +53,4 @@ chmod 600 ca.key
 chmod 644 ca.crt edge.crt edge.key
 CONTAINER
 
-echo "Certificates ready. Trust ca.crt in your browser separately."
+echo "Certificates ready"

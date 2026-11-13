@@ -7,12 +7,11 @@ from sqlalchemy import URL
 from src.core.browser.origins import validate_frontend_origin
 
 
-def read_secret_file(path: str) -> str | None:
-    try:
-        with open(path, "r") as f:
-            return f.read().strip()
-    except FileNotFoundError:
-        return None
+from vault_client import load_secrets
+
+secrets = load_secrets("auth-service")
+JWT_SECRET = secrets["jwt_secret"]
+DB_PASSWORD = secrets["db_password"]
 
 
 class Settings(BaseSettings):
@@ -38,7 +37,6 @@ class Settings(BaseSettings):
     REFRESH_TOKEN_EXPIRE_DAYS: int = Field(default=7, ge=1, le=30)
 
     TWO_FACTOR_ENROLLMENT_ENABLED: bool = False
-    TWO_FACTOR_KEYS_FILE: str = "/run/secrets/auth_2fa_keys"
 
     TWO_FACTOR_KEYS_LOCAL: str = ""
     TWO_FACTOR_ACTIVE_KEY: str = "v1"
@@ -93,19 +91,7 @@ class Settings(BaseSettings):
     @field_validator("CSRF_SECRET", mode="before")
     @classmethod
     def csrf_secret(cls, value):
-        secret = read_secret_file("/run/secrets/auth_csrf_secret") or value
-        return secret.strip() if isinstance(secret, str) else secret
-
-    @field_validator(
-        "GOOGLE_CLIENT_SECRET",
-        "GOOGLE_TOKEN_ENCRYPTION_KEY",
-        "FACEBOOK_CLIENT_SECRET",
-        "INTRA42_CLIENT_SECRET",
-        mode="before",
-    )
-    @classmethod
-    def oauth_secret(cls, value, info):
-        return read_secret_file("/run/secrets/" + info.field_name.lower()) or value
+        return value.strip() if isinstance(value, str) else value
 
     @field_validator("FORWARDED_ALLOW_IPS")
     @classmethod
@@ -155,12 +141,7 @@ class Settings(BaseSettings):
 
     @property
     def postgres_password(self) -> str:
-        secret = read_secret_file("/run/secrets/auth_db_password")
-        if secret:
-            return secret
-        if self.postgres_password_local_env:
-            return self.postgres_password_local_env
-        raise ValueError("No DB password (secret or POSTGRES_PASSWORD_LOCAL_ENV)")
+        return self.postgres_password_local_env
 
     @property
     def DATABASE_URL(self) -> URL:
@@ -175,26 +156,28 @@ class Settings(BaseSettings):
 
     @property
     def JWT_SECRET_KEY(self) -> str:
-        secret = read_secret_file("/run/secrets/auth_jwt_secret") or self.jwt_secret_key_local_env
+        secret = self.jwt_secret_key_local_env
         if len(secret.encode("utf-8")) < 32:
             raise ValueError("JWT signing key must contain at least 32 bytes; use a cryptographically random secret.")
         return secret
 
     @property
     def SMTP_PASSWORD(self) -> str:
-        secret = read_secret_file("/run/secrets/auth_smtp_password")
-        if secret:
-            return secret
         return self.smtp_password_local_env
 
     @property
     def TWO_FACTOR_KEYS(self) -> str:
-        secret = read_secret_file(self.TWO_FACTOR_KEYS_FILE)
-        if secret:
-            return secret
-        if self.ENVIRONMENT in {"development", "test"}:
-            return self.TWO_FACTOR_KEYS_LOCAL
-        return ""
+        return self.TWO_FACTOR_KEYS_LOCAL
 
 
-settings = Settings()
+settings = Settings(
+    postgres_password_local_env=DB_PASSWORD,
+    jwt_secret_key_local_env=JWT_SECRET,
+    smtp_password_local_env=secrets["smtp_password"],
+    CSRF_SECRET=secrets["csrf_secret"],
+    FACEBOOK_CLIENT_SECRET=secrets["facebook_client_secret"],
+    GOOGLE_CLIENT_SECRET=secrets["google_client_secret"],
+    GOOGLE_TOKEN_ENCRYPTION_KEY=secrets["google_token_encryption_key"],
+    INTRA42_CLIENT_SECRET=secrets["intra42_client_secret"],
+    TWO_FACTOR_KEYS_LOCAL=secrets["two_factor_keys"],
+)

@@ -1,0 +1,7 @@
+FROM grafana/grafana:13.2.4
+
+USER root
+RUN apk add --no-cache curl jq
+USER 472
+
+ENTRYPOINT ["sh", "/opt/vault/start.sh", "/run.sh"]

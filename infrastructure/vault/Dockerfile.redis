@@ -1,0 +1,6 @@
+FROM redis:7.2-alpine
+
+RUN apk add --no-cache curl jq
+
+ENTRYPOINT ["sh", "/opt/vault/start.sh", "docker-entrypoint.sh"]
+CMD ["redis-server"]

@@ -4,15 +4,10 @@ from pathlib import Path
 from urllib.parse import quote
 
 
-def get_secret(name: str, fallback: str | None = None) -> str | None:
-    """Read NAME_FILE first, then NAME for local development."""
-    secret_path = os.getenv(f"{name}_FILE")
-    if secret_path:
-        try:
-            return Path(secret_path).read_text(encoding="utf-8").rstrip("\r\n")
-        except (OSError, UnicodeError):
-            pass
-    return os.getenv(name, fallback)
+from vault_client import load_secrets
+
+secrets = load_secrets("social-service")
+DB_PASSWORD = secrets["db_password"]
 
 
 class DB_Settings(BaseSettings):
@@ -29,21 +24,12 @@ class DB_Settings(BaseSettings):
     postgres_host: str
     postgres_port: int
     postgres_db: str
-    postgres_password: str | None = None
 
 
 
     @property
     def database_password(self) -> str:
-        secret = get_secret("POSTGRES_PASSWORD", self.postgres_password)
-        if secret:
-            return secret
-
-        raise ValueError(
-            "No database password found! Please set:\n"
-            "1. POSTGRES_PASSWORD for local development, or\n"
-            "2. POSTGRES_PASSWORD_FILE for Docker secrets")
-
+        return DB_PASSWORD
 
     @property
     def postgres_connection_string(self) -> str:

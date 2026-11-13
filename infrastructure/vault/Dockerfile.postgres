@@ -1,0 +1,6 @@
+FROM postgres:16-alpine
+
+RUN apk add --no-cache curl jq
+
+ENTRYPOINT ["sh", "/opt/vault/start.sh", "docker-entrypoint.sh"]
+CMD ["postgres"]

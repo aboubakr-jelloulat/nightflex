@@ -19,6 +19,10 @@ scrape_configs:
     static_configs:
       - targets: ["cadvisor:8080"]
 
+  - job_name: auth-service
+    static_configs:
+      - targets: ["auth-service:8000"]
+
   - job_name: discovery-service
     static_configs:
       - targets: ["discovery-service:8000"]
@@ -26,6 +30,7 @@ scrape_configs:
   - job_name: torrent-service
     static_configs:
       - targets: ["torrent-service:8001"]
-                                                   
 
-                                                   
+  - job_name: social-service
+    static_configs:
+      - targets: ["social-service:8003"]

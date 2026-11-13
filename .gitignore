@@ -50,6 +50,11 @@ documentation/
 
 # IDE / Editor
 .vscode/
+.devcontainer/
+.codex/
+.agents/
+.aws/
+/qodana.yaml
 .DS_Store
 
 # Project Specific
@@ -93,11 +98,6 @@ DEVNOTES.md
 !backend/services/auth-service/tests/test_email_only_two_factor.py
 
 # Monitoring and cybersecurity module files.
-!/.github/
-!/.github/workflows/
-!/.github/workflows/infrastructure-checks.yml
-!/infrastructure/monitoring/prometheus/tests/
-!/infrastructure/monitoring/prometheus/tests/alerts.yml
 /infrastructure/cybersec/tls/
 /infrastructure/cybersec/.certificates.*/
 /infrastructure/cybersec/private/

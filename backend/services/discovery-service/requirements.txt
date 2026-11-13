@@ -5,3 +5,4 @@ python-dotenv==1.2.4
 redis==8.1.0
 prometheus-client>=0.21,<1
 prometheus-fastapi-instrumentator==8.1.0
+hvac==2.4.0

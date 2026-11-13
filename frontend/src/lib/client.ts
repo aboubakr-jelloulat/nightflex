@@ -16,7 +16,7 @@ const AUTH_API = '/api/v1/auth';
 
 export function apiUrl(path: string): string {
   if (!/^\/api\/v1(?:\/|$)/.test(path)) {
-    throw new Error('API requests must use a versioned Traefik route');
+    throw new Error('API requests must use a versioned API route');
   }
   const url = new URL(path, API_BASE_URL);
   if (url.origin !== API_BASE_URL) {

@@ -120,7 +120,6 @@ export function ProfileDropdown() {
             const controls = menuRef.current?.querySelectorAll<HTMLElement>('a[href], button:not(:disabled)');
             if (!controls?.length) return;
             const first = controls[0];
-            const last = controls[controls.length - 1];
             if (event.shiftKey && document.activeElement === first) {
               event.preventDefault();
               logoutRef.current?.focus();
