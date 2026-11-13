@@ -21,10 +21,12 @@ OAuth credentials. The Docker images provide OpenSSL and the other runtime tools
    ```
 
    Set `https://localhost:8443` as the local frontend URL and OAuth callback.
-   Add the seventeen credential files listed in
+   Add the eighteen credential files listed in
    [the Vault import script](infrastructure/vault/import.sh), including
    `grafana_admin_user.txt` and `grafana_admin_password.txt`. Grafana gets these
    values from Vault and does not need a monitoring `.env` file.
+   `make` creates `auth_app_password.txt` when needed for the auth database's
+   restricted application role. Auth migrations run separately before the API starts.
    Never commit `.env` files, secrets, certificates, Vault data or initialization records.
 
 2. Create the local certificate authority, then trust
@@ -51,6 +53,12 @@ OAuth credentials. The Docker images provide OpenSSL and the other runtime tools
    document. Python services use the shared hvac client; PostgreSQL, Redis and
    Grafana use a curl startup script. Docker secrets mount the RoleID and SecretID
    needed for login.
+
+   Auth requests use the restricted PostgreSQL role `auth_app`. The separate
+   `auth-migrate` container uses the existing database owner to run migrations
+   and grant application permissions before auth starts. `make all` creates
+   the application password if missing and stores it in Vault; existing data
+   is preserved. The auth container does not receive the owner password.
 
 Open the app at [https://localhost:8443](https://localhost:8443), HTTP at
 [http://localhost:8080](http://localhost:8080) (redirects to HTTPS), and Grafana

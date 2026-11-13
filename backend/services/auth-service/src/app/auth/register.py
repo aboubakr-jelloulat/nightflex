@@ -24,18 +24,30 @@ from src.schemas.auth.register import RegistrationDetails, RegistrationSession
 
 COOKIE = "nightflex_registration"
 PATH = "/api/v1/auth/register"
+HINT_COOKIE = "registration_hint"
 
 
 def cookie(response, browser):
+    secure = security.frontend_origin().startswith("https:")
     response.set_cookie(
         COOKIE,
         browser,
         path=PATH,
         max_age=settings.EMAIL_CHALLENGE_TTL_SECONDS,
         httponly=True,
-        secure=security.frontend_origin().startswith("https:"),
+        secure=secure,
         samesite="lax",
     )
+    response.set_cookie(
+        HINT_COOKIE, "1", path="/", max_age=settings.EMAIL_CHALLENGE_TTL_SECONDS,
+        httponly=False, secure=secure, samesite="lax",
+    )
+
+
+def clear_cookie(response):
+    secure = security.frontend_origin().startswith("https:")
+    response.delete_cookie(COOKIE, path=PATH, httponly=True, secure=secure, samesite="lax")
+    response.delete_cookie(HINT_COOKIE, path="/", httponly=False, secure=secure, samesite="lax")
 
 
 def browser(request, *, csrf=False):

@@ -3,6 +3,7 @@ from pydantic import Field, field_validator, model_validator
 from typing import Literal
 from ipaddress import ip_network
 import hmac
+import os
 from sqlalchemy import URL
 from src.core.browser.origins import validate_frontend_origin
 
@@ -12,6 +13,8 @@ from vault_client import load_secrets
 secrets = load_secrets("auth-service")
 JWT_SECRET = secrets["jwt_secret"]
 DB_PASSWORD = secrets["db_password"]
+if os.getenv("VAULT_DB_SERVICE") == "auth-db":
+    DB_PASSWORD = load_secrets("auth-db")["db_password"]
 
 
 class Settings(BaseSettings):
@@ -34,6 +37,7 @@ class Settings(BaseSettings):
     JWT_ISSUER: str = "auth-service"
     JWT_AUDIENCE: str = "nightflex"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = Field(default=15, ge=1, le=60)
+    STREAM_TOKEN_EXPIRE_MINUTES: int = Field(default=180, ge=15, le=360)
     REFRESH_TOKEN_EXPIRE_DAYS: int = Field(default=7, ge=1, le=30)
 
     TWO_FACTOR_ENROLLMENT_ENABLED: bool = False

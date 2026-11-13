@@ -33,7 +33,6 @@ function ProfileSession({ enabled, children }: { enabled: boolean; children: Rea
   useEffect(() => {
     if (!enabled) return;
     let cancelled = false;
-    // Reuse the initial read during Strict Mode's effect replay.
     pendingRead.current ??= api.getProfile();
     void pendingRead.current.then((data) => {
       if (!cancelled) setProfile(data);
@@ -49,7 +48,6 @@ function ProfileSession({ enabled, children }: { enabled: boolean; children: Rea
     setAttempt((value) => value + 1);
   }, []);
 
-  // The lock lives above routes so leaving and returning cannot overlap writes.
   async function save(operation: () => Promise<void>): Promise<boolean> {
     if (!active.current || !profile || saving.current) return false;
     saving.current = true;
@@ -61,8 +59,6 @@ function ProfileSession({ enabled, children }: { enabled: boolean; children: Rea
       if (!active.current) return false;
       if ((cause instanceof ApiError && cause.status < 500)
           || (cause instanceof RefreshError && cause.status === 401)) throw cause;
-      // A timeout/connection failure does not prove that the server rolled back.
-      // Read current state without replaying the write, keeping the save lock held.
       try {
         const latest = await api.getProfile();
         if (!active.current) return false;

@@ -18,3 +18,5 @@ class AccountDeletion(Base):
     phase: Mapped[str] = mapped_column(String(16), nullable=False)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     auth_version: Mapped[int | None] = mapped_column(Integer)
+    worker_id: Mapped[str | None] = mapped_column(String(36))
+    worker_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

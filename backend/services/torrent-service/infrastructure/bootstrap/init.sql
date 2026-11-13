@@ -5,15 +5,9 @@ CREATE TABLE IF NOT EXISTS torrent.downloaded_movies (
     -- TMDB id. No surrogate UUID, no derived dedupe hash.
     tmdb_id INTEGER PRIMARY KEY,
 
-    -- Movie metadata (cached from TMDB) ---
+    -- Movie identity ---
     title VARCHAR NOT NULL,
-    overview TEXT,
-    poster_path VARCHAR,
-    release_date DATE,
     year INTEGER,
-    genres VARCHAR[],                  -- native Postgres array of genre strings
-    imdb_rating NUMERIC,
-    cached_at TIMESTAMPTZ DEFAULT now(),
 
     -- --- Torrent / source info ---
     source_type VARCHAR NOT NULL,      -- 'magnet' | 'torrent_url'
@@ -23,11 +17,8 @@ CREATE TABLE IF NOT EXISTS torrent.downloaded_movies (
     -- --- File info ---
     file_path VARCHAR,
     file_name VARCHAR,
-    status VARCHAR NOT NULL,           --    test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"] 'downloading' | 'streamable' | 'complete' | 'error'
+    status VARCHAR NOT NULL,           -- 'downloading' | 'streamable' | 'complete' | 'error'
     size_bytes BIGINT,
-    downloaded_bytes BIGINT DEFAULT 0,
-    subtitle_files JSONB,              -- [{lang, path}, ...]
-    quality VARCHAR,
 
     -- --- Status / retry tracking ---
     error_message TEXT,

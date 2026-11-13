@@ -1,4 +1,4 @@
-from fastapi import APIRouter, HTTPException, Query, status
+from fastapi import APIRouter, Body, HTTPException, Query, status
 from fastapi.params import Depends
 from src.application.movie_service import MovieHandler
 from src.application.search_movies import SearchMoviesHandler
@@ -10,6 +10,17 @@ movie_service = MovieHandler()
 movie_search_service = SearchMoviesHandler()
 
 router = APIRouter(prefix="/movies", tags=["Movies"])
+internal_router = APIRouter(prefix="/internal", tags=["internal"])
+
+
+@internal_router.post("/torrent-source")
+async def torrent_source(tmdb_id: int = Body(..., embed=True, gt=0),
+    _: CurrentUser = Depends(get_current_user)):
+    """Get a trusted torrent source for a movie by its TMDB ID. This endpoint is intended for internal use only."""
+    source = await movie_search_service.resolve_torrent_source(tmdb_id)
+    if source is None:
+        raise HTTPException(status_code=404, detail="No trusted torrent source is available")
+    return source
 
 
 @router.get("/popular")

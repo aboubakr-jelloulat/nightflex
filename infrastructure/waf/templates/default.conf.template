@@ -1,5 +1,14 @@
 server_tokens off;
 
+map $http_accept $nightflex_outage_type {
+    default application/json;
+    ~*text/html text/html;
+}
+map $http_accept $nightflex_outage_body {
+    default '{"detail":"Nightflex is temporarily unavailable. Please try again shortly."}';
+    ~*text/html '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Nightflex temporarily unavailable</title><main><h1>Nightflex is temporarily unavailable</h1><p>Please wait a moment, then return to sign in. If you were signing in with Google or 42, start a new sign-in attempt.</p><a href="/login">Return to sign in</a></main></html>';
+}
+
 map $http_upgrade $connection_upgrade {
     default upgrade;
     '' close;
@@ -32,6 +41,19 @@ server {
     proxy_set_header Connection $connection_upgrade;
     proxy_buffering off;
     proxy_read_timeout 600s;
+    proxy_intercept_errors on;
+    error_page 502 504 =503 @temporary_unavailable;
+
+    location @temporary_unavailable {
+        default_type "";
+        add_header Content-Type $nightflex_outage_type always;
+        add_header Retry-After 5 always;
+        add_header Cache-Control no-store always;
+        add_header X-Content-Type-Options nosniff always;
+        add_header X-Frame-Options DENY always;
+        add_header Referrer-Policy no-referrer always;
+        return 503 $nightflex_outage_body;
+    }
 
     location = /healthz {
         access_log off;
@@ -48,6 +70,11 @@ server {
     location ~ ^/api/v1/movies(/|$) {
         limit_req zone=api burst=40 nodelay;
         set $backend http://discovery-service:8000;
+        proxy_pass $backend;
+    }
+
+    location ~ ^/api/v1/stream/(watch|subtitles)/ {
+        set $backend http://torrent-service:8001;
         proxy_pass $backend;
     }
 

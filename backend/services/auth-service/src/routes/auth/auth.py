@@ -1,6 +1,7 @@
 from src.core.shared.rate_limit import quota
 from fastapi import APIRouter, Depends, HTTPException, status, Request, Response
 from fastapi.responses import JSONResponse
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.app.auth.auth import IssuedSession, authenticate, revoke_refresh_token, rotate_refresh_token
@@ -14,6 +15,8 @@ from src.app.auth.password_reset import (
 )
 from src.core.infra.database import get_db
 from src.core.auth import session_cookie
+from src.core.auth.access_tokens import create_stream_token
+from src.routes.auth.internal import validate_access_token
 from src.app.two_factor import two_factor
 from src.schemas.two_factor import ChallengeResponse
 from src.core.shared.rate_limit import source_limit
@@ -29,6 +32,7 @@ from src.schemas.auth.auth import (
 )
 
 router = APIRouter(prefix="/api/v1/auth", tags=["auth"])
+bearer_scheme = HTTPBearer(auto_error=False)
 
 
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
@@ -55,7 +59,22 @@ async def refresh_endpoint(
         failure = JSONResponse(status_code=401, content={"detail": "Please sign in again."})
         session_cookie.clear_cookie(failure)
         return failure
-    return session_cookie.session_response(response, tokens)
+    return session_cookie.session_response(response, tokens, preserve_stream=True)
+
+
+@router.post("/stream-session", status_code=status.HTTP_204_NO_CONTENT)
+async def stream_session_endpoint(
+    request: Request,
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+    session: AsyncSession = Depends(get_db),
+) -> Response:
+    session_cookie.check_origin(request)
+    if credentials is None:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="missing authorization header")
+    _, claims = await validate_access_token(session, credentials.credentials)
+    response = Response(status_code=status.HTTP_204_NO_CONTENT)
+    session_cookie.set_stream_cookie(response, create_stream_token(claims))
+    return response
 
 
 @router.post(

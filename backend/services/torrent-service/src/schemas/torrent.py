@@ -1,6 +1,6 @@
 from typing import Optional
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 
 class TorrentCandidate(BaseModel):
@@ -21,3 +21,17 @@ class TorrentPayload(BaseModel):
 	year: Optional[int] = None
 	source: Optional[str] = None
 	torrents: Optional[list[TorrentCandidate]] = None
+
+
+class StartStreamRequest(BaseModel):
+	"""The browser identifies a movie; only Discovery may resolve its source."""
+	model_config = ConfigDict(extra="ignore")
+	tmdb_id: str | int
+
+
+class JobResponse(BaseModel):
+	job_id: str
+	status: str
+	progress: float = 0.0
+	streamable: bool = False
+	payload: TorrentPayload

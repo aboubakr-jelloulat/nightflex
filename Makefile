@@ -4,7 +4,7 @@ VAULT := docker compose -f infrastructure/docker/docker-compose.vault.yml
 PRIVATE := infrastructure/cybersec/private
 export LOCAL_UID := $(shell id -u)
 export LOCAL_GID := $(shell id -g)
-APPS := frontend auth-service auth-db discovery-cache discovery-service postgres torrent-service social-db social-service prometheus grafana node-exporter cadvisor waf
+APPS := frontend auth-service auth-migrate auth-db discovery-cache discovery-service postgres torrent-service social-db social-service prometheus grafana node-exporter cadvisor waf
 
 all: certs vault-ready
 	$(COMPOSE) up -d --build --force-recreate --remove-orphans $(APPS)
@@ -24,10 +24,13 @@ vault-private:
 vault-unseal:
 	$(VAULT) exec vault vault operator unseal
 
-vault-import: vault-up
+auth-db-secret:
+	python3 scripts/prepare-auth-db-secret.py
+
+vault-import: auth-db-secret vault-up
 	$(VAULT) exec -T vault timeout 180 sh /work/setup.sh import
 
-vault-ready: vault-up
+vault-ready: auth-db-secret vault-up
 	$(VAULT) exec -T vault timeout 180 sh /work/setup.sh ready
 
 vault-status:
@@ -49,7 +52,7 @@ stop:
 	$(COMPOSE) stop $(APPS)
 
 restart:
-	$(COMPOSE) restart $(APPS)
+	$(COMPOSE) restart $(filter-out auth-migrate,$(APPS))
 
 clean:
 	$(COMPOSE) down --remove-orphans
@@ -61,8 +64,7 @@ fclean:
 	rm -rf $(PRIVATE)/vault-approle $(PRIVATE)/vault-roles
 	rm -f $(PRIVATE)/*_role_id $(PRIVATE)/*_secret_id
 
-# Rebuild consumers while keeping an unsealed Vault available.
 re: stop
 	$(MAKE) all
 
-.PHONY: all certs vault-up vault-private vault-unseal vault-import vault-ready vault-status vault-shell config reload logs stop restart clean fclean re
+.PHONY: all certs auth-db-secret vault-up vault-private vault-unseal vault-import vault-ready vault-status vault-shell config reload logs stop restart clean fclean re

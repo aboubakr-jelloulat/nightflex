@@ -1,6 +1,6 @@
 import { oauthProviders, type OAuthProvider } from './providers';
 export type { OAuthProvider } from './providers';
-import { apiJson, apiUrl, ApiError, readApiError, refreshSession, logoutSession, sessionRequest, sessionApiJson, boundedAuthRequest } from '../../lib/client';
+import { apiJson, apiUrl, ApiError, readApiError, refreshSession, logoutSession, sessionRequest, sessionApiJson, boundedAuthRequest, recoveryFetch } from '../../lib/client';
 
 const API_BASE = '/api/v1/auth';
 
@@ -69,6 +69,9 @@ export interface RegistrationSession {
 
 export async function getRegistrationSession(): Promise<RegistrationSession | null> {
   try {
+    if (!document.cookie.split(';').some(cookie => cookie.trim() === 'registration_hint=1')) return null;
+  } catch { return null; }
+  try {
     return await publicAuthRequest(`${API_BASE}/register/session`, { method: 'GET' });
   } catch (err) {
     if (err instanceof ApiError && [404, 410].includes(err.status)) return null;
@@ -108,6 +111,10 @@ export function logout(): Promise<void> {
 
 export function refresh(): Promise<TokenResponse> {
   return refreshSession();
+}
+
+export function createStreamSession(): Promise<void> {
+  return apiJson<void>(`${API_BASE}/stream-session`, { method: 'POST', cache: 'no-store' });
 }
 
 export type OAuthResult = LoginResponse;
@@ -192,7 +199,7 @@ async function publicAuthRequest<T>(path: string, init: RequestInit): Promise<T>
   return boundedAuthRequest(async (signal) => {
     const headers = new Headers(init.headers);
     if (init.body) headers.set('Content-Type', 'application/json');
-    const response = await fetch(apiUrl(path), { ...init, headers, signal, credentials: 'same-origin', cache: 'no-store' });
+    const response = await recoveryFetch(apiUrl(path), { ...init, headers, signal, credentials: 'same-origin', cache: 'no-store' });
     if (response.status === 204) return undefined as T;
     if (!response.ok) throw await readApiError(response, `Authentication request failed (${response.status}). Please retry.`);
     const data = await response.json().catch(() => {

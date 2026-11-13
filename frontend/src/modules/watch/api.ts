@@ -1,4 +1,4 @@
-import { ApiError, apiJson, apiUrl, waitForStreamAuthorization } from '../../lib/client';
+import { ApiError, apiJson, apiUrl } from '../../lib/client';
 import type { BrowseMovie } from '../browse/api';
 
 const STREAM_API = '/api/v1/stream';
@@ -10,6 +10,11 @@ const WATCH_HISTORY_COLLECTION_API = `${WATCH_HISTORY_API}/`;
 export interface StreamJob {
   job_id: string;
   status: 'ready' | 'downloading' | string;
+}
+
+export interface UnavailableStream {
+  job_id?: never;
+  status: 'unavailable';
 }
 
 export interface StreamJobStatus {
@@ -55,24 +60,14 @@ export interface WatchHistoryEntry {
 /**
  * Start streaming a movie by sending a request to the streaming API.
  */
-export async function startStreaming(movie: BrowseMovie): Promise<StreamJob> {
-  if (!movie.tmdbId || (!movie.magnet && !movie.torrentUrl && !movie.torrents?.length)) {
+export async function startStreaming(movie: BrowseMovie): Promise<StreamJob | UnavailableStream> {
+  if (!movie.tmdbId) {
     throw new Error('STREAM_UNAVAILABLE');
   }
 
-  const numericYear = movie.year ? Number(movie.year) : undefined;
   return apiJson<StreamJob>(`${STREAM_API}/start`, {
     method: 'POST',
-    body: JSON.stringify({
-      title: movie.title,
-      magnet: movie.magnet ?? undefined,
-      torrent_url: movie.torrentUrl ?? undefined,
-      size: movie.size ?? undefined,
-      poster: movie.posterUrl,
-      tmdb_id: movie.tmdbId,
-      torrents: movie.torrents,
-      year: Number.isInteger(numericYear) ? numericYear : undefined,
-    }),
+    body: JSON.stringify({ tmdb_id: movie.tmdbId }),
   });
 }
 
@@ -86,8 +81,8 @@ export function streamUrl(jobId: string): string {
 /**
  * Get the status of a streaming job by job ID.
  */
-export function getStreamJobStatus(jobId: string): Promise<StreamJobStatus> {
-  return apiJson<StreamJobStatus>(`${STREAM_API}/jobs/${encodeURIComponent(jobId)}`);
+export function getStreamJobStatus(jobId: string, signal?: AbortSignal): Promise<StreamJobStatus> {
+  return apiJson<StreamJobStatus>(`${STREAM_API}/jobs/${encodeURIComponent(jobId)}`, { signal });
 }
 
 /**
@@ -95,16 +90,6 @@ export function getStreamJobStatus(jobId: string): Promise<StreamJobStatus> {
  */
 export function subtitleUrl(jobId: string): string {
   return apiUrl(`${STREAM_API}/subtitles/${encodeURIComponent(jobId)}/english`);
-}
-
-/**
- * Wait for streaming authorization.
- * this function will resolve when the user is authorized to stream content.
- * It will reject if the user is not authorized.
- */
-
-export function waitForStreamingAuthorization(): Promise<void> {
-  return waitForStreamAuthorization();
 }
 
 /**
@@ -178,7 +163,7 @@ export function createWatchHistory(data: {
       const existing = await getExistingWatchHistory(data.tmdbId);
       if (existing) {
         return updateWatchHistory(existing.id, {
-          progressSeconds: data.progressSeconds,
+          progressSeconds: Math.min(data.progressSeconds, existing.movie_duration_seconds),
           completed: data.completed,
         }, keepalive);
       }

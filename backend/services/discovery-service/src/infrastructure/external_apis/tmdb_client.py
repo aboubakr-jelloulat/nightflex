@@ -59,3 +59,7 @@ class TMDBClient:
             headers=self.headers,
         )
         return data.get("results", []) if isinstance(data, dict) else []
+
+    async def get_movie(self, tmdb_id: int) -> dict | None:
+        data = await get_json(f"{self.base_url}/movie/{tmdb_id}", headers=self.headers)
+        return data if isinstance(data, dict) else None

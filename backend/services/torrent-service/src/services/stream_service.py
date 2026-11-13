@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.config import DOWNLOAD_PATH
 from src.core.job_store import get_handle, get_job
-from src.schemas.torrent import TorrentPayload
+from src.schemas.torrent import StartStreamRequest
 from src.services.remux_on_fly import mkv_to_fmp4_stream
 from src.services.torrent_service import cleanup_stale_movies, mark_touched, start_torrent
 
@@ -25,6 +25,7 @@ MOOV_END_BYTES = 15 * 1024 * 1024
 READ_AHEAD_PIECES = 5
 PIECE_WAIT_INTERVAL = 0.5
 PIECE_WAIT_TIMEOUT = 300
+PHYSICAL_BYTES_WAIT_TIMEOUT = 30
 MAX_SUBTITLE_BYTES = 1024 * 1024
 CLEANUP_INTERVAL_SECONDS = 3600
 last_cleanup_at = -CLEANUP_INTERVAL_SECONDS
@@ -50,13 +51,25 @@ def find_video_file(job: dict) -> Path | None:
 
 
 def find_english_subtitle(job: dict) -> Path | None:
+    cached_path = job.get("english_subtitle_path")
+    if cached_path:
+        path = Path(cached_path)
+        try:
+            return path if path.is_file() else None
+        except OSError:
+            return None
+    if job.get("english_subtitle_checked"):
+        return None
+
     video = find_video_file(job)
     if not video:
         return None
     for file in video.parent.rglob("*"):
         name = file.name.lower()
         if file.is_file() and file.suffix.lower() in {".srt", ".vtt"} and ("english" in name or ".en." in name or "_en." in name):
+            job["english_subtitle_path"] = str(file)
             return file
+    job["english_subtitle_checked"] = True
     return None
 
 
@@ -227,13 +240,17 @@ async def _wait_for_piece(handle: Any, piece: int, last_piece: int, request_star
 
 async def _wait_for_physical_bytes(path: Path, required_end: int) -> None:
     """wait until the OS has actually written bytes to disk"""
+    deadline = asyncio.get_running_loop().time() + PHYSICAL_BYTES_WAIT_TIMEOUT
     while True:
         try:
             if path.stat().st_size >= required_end:
                 return
         except OSError:
             pass
-        await asyncio.sleep(0.2)
+        remaining = deadline - asyncio.get_running_loop().time()
+        if remaining <= 0:
+            raise HTTPException(504, "Timed out waiting for video data")
+        await asyncio.sleep(min(0.2, remaining))
 
 
 async def iter_growing_file_range(path: Path, start: int, end: int, handle: Any | None,
@@ -315,9 +332,9 @@ async def serve_growing_mp4(job_id: str, job: dict, path: Path, request: Request
     )
 
 
-async def start_stream(payload: TorrentPayload, background_tasks: BackgroundTasks,
-    db: AsyncSession):
-    job = await start_torrent(payload=payload, background_tasks=background_tasks, db=db)
+async def start_stream(payload: StartStreamRequest, background_tasks: BackgroundTasks,
+    db: AsyncSession, authorization: str):
+    job = await start_torrent(payload=payload, background_tasks=background_tasks, db=db, authorization=authorization)
     return {"job_id": job["job_id"], "status": "ready" if job["streamable"] else "downloading"}
 
 

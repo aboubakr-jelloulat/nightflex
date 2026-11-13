@@ -22,7 +22,7 @@ async def check_connection(session, user, provider, subject):
         raise HTTPException(409, "The provider connection changed or already exists. Please restart sign-in.")
 
 
-async def verify_password_for_link(session, user, attempt, password):
+async def verify_password_for_link(session, user, attempt, password, *, verified=None):
     if user.password_hash is None:
         raise HTTPException(
             409, "Use your existing sign-in method or password recovery before connecting this provider."
@@ -30,7 +30,9 @@ async def verify_password_for_link(session, user, attempt, password):
     attempt_key = "oauth-link:" + str(attempt.id)
     await quota(session, attempt_key, settings.TWO_FACTOR_MAX_ATTEMPTS, charge=False)
     await quota(session, "failure:" + str(user.id), settings.TWO_FACTOR_ACCOUNT_LIMIT, charge=False)
-    if not password or not await asyncio.to_thread(verify_password, password, user.password_hash):
+    if verified is None:
+        verified = bool(password) and await asyncio.to_thread(verify_password, password, user.password_hash)
+    if not verified:
         await quota(session, attempt_key, settings.TWO_FACTOR_MAX_ATTEMPTS)
         await two_factor.failed(session, user)
 

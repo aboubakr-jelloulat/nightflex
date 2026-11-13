@@ -4,7 +4,7 @@ import logging
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 
-from src.api.routes.movies import router as movies_router
+from src.api.routes.movies import internal_router, router as movies_router
 from src.infrastructure.cache import cache as cache_backend
 from src.infrastructure.cache.cache import init_redis, close_redis
 from src.infrastructure.external_apis.http_client import close_http_client, init_http_client
@@ -26,7 +26,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title="Movie Discovery Service",
-    description="Discover movies from TMDB & GET torrent links from YTS & The Pirate Bay.",
+    description="Discover movies from TMDB and resolve approved torrent sources when playback starts.",
     version="1.0.0",
     lifespan=lifespan,
     debug=False,
@@ -36,6 +36,7 @@ app = FastAPI(
 )
 
 app.include_router(movies_router, prefix="/api/v1")
+app.include_router(internal_router)
 
 
 @app.get("/livez", include_in_schema=False)

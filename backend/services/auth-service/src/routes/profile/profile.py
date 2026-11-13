@@ -166,7 +166,10 @@ async def start_email_change(
     await require_email_change(session, user)
     destination = str(payload.email).lower()
     from src.core.shared.email_delivery import check_email_domain
+    await session.commit()
     await check_email_domain(destination)
+    user = await get_current_user(request, await bearer_scheme(request), session)
+    await require_email_change(session, user)
     if destination == user.email.lower():
         raise HTTPException(409, "This is already your account email.")
     if await session.scalar(select(User.id).where(func.lower(User.email) == destination)):
@@ -174,6 +177,7 @@ async def start_email_change(
     methods = await two_factor.verify_sensitive(
         session, user, payload.password, payload.second_factor, purpose="email_change", target_email=destination
     )
+    await require_email_change(session, user)
     token, operation = await email_codes.create(session, user, "email_new", methods, destination=destination)
     await two_factor.commit(session)
     return email_codes.result(token, operation)
@@ -252,10 +256,12 @@ async def avatar_account_limit(
     },
 )
 async def upload_avatar(
+    request: Request,
     session: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
     file: UploadFile = File(...),
 ) -> ProfileResponse:
+    await session.commit()
     data = await file.read(MAX_AVATAR_BYTES + 1)
     try:
         processed = await process_avatar_async(data, file.content_type or "")
@@ -263,6 +269,7 @@ async def upload_avatar(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
     finally:
         await file.close()
+    current_user = await get_current_user(request, await bearer_scheme(request), session)
     current_user.avatar_data = processed
     current_user.avatar_content_type = "image/webp"
     session.add(current_user)

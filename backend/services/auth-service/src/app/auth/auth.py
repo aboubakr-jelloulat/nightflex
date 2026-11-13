@@ -191,13 +191,21 @@ async def authenticate(session: AsyncSession, payload: LoginRequest) -> User | N
         if "@" in payload.identifier
         else User.username == payload.identifier
     )
-    user = (
-        await session.execute(select(User).where(identity).with_for_update().execution_options(populate_existing=True))
-    ).scalar_one_or_none()
+    user = (await session.execute(select(User).where(identity))).scalar_one_or_none()
     encoded = user.password_hash if user is not None and user.password_hash else DUMMY_PASSWORD_HASH
+    user_id = user.id if user is not None else None
+    await session.commit()
     valid = await asyncio.to_thread(verify_password, payload.password, encoded)
-    if user is None or user.password_hash is None or not valid:
+    if user_id is None or not valid:
         return None
-    if password_needs_rehash(encoded):
-        user.password_hash = await asyncio.to_thread(hash_password, payload.password)
+    replacement = await asyncio.to_thread(hash_password, payload.password) if password_needs_rehash(encoded) else None
+    user = (
+        await session.execute(
+            select(User).where(identity, User.id == user_id).with_for_update().execution_options(populate_existing=True)
+        )
+    ).scalar_one_or_none()
+    if user is None or user.password_hash != encoded:
+        return None
+    if replacement is not None:
+        user.password_hash = replacement
     return user

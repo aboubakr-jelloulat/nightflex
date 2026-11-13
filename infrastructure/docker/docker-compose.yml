@@ -17,6 +17,8 @@ services:
     depends_on:
       auth-db:
         condition: service_healthy
+      auth-migrate:
+        condition: service_completed_successfully
     restart: unless-stopped
     networks:
     - nightflex-network
@@ -42,11 +44,42 @@ services:
       start_period: 60s
     environment:
       VAULT_ADDR: http://vault:8200
+      POSTGRES_USER: auth_app
+      POSTGRES_HOST: auth-db
+      POSTGRES_DB: auth_db
     volumes:
     - ../vault/vault_client.py:/app/vault_client.py:ro
     secrets:
     - auth-service_role_id
     - auth-service_secret_id
+  auth-migrate:
+    build:
+      context: ${AUTH_SERVICE_PATH:-../../backend/services/auth-service}
+      dockerfile: Dockerfile
+    command: [python, -m, src.migrate]
+    environment:
+      POSTGRES_USER: user
+      POSTGRES_HOST: auth-db
+      POSTGRES_DB: auth_db
+      VAULT_ADDR: http://vault:8200
+      VAULT_DB_SERVICE: auth-db
+    volumes:
+    - ../vault/vault_client.py:/app/vault_client.py:ro
+    secrets:
+    - auth-service_role_id
+    - auth-service_secret_id
+    - auth-db_role_id
+    - auth-db_secret_id
+    depends_on:
+      auth-db:
+        condition: service_healthy
+    networks: [auth-database]
+    user: 1001:1001
+    read_only: true
+    tmpfs: ["/tmp:size=64m,mode=1777"]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    restart: "no"
   auth-db:
     build:
       context: ../vault

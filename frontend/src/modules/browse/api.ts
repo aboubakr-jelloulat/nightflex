@@ -7,14 +7,6 @@ const SAVED_MOVIES_API = '/api/v1/saved-movies';
 
 export type BrowseFilter = 'trending' | 'popular' | 'topRated' | 'continue' | 'saved';
 
-export interface TorrentCandidate {
-  tmdb_id: string | null;
-  source: string | null;
-  magnet: string | null;
-  torrent_url: string | null;
-  size: string | null;
-}
-
 export interface BrowseMovie {
   id: string;
   title: string;
@@ -39,7 +31,6 @@ export interface BrowseMovie {
   seeders: number | null;
   leechers: number | null;
   savedMovieId?: string;
-  torrents?: TorrentCandidate[];
 }
 
 interface DiscoveryMovie {
@@ -56,18 +47,11 @@ interface DiscoveryMovie {
 
 interface SearchMovie {
   tmdb_id?: string | number;
-  identifier?: string;
   title?: string;
   poster?: string | null;
   rating?: number | null;
   year?: number | string | null;
   summary?: string | null;
-  source?: string | null;
-  torrent_url?: string | null;
-  magnet?: string | null;
-  size?: string | null;
-  seeders?: number | null;
-  leechers?: number | null;
 }
 
 interface WatchHistoryMovie {
@@ -98,10 +82,6 @@ function yearFromDate(value: string | null | undefined): string | null {
 }
 
 function safeRating(value: number | null | undefined): number | null {
-  return typeof value === 'number' && Number.isFinite(value) ? value : null;
-}
-
-function safeCount(value: number | null | undefined): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }
 
@@ -177,8 +157,8 @@ function normalizeDiscoveryMovie(movie: DiscoveryMovie): BrowseMovie {
 
 function normalizeSearchMovie(movie: SearchMovie): BrowseMovie {
   return {
-    id: sanitizeDisplayText(String(movie.tmdb_id ?? movie.identifier ?? movie.title ?? crypto.randomUUID()), 160),
-    title: cleanTorrentTitle(movie.title) || 'Untitled movie',
+    id: sanitizeDisplayText(String(movie.tmdb_id ?? movie.title ?? crypto.randomUUID()), 160),
+    title: sanitizeDisplayText(movie.title, 300) || 'Untitled movie',
     posterUrl: safeMediaUrl(movie.poster),
     backdropUrl: null,
     year: movie.year ? sanitizeDisplayText(String(movie.year), 12) || null : null,
@@ -193,12 +173,12 @@ function normalizeSearchMovie(movie: SearchMovie): BrowseMovie {
     lastWatchedAt: null,
     tmdbId: movie.tmdb_id === undefined ? null : String(movie.tmdb_id),
     summary: sanitizeDisplayText(movie.summary, 2_000) || null,
-    source: sanitizeDisplayText(movie.source, 100) || null,
-    torrentUrl: movie.torrent_url ?? null,
-    magnet: movie.magnet ?? null,
-    size: movie.size ?? null,
-    seeders: safeCount(movie.seeders),
-    leechers: safeCount(movie.leechers),
+    source: null,
+    torrentUrl: null,
+    magnet: null,
+    size: null,
+    seeders: null,
+    leechers: null,
   };
 }
 
@@ -368,60 +348,6 @@ export async function searchMovies(query: string, page = 1): Promise<TorrentSear
     movies: (response.results ?? []).map(normalizeSearchMovie),
   };
 }
-
-function hasTorrentSource(movie: BrowseMovie): boolean {
-  return Boolean(movie.magnet || movie.torrentUrl);
-}
-
-function comparableTitle(title: string): string {
-  return title.toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
-}
-
-// Find a streaming movie based on its TMDB ID or title.
-export async function findStreamingMovie(movie: BrowseMovie): Promise<BrowseMovie | null> {
-  const existingSource = hasTorrentSource(movie);
-  // A history/saved record only stores playback fields. Reuse the existing
-  // search response (without altering discovery) to restore its synopsis and
-  // poster when a matching torrent index record is still available.
-  try {
-    const { movies } = await searchMovies(movie.title);
-    const playableMovies = movies.filter(hasTorrentSource);
-    const candidate = playableMovies.find(
-      (item) => item.tmdbId === movie.tmdbId && hasTorrentSource(item),
-    ) ?? playableMovies.find((item) => comparableTitle(item.title) === comparableTitle(movie.title))
-      ?? playableMovies[0];
-    if (candidate) {
-      return {
-        ...candidate,
-        id: movie.id,
-        title: movie.title,
-        tmdbId: movie.tmdbId ?? candidate.tmdbId,
-        magnet: movie.magnet ?? candidate.magnet,
-        torrentUrl: movie.torrentUrl ?? candidate.torrentUrl,
-        // Send every candidate; source selection belongs to the torrent service.
-        torrents: playableMovies.map((item) => ({
-          tmdb_id: item.tmdbId,
-          source: item.source,
-          magnet: item.magnet,
-          torrent_url: item.torrentUrl,
-          size: item.size,
-        })),
-        progressPercentage: movie.progressPercentage,
-        progressSeconds: movie.progressSeconds,
-        completed: movie.completed,
-        lastWatchedAt: movie.lastWatchedAt,
-        savedMovieId: movie.savedMovieId,
-      };
-    }
-  } catch {
-    // A saved source remains playable even when the optional metadata lookup
-    // is temporarily unavailable.
-    if (existingSource) return movie;
-    throw new Error('TORRENT_SEARCH_FAILED');
-  }
-  return existingSource ? movie : null;
-}
-
 
 export async function getWatchHistory(): Promise<BrowseMovie[]> {
   const response = await apiJson<WatchHistoryResponse>(

@@ -36,7 +36,10 @@ class PirateBaySource:
             "Accept": "application/json",
         }
 
-    async def search(self, title: str, year: Optional[str] = None, tmdb_id: Optional[str] = None) -> Optional[Torrent]:
+    async def search(self, title: str, year: Optional[str] = None, tmdb_id: Optional[str] = None,
+        imdb_id: Optional[str] = None) -> Optional[Torrent]:
+        if not isinstance(imdb_id, str) or not imdb_id.startswith("tt") or not imdb_id[2:].isdigit():
+            return None
         query = f"{title} {year}" if year else title
 
         try:
@@ -47,7 +50,7 @@ class PirateBaySource:
         if not isinstance(results, list):
             return None
 
-        best = self._pick_best(results)
+        best = self._pick_best(results, imdb_id)
         if not best:
             return None
         if not isinstance(best.get("name"), str):
@@ -105,7 +108,7 @@ class PirateBaySource:
             "year": release_date.split("-")[0] if release_date else None,
         }
 
-    def _pick_best(self, results: list[dict]) -> Optional[dict]:
+    def _pick_best(self, results: list[dict], imdb_id: str) -> Optional[dict]:
         for r in results:
             if not isinstance(r, dict):
                 continue
@@ -116,6 +119,7 @@ class PirateBaySource:
                 isinstance(info_hash, str)
                 and len(info_hash) == 40
                 and info_hash != _NO_RESULTS_HASH
+                and r.get("imdb") == imdb_id
                 and seeders is not None and seeders > self.MIN_SEEDS
                 and leechers is not None and leechers > self.MIN_SEEDS
             ):

@@ -38,5 +38,9 @@ for service in auth-service auth-db discovery-service discovery-cache torrent-se
         exit 1
     }
 done
+if [ "$(vault kv get -mount=secret -field=db_user nightflex/auth-service 2>/dev/null)" != auth_app ]; then
+    vault kv patch -mount=secret nightflex/auth-service \
+        db_password=@/inputs/infrastructure/secrets/auth_app_password.txt db_user=auth_app >/dev/null
+fi
 sh /work/roles.sh
 echo "Vault is ready. Services can fetch their secrets directly."

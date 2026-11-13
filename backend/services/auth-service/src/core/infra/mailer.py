@@ -1,4 +1,5 @@
 import logging
+from src.core.shared.external_work import external_work
 from email.message import EmailMessage
 from email.utils import formataddr, formatdate, make_msgid, parseaddr
 
@@ -7,6 +8,12 @@ import aiosmtplib
 from src.core.config import settings
 
 logger = logging.getLogger("uvicorn.error").getChild(__name__)
+SMTP_TIMEOUT_SECONDS = 15
+
+
+async def _send(message):
+    async with external_work(SMTP_TIMEOUT_SECONDS):
+        return await aiosmtplib.send(message, **_smtp_options())
 
 
 def _smtp_options() -> dict:
@@ -53,7 +60,7 @@ async def send_verification_code(to: str, code: str, purpose: str) -> bool:
         "Never share this code. If you did not request it, do not use it and secure your account."
     )
     try:
-        refused, _ = await aiosmtplib.send(message, **_smtp_options())
+        refused, _ = await _send(message)
         logger.info("login_code_email status=%s purpose=%s", "failed" if refused else "accepted", purpose)
         return not refused
     except (aiosmtplib.SMTPException, OSError, ValueError) as exc:
@@ -82,7 +89,7 @@ async def send_security_email(to: str, event: str) -> None:
         + "\n\nIf you did not make this change, secure your Nightflex account immediately."
     )
     try:
-        refused, _ = await aiosmtplib.send(message, **_smtp_options())
+        refused, _ = await _send(message)
         logger.info("security_email status=%s event=%s", "failed" if refused else "accepted", event)
     except (aiosmtplib.SMTPException, OSError, ValueError) as exc:
         logger.error("security_email status=failed event=%s error_type=%s", event, type(exc).__name__)
@@ -121,7 +128,7 @@ async def send_password_reset_email(to: str, token: str) -> bool:
     reset_url = f"{settings.FRONTEND_URL.rstrip('/')}/reset-password#token={token}"
     message = _build_reset_message(to, reset_url)
     try:
-        refused, _ = await aiosmtplib.send(message, **_smtp_options())
+        refused, _ = await _send(message)
     except (aiosmtplib.SMTPException, OSError, ValueError) as exc:
         codes = (
             [response.code for response in exc.recipients]

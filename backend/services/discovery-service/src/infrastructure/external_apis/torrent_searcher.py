@@ -14,42 +14,15 @@ class TorrentSearcher:
         self.sources = [YTSSource(), PirateBaySource()]
         self.search_deadline = 5.0
 
-    async def find_torrents_parallel(self, movies: list[dict]) -> list[Torrent]:
-        async def search_one(movie: dict) -> list:
-            return await asyncio.gather(
-                *[
-                    source.search(
-                        movie.get("title"),
-                        movie.get("year"),
-                        movie.get("tmdb_id"),
-                    )
-                    for source in self.sources
-                ],
+    async def find_torrent(self, movie: dict) -> Torrent | None:
+        """look for a torrent for movie in 2 providers (YTS, The Pirate Bay) concurrently and return the first result found"""
+        try:
+            results = await asyncio.wait_for(asyncio.gather(
+                *(source.search(movie.get("title"), movie.get("year"), movie.get("tmdb_id"), movie.get("imdb_id")) for source in self.sources),
                 return_exceptions=True,
-            )
+            ), timeout=self.search_deadline)
+        except asyncio.TimeoutError:
+            return None
 
-        tasks = [asyncio.create_task(search_one(movie)) for movie in movies]
-        done, pending = await asyncio.wait(tasks, timeout=self.search_deadline)
-        for task in pending:
-            task.cancel()
-        if pending:
-            await asyncio.gather(*pending, return_exceptions=True)
-
-        all_torrents = []
-        # Keep TMDB candidate order and YTS-before-Pirate-Bay source order stable.
-        for task in tasks:
-            if task not in done:
-                continue
-            if task.cancelled():
-                continue
-            if task.exception() is not None:
-                continue
-            group = task.result()
-            if isinstance(group, list):
-                for torrent in group:
-                    if isinstance(torrent, Torrent):
-                        all_torrents.append(torrent)
-                    elif isinstance(torrent, list):
-                        all_torrents.extend(torrent)
-
-        return all_torrents
+        # Preserve the configured source priority: YTS, then The Pirate Bay.
+        return next((result for result in results if isinstance(result, Torrent)), None)

@@ -84,14 +84,19 @@ async def verify_factor(session, user, proof, operation=None, *, purpose=None, t
 
 
 async def verify_sensitive(
-    session, user, password, proof=None, *, purpose=None, target_email=None, require_factor=True
+    session, user, password, proof=None, *, purpose=None, target_email=None, require_factor=True, allow_deletion=False
 ):
     await quota(session, "failure:" + str(user.id), settings.TWO_FACTOR_ACCOUNT_LIMIT, charge=False)
-    if (
-        not password
-        or user.password_hash is None
-        or not await asyncio.to_thread(verify_password, password, user.password_hash)
-    ):
+    user_id, version, encoded = user.id, user.auth_version, user.password_hash
+    await session.commit()
+    valid = bool(password and encoded) and await asyncio.to_thread(verify_password, password, encoded)
+    user = await lock_user(session, user_id, version)
+    if user.password_hash != encoded:
+        raise HTTPException(409, "Account security changed. Please try again.")
+    if not allow_deletion:
+        await available(session, user)
+    await quota(session, "failure:" + str(user.id), settings.TWO_FACTOR_ACCOUNT_LIMIT, charge=False)
+    if not valid:
         await failed(session, user)
     methods = ["pwd"]
     if user.is_2fa_enabled and require_factor:
@@ -259,13 +264,12 @@ async def complete_primary(
     browser = generate_opaque_token()
     if user.two_factor_method == "email":
         from src.app.two_factor import email_codes
-        token, operation = await email_codes.create(session, user, "login", methods, browser=browser)
+        token, operation = await email_codes.create(
+            session, user, "login", methods, browser=browser, provider=provider,
+            subject=subject, credential=credential, link_pending=link_pending,
+        )
     else:
         raise HTTPException(409, "Unsupported two-factor method. Please contact support.")
-    operation.oauth_link_pending = link_pending
-    operation.provider = provider
-    operation.provider_subject = subject
-    operation.provider_credential = credential
     set_browser(response, browser)
     response.status_code = 202
     details = email_codes.result(token, operation)
