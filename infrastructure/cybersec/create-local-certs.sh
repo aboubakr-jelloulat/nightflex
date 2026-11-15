@@ -9,7 +9,7 @@ IMAGE="ghcr.io/coreruleset/modsecurity-crs:4.30.0-nginx-202610180210"
 
 # Everything between the CONTAINER markers runs inside Docker.
 docker run --rm -i \
-    --user "$(id -u):$(id -g)" \
+    --user "${LOCAL_UID:-$(id -u)}:${LOCAL_GID:-$(id -g)}" \
     --mount "type=bind,src=$CERT_DIR,dst=/certificates" \
     --entrypoint sh "$IMAGE" -s <<'CONTAINER'
 set -eu
@@ -46,7 +46,8 @@ extendedKeyUsage=serverAuth
 EXTENSIONS
     openssl x509 -req -in edge.csr -CA ca.crt -CAkey ca.key -CAcreateserial \
         -out edge.crt -days 90 -sha256 -extfile edge.ext
-    rm edge.csr edge.ext ca.srl
+    rm edge.csr edge.ext
+    rm -f ca.srl
 fi
 check_certificates
 chmod 600 ca.key

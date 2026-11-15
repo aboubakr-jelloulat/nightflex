@@ -5,7 +5,9 @@ services:
       VAULT_ADDR: http://vault:8200
       HOME: /tmp
     user: "${LOCAL_UID:-1000}:${LOCAL_GID:-1000}"
-    command: [server]
+    # Keep the configured user instead of running the image's chown/su-exec setup.
+    entrypoint: ["vault"]
+    command: ["server", "-config=/vault/config/vault.hcl"]
     restart: unless-stopped
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]

@@ -96,10 +96,11 @@ services:
     healthcheck:
       test:
       - CMD-SHELL
-      - pg_isready -U user -d auth_db
+      - pg_isready -h 127.0.0.1 -U user -d auth_db
       interval: 5s
       timeout: 5s
       retries: 5
+      start_period: 120s
     restart: unless-stopped
     networks:
     - auth-database
@@ -170,10 +171,11 @@ services:
     healthcheck:
       test:
       - CMD-SHELL
-      - pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB
+      - pg_isready -h 127.0.0.1 -U $$POSTGRES_USER -d $$POSTGRES_DB
       timeout: 5s
       interval: 5s
       retries: 5
+      start_period: 120s
     networks:
     - torrent-database
     secrets:
@@ -197,7 +199,6 @@ services:
       postgres:
         condition: service_healthy
     restart: unless-stopped
-    cpus: ${TORRENT_CPUS:-2.0}
     mem_limit: ${TORRENT_MEMORY_LIMIT:-2147483648}
     pids_limit: 128
     security_opt:
@@ -225,11 +226,11 @@ services:
     healthcheck:
       test:
       - CMD-SHELL
-      - pg_isready -U social_app -d social_db
+      - pg_isready -h 127.0.0.1 -U social_app -d social_db
       interval: 5s
       timeout: 5s
       retries: 5
-      start_period: 10s
+      start_period: 120s
     restart: unless-stopped
     networks:
     - social-database

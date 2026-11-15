@@ -82,6 +82,16 @@ record is kept in `infrastructure/cybersec/private/vault-init.json`. Keep that
 record with the matching Vault data. Prometheus collects backend, host and
 container metrics; Grafana loads the provisioned dashboards and datasource.
 
+Grafana evaluates the three provisioned alert rules against Prometheus and sends
+Gmail notifications from `nightflex049@gmail.com` to
+`nightflexalerting@gmail.com`, including recovery notifications. It retrieves
+the SMTP App Password through its existing Vault AppRole and secret document;
+no separate alerting container or Vault role is required. Rules and email
+routing are provisioned from `infrastructure/monitoring/grafana/provisioning/alerting/`.
+Run `make alerting-up` to update Grafana and Prometheus without rebuilding the
+application services. Related alerts are grouped for 30 seconds, updates use
+a five-minute interval, and ongoing alerts repeat every four hours.
+
 ## Team Information
 
 | Login | Role | Responsibilities |
@@ -126,7 +136,7 @@ see auth database at: https://dbdiagram.io/d/Copy-of-Untitled-Diagram-6ae3cb6bed
 | Streaming Service | Stream video to the browser while the remaining pieces download in the background. Support HTTP byte-range requests, allowing users to seek to any part of the video while it is still downloading. Serve MP4 files directly, convert MKV files to MP4 on the fly using FFmpeg, and stream them to the user. | ajelloul |
 | Social Service | Allow users to save movies to their watchlist, track watch history, and leave comments on movies. | ajelloul |
 | Security | Protect incoming requests with an Nginx/ModSecurity WAF, HTTPS and API rate limits. Store credentials and API keys encrypted in Vault, and let services fetch their own secrets using AppRole authentication. Keep Vault and database traffic on private Docker networks. | aqrafi |
-| Monitoring | Collect metrics from seven Prometheus targets, including all four backend services, node-exporter and cAdvisor. Display eight Grafana panels for requests, latency, host and container resources. Alert on unavailable targets, high host memory usage and missing container metrics. | aqrafi |
+| Monitoring | Collect metrics from seven Prometheus targets, including all four backend services, node-exporter and cAdvisor. Display eight Grafana panels for requests, latency, host and container resources. Grafana evaluates alerts for unavailable targets, high host memory usage and missing container metrics, and sends email notifications. | aqrafi |
 
 ## Modules
 

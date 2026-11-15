@@ -125,3 +125,4 @@ vault-reader*.token*
 pending-rekey*.json*
 original-initialization*.json*
 /infrastructure/vault/init/init.json*
+scerets.txt

@@ -1,7 +1,3 @@
-x-monitoring-defaults:
-  restart: unless-stopped
-  networks: &id001
-  - monitoring-network
 services:
   prometheus:
     restart: unless-stopped
@@ -19,7 +15,6 @@ services:
     - --storage.tsdb.retention.time=7d
     volumes:
     - ../monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
-    - ../monitoring/prometheus/rules:/etc/prometheus/rules:ro
     - prometheus-beginner-data:/prometheus
   grafana:
     restart: unless-stopped
@@ -27,6 +22,7 @@ services:
     - monitoring-network
     - monitoring-access
     - vault-network
+    - alerting-egress
     build:
       context: ../vault
       dockerfile: Dockerfile.grafana
@@ -48,7 +44,8 @@ services:
     - grafana_secret_id
   node-exporter:
     restart: unless-stopped
-    networks: *id001
+    networks:
+    - monitoring-network
     image: quay.io/prometheus/node-exporter:v1.12.1
     security_opt:
     - no-new-privileges:true
@@ -63,13 +60,13 @@ services:
     - /:/host:ro,rslave
   cadvisor:
     restart: unless-stopped
-    networks: *id001
+    networks:
+    - monitoring-network
     image: ghcr.io/google/cadvisor:0.60.6
     privileged: false
     user: 0:0
     read_only: true
     cgroup: host
-    cpus: 0.5
     mem_limit: 128m
     pids_limit: 64
     cap_drop:
@@ -87,24 +84,24 @@ services:
     - --logtostderr=true
     volumes:
     - /sys:/sys:ro
-    - /var/run/docker.sock:/run/docker.sock:ro
+    - type: bind
+      source: ${DOCKER_SOCKET_PATH:?Run via make or export DOCKER_SOCKET_PATH}
+      target: /run/docker.sock
+      read_only: true
+      bind:
+        create_host_path: false
+    - type: bind
+      source: ${CONTAINERD_SOCKET_PATH:?Run via make or export CONTAINERD_SOCKET_PATH}
+      target: /run/containerd/containerd.sock
+      read_only: true
+      bind:
+        create_host_path: false
     - /:/rootfs:ro
   auth-service:
     networks:
-    - nightflex-network
-    - auth-database
     - metrics-network
-    environment:
-      VAULT_ADDR: http://vault:8200
-    secrets:
-    - auth-service_role_id
-    - auth-service_secret_id
-    volumes:
-    - ../vault/vault_client.py:/app/vault_client.py:ro
   discovery-service:
     networks:
-    - nightflex-network
-    - discovery-cache-network
     - metrics-network
     healthcheck:
       test:
@@ -117,17 +114,8 @@ services:
       timeout: 5s
       retries: 3
       start_period: 30s
-    environment:
-      VAULT_ADDR: http://vault:8200
-    secrets:
-    - discovery-service_role_id
-    - discovery-service_secret_id
-    volumes:
-    - ../vault/vault_client.py:/app/vault_client.py:ro
   torrent-service:
     networks:
-    - nightflex-network
-    - torrent-database
     - metrics-network
     healthcheck:
       test:
@@ -140,17 +128,8 @@ services:
       timeout: 5s
       retries: 3
       start_period: 30s
-    environment:
-      VAULT_ADDR: http://vault:8200
-    secrets:
-    - torrent-service_role_id
-    - torrent-service_secret_id
-    volumes:
-    - ../vault/vault_client.py:/app/vault_client.py:ro
   social-service:
     networks:
-    - nightflex-network
-    - social-database
     - metrics-network
     healthcheck:
       test:
@@ -163,18 +142,12 @@ services:
       timeout: 5s
       retries: 3
       start_period: 30s
-    environment:
-      VAULT_ADDR: http://vault:8200
-    secrets:
-    - social-service_role_id
-    - social-service_secret_id
-    volumes:
-    - ../vault/vault_client.py:/app/vault_client.py:ro
   waf:
     networks:
-      nightflex-network: {}
       monitoring-access: {}
 networks:
+  # Gmail SMTP needs outbound access; other monitoring networks stay internal.
+  alerting-egress: {}
   monitoring-network:
     internal: true
   metrics-network:

@@ -32,6 +32,13 @@ fi
 if [ "$operation" = import ]; then
     sh /work/import.sh
 fi
+# Add SMTP to the existing Grafana secret without replacing its admin credentials.
+if ! vault kv get -mount=secret -field=smtp_password nightflex/grafana >/dev/null 2>&1; then
+    smtp_password=$(vault kv get -mount=secret -field=smtp_password nightflex/auth-service)
+    test -n "$smtp_password"
+    printf '%s' "$smtp_password" | vault kv patch -mount=secret nightflex/grafana smtp_password=- >/dev/null
+    unset smtp_password
+fi
 for service in auth-service auth-db discovery-service discovery-cache torrent-service social-service grafana; do
     vault kv get -mount=secret "nightflex/$service" >/dev/null || {
         echo "Import the existing values once with make vault-import." >&2

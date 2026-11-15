@@ -2,8 +2,17 @@ COMPOSE := docker compose -f infrastructure/docker/docker-compose.yml -f infrast
 COMPOSE += $(foreach file,$(wildcard infrastructure/docker/docker-compose.override.yml),-f $(file))
 VAULT := docker compose -f infrastructure/docker/docker-compose.vault.yml
 PRIVATE := infrastructure/cybersec/private
-export LOCAL_UID := $(shell id -u)
-export LOCAL_GID := $(shell id -g)
+# Rootless container root maps to the host account that owns the bind mounts.
+DOCKER_ROOTLESS := $(findstring rootless,$(shell docker info --format '{{json .SecurityOptions}}' 2>/dev/null))
+export LOCAL_UID := $(if $(DOCKER_ROOTLESS),0,$(shell id -u))
+export LOCAL_GID := $(if $(DOCKER_ROOTLESS),0,$(shell id -g))
+
+# Use the active Docker connection; callers can override either socket path.
+DOCKER_CONTEXT_HOST := $(shell docker context inspect --format '{{.Endpoints.docker.Host}}' 2>/dev/null)
+DOCKER_ENDPOINT := $(if $(DOCKER_CONTEXT),$(DOCKER_CONTEXT_HOST),$(or $(DOCKER_HOST),$(DOCKER_CONTEXT_HOST)))
+export DOCKER_SOCKET_PATH ?= $(patsubst unix://%,%,$(filter unix://%,$(DOCKER_ENDPOINT)))
+export CONTAINERD_SOCKET_PATH ?= $(firstword $(wildcard $(dir $(DOCKER_SOCKET_PATH))docker/containerd/containerd.sock /run/containerd/containerd.sock))
+
 APPS := frontend auth-service auth-migrate auth-db discovery-cache discovery-service postgres torrent-service social-db social-service prometheus grafana node-exporter cadvisor waf
 
 all: certs vault-ready
@@ -32,6 +41,10 @@ vault-import: auth-db-secret vault-up
 
 vault-ready: auth-db-secret vault-up
 	$(VAULT) exec -T vault timeout 180 sh /work/setup.sh ready
+
+alerting-up: vault-ready
+	$(COMPOSE) up -d --build --no-deps --force-recreate grafana
+	$(COMPOSE) up -d --no-deps --force-recreate prometheus
 
 vault-status:
 	$(VAULT) exec -T vault vault status
@@ -67,4 +80,4 @@ fclean:
 re: stop
 	$(MAKE) all
 
-.PHONY: all certs auth-db-secret vault-up vault-private vault-unseal vault-import vault-ready vault-status vault-shell config reload logs stop restart clean fclean re
+.PHONY: all certs auth-db-secret vault-up vault-private vault-unseal vault-import vault-ready alerting-up vault-status vault-shell config reload logs stop restart clean fclean re

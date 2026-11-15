@@ -24,9 +24,10 @@ case "$VAULT_SERVICE" in
     grafana)
         GF_SECURITY_ADMIN_USER=$(printf '%s' "$response" | jq -er '.data.data.admin_user')
         GF_SECURITY_ADMIN_PASSWORD=$(printf '%s' "$response" | jq -er '.data.data.admin_password')
+        GF_SMTP_PASSWORD=$(printf '%s' "$response" | jq -er '.data.data.smtp_password | select(length > 0)')
         test -n "$GF_SECURITY_ADMIN_USER"
         test -n "$GF_SECURITY_ADMIN_PASSWORD"
-        export GF_SECURITY_ADMIN_USER GF_SECURITY_ADMIN_PASSWORD
+        export GF_SECURITY_ADMIN_USER GF_SECURITY_ADMIN_PASSWORD GF_SMTP_PASSWORD
         ;;
     *) echo "Unknown Vault consumer: $VAULT_SERVICE" >&2; exit 1 ;;
 esac

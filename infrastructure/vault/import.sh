@@ -27,4 +27,5 @@ vault kv put -mount=secret nightflex/torrent-service db_password=@postgres_passw
 vault kv put -mount=secret nightflex/social-service \
     db_password=@social_app_password.txt root_password=@social_db_root_password.txt >/dev/null
 vault kv put -mount=secret nightflex/grafana \
-    admin_user=@grafana_admin_user.txt admin_password=@grafana_admin_password.txt >/dev/null
+    admin_user=@grafana_admin_user.txt admin_password=@grafana_admin_password.txt \
+    smtp_password=@auth_smtp_password.txt >/dev/null
