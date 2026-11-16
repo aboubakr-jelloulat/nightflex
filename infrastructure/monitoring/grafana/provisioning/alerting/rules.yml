@@ -12,8 +12,6 @@ groups:
         for: 1m
         noDataState: Alerting
         execErrState: Error
-        labels:
-          severity: warning
         annotations:
           summary: "Prometheus cannot scrape {{ $labels.job }}"
           description: "Target {{ $labels.instance }} has failed its metrics scrape for at least 1 minute. Check the service, its metrics endpoint, and Docker networking."
@@ -40,8 +38,6 @@ groups:
         for: 5m
         noDataState: OK
         execErrState: Error
-        labels:
-          severity: warning
         annotations:
           summary: "Host memory usage is high"
           description: "Host {{ $labels.instance }} has less than 15% available memory for at least 5 minutes."
@@ -68,8 +64,6 @@ groups:
         for: 1m
         noDataState: OK
         execErrState: Error
-        labels:
-          severity: warning
         annotations:
           summary: "Named container metrics are missing"
           description: "cAdvisor {{ $labels.instance }} is up but has no named container memory metrics. Check Docker socket access and cgroup permissions."

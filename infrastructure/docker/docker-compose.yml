@@ -276,7 +276,6 @@ volumes:
   discovery-cache-data: null
   pgdata: null
   social-db-data: null
-  prometheus-data: null
 secrets:
   auth-db_role_id:
     file: ../cybersec/private/auth-db_role_id

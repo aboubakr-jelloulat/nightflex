@@ -1,5 +1,6 @@
 services:
   prometheus:
+    user: "${LOCAL_UID:-1000}:${LOCAL_GID:-1000}"
     restart: unless-stopped
     networks:
     - monitoring-network
@@ -15,8 +16,9 @@ services:
     - --storage.tsdb.retention.time=7d
     volumes:
     - ../monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
-    - prometheus-beginner-data:/prometheus
+    - ../monitoring/prometheus/data:/prometheus
   grafana:
+    user: "${LOCAL_UID:-1000}:${LOCAL_GID:-1000}"
     restart: unless-stopped
     networks:
     - monitoring-network
@@ -34,7 +36,7 @@ services:
     - ../monitoring/grafana/grafana.ini:/etc/grafana/grafana.ini:ro
     - ../monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
     - ../monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
-    - grafana-beginner-data:/var/lib/grafana
+    - ../monitoring/grafana/data:/var/lib/grafana
     - ../vault/start.sh:/opt/vault/start.sh:ro
     environment:
       VAULT_ADDR: http://vault:8200
@@ -57,15 +59,13 @@ services:
     - --path.procfs=/host/proc
     - --path.sysfs=/host/sys
     volumes:
-    - /:/host:ro,rslave
+    - /:/host:ro
   cadvisor:
     restart: unless-stopped
     networks:
     - monitoring-network
     image: ghcr.io/google/cadvisor:0.60.6
-    privileged: false
     user: 0:0
-    read_only: true
     cgroup: host
     mem_limit: 128m
     pids_limit: 64
@@ -79,20 +79,12 @@ services:
     - --enable_metrics=cpu,memory
     - --store_container_labels=false
     - --housekeeping_interval=5s
-    - --allow_dynamic_housekeeping=false
-    - --global_housekeeping_interval=10s
     - --logtostderr=true
     volumes:
     - /sys:/sys:ro
     - type: bind
       source: ${DOCKER_SOCKET_PATH:?Run via make or export DOCKER_SOCKET_PATH}
       target: /run/docker.sock
-      read_only: true
-      bind:
-        create_host_path: false
-    - type: bind
-      source: ${CONTAINERD_SOCKET_PATH:?Run via make or export CONTAINERD_SOCKET_PATH}
-      target: /run/containerd/containerd.sock
       read_only: true
       bind:
         create_host_path: false
@@ -144,9 +136,8 @@ services:
       start_period: 30s
   waf:
     networks:
-      monitoring-access: {}
+      - monitoring-access
 networks:
-  # Gmail SMTP needs outbound access; other monitoring networks stay internal.
   alerting-egress: {}
   monitoring-network:
     internal: true
@@ -154,6 +145,3 @@ networks:
     internal: true
   monitoring-access:
     internal: true
-volumes:
-  prometheus-beginner-data: null
-  grafana-beginner-data: null

@@ -98,6 +98,8 @@ DEVNOTES.md
 !backend/services/auth-service/tests/test_email_only_two_factor.py
 
 # Monitoring and cybersecurity module files.
+/infrastructure/monitoring/grafana/data/
+/infrastructure/monitoring/prometheus/data/
 /infrastructure/cybersec/tls/
 /infrastructure/cybersec/.certificates.*/
 /infrastructure/cybersec/private/
