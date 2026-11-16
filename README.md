@@ -207,20 +207,20 @@ Work is divided by service ownership and integrated through GitHub pull requests
 
 | Area | Technology | Use |
 |---|---|---|
-| Frontend | React, TypeScript, Vite, React Router | Browser interface and reusable components. |
-| Backend | Python, FastAPI | Independent services. |
-| Database | PostgreSQL, SQLAlchemy, Alembic | Persistent relational data and migrations. |
-| Cache | Redis | Discovery-service cache. |
-| Download | libtorrent | Torrent download. |
-| Streaming | FFmpeg | Media processing and playback. |
+| Frontend | React, TypeScript, Vite, React Router | Builds the single-page user interface, provides type-safe frontend code |
+| Backend | Python, FastAPI |  Runs independent asynchronous microservices and exposes the application REST APIs |
+| Database | PostgreSQL, SQLAlchemy, Alembic | Stores persistent relational data such as users, comments, saved movies, watch history, and torrent metadata; Alembic manages schema migrations. |
+| Cache | Redis | Caches Discovery Service responses to reduce latency and unnecessary requests to external movie providers |
+| Download | libtorrent | Connects to BitTorrent peers, downloads file pieces, tracks availability, and prioritizes pieces needed for playback.|
+| Streaming | FFmpeg | Converts MKV content to browser compatible fragmented MP4 when required |
 | Deployment | Docker Compose, Nginx | Local orchestration, HTTPS routing, and frontend serving. |
 | Security | HashiCorp Vault, ModSecurity, OWASP CRS, OpenSSL | Secret management, WAF inspection, and local certificates. |
 | Monitoring | Prometheus, Grafana, node-exporter, cAdvisor | Backend, host and container metrics, dashboards, and alerts. |
 
 ## Database Schema
 
-You can see the database schema [here](https://dbdiagram.io/d/6a7728e2829f06bdc8ad2d95).
-see auth database at: https://dbdiagram.io/d/Copy-of-Untitled-Diagram-6ae3cb6bed134e407e4814f8
+You can see the database schema [here](https://dbdiagram.io/d/6afb10da4e0bad6598cf24bc).
+see auth database at: https://dbdiagram.io/d/6afb10da4e0bad6598cf24bc
 
 ## Features
 
@@ -229,8 +229,8 @@ see auth database at: https://dbdiagram.io/d/Copy-of-Untitled-Diagram-6ae3cb6bed
 | Auth Service | Register users with email verification; sign in with a username or email and password; manage sessions; and recover passwords. Sign in and link accounts using Google, Facebook, or 42. Add email-based verification after sign-in. Manage account information, including deletion, updates, and avatar uploads. | ael-krai |
 | Dashboard | Show featured movies, category rows, and watch progress using reusable movie cards. | achat |
 | Browse | Let users explore movie categories, view saved and unfinished movies, and search for titles. | achat |
-| Discovery Service | Get movies from TMDB to display on the home page. Search for movies from two torrent sources, Pirate Bay and YTS, and get the magnet link or torrent file. Handle large datasets with filtering and validation. | ajelloul |
 | Torrent Service | Reuse existing downloads or start a new torrent job for a selected movie. Download pieces from peers and track job progress until the movie is ready to stream. | achat |
+| Discovery Service | Get movies from TMDB to display on the home page. Search for movies from two torrent sources, Pirate Bay and YTS, and get the magnet link or torrent file. Handle large datasets with filtering and validation. | ajelloul |
 | Streaming Service | Stream video to the browser while the remaining pieces download in the background. Support HTTP byte-range requests, allowing users to seek to any part of the video while it is still downloading. Serve MP4 files directly, convert MKV files to MP4 on the fly using FFmpeg, and stream them to the user. | ajelloul |
 | Social Service | Allow users to save movies to their watchlist, track watch history, and leave comments on movies. | ajelloul |
 | Security | Protect incoming requests with an Nginx/ModSecurity WAF, HTTPS and API rate limits. Store credentials and API keys encrypted in Vault, and let services fetch their own secrets using AppRole authentication. Keep Vault and database traffic on private Docker networks. | aqrafi |
@@ -256,50 +256,33 @@ see auth database at: https://dbdiagram.io/d/Copy-of-Untitled-Diagram-6ae3cb6bed
 | Modules of Choice | Major: Implement a custom module that is not listed above. | 2 |
 |  | **Total** | **19** |
 
-## Custom Module: MKV and WEBRip Support
+## Custom Module: MKV Support :  (2 points)
 
 ### MKV
 
-#### The streaming challenge
+#### What is MKV?
 
-We want to start watching while the torrent is still downloading. If a player needs data from a part that has not arrived yet, playback or seeking can stall.
+MKV (Matroska Video) is an open multimedia **container**. Like MP4, it can package video, audio, subtitles, and metadata in one file. It is not a codec: an MKV file can contain different video codecs, such as H.264, H.265/HEVC, or AV1.
 
-Matroska’s seek index, called Cues, may be near the end of the file. Missing Cues can make seeking harder, but MKV does not require the whole file or index before playback can start.
+#### The streaming challenge with MKV
 
-Nightflex sends an MP4 stream to the browser with compatible video and audio codecs.
+- **Direct browser support is not guaranteed.** Browser and operating-system support differs by container and codec, so direct MKV playback cannot be relied on consistently in Chrome, Safari, or other players.
+- **Codec compatibility varies.** An MKV may contain H.265/HEVC or AV1 video, or audio codecs that a browser does not support in its current environment.
 
-#### How Nightflex solves it
+#### Solution
 
-Remuxing copies existing video and audio streams into a new container without re-encoding them. When both streams are compatible and copied, this is fast and preserves their quality.
+Nightflex converts the MKV output to browser-compatible fragmented MP4; if the input video codec is not H.264, it transcodes the video to H.264.
 
-In this pipeline, FFmpeg copies video with `-c:v copy` and re-encodes audio to AAC stereo with `-c:a aac -ac 2`. The video avoids re-encoding; the audio is not a lossless copy.
+#### How we implement it
 
-FFmpeg produces fragmented MP4 and sends it through standard output. The service reads chunks and streams them to the browser as they arrive.
+Nightflex processes MKV files through FFmpeg and returns a browser-compatible fragmented MP4 stream. No converted MP4 file is written to disk: FFmpeg writes media bytes to standard output, and the Streaming Service forwards those bytes directly to the browser.
 
+Before conversion, `ffprobe` identifies the source video codec:
 
-#### The authentication challenge
+- If the video is already **H.264**, FFmpeg copies the video stream into the MP4 container (`-c:v copy`). This is **remuxing**: it is fast and does not re-encode video frames.
+- If the video uses another codec, such as **H.265/HEVC** or **AV1**, FFmpeg transcodes it to **H.264** (`libx264`, `yuv420p`). H.264 is a reliable baseline for web playback across modern browsers.
+- FFmpeg encodes audio as **AAC** to provide a broadly compatible audio track.
 
-Nightflex uses Argon2id to hash and verify passwords. However, Argon2id is computationally expensive, requiring significant CPU and memory resources.
-
-FastAPI uses an asynchronous event loop to handle concurrent requests. Running password verification directly inside an asynchronous endpoint would block the event loop until verification finishes, potentially delaying other users requests.
-
-#### How Nightflex solves it
-
-Nightflex uses asyncio.to_thread() to execute Argon2id password verification in a separate worker thread.
-
-This allows the event loop to continue processing other requests while password verification runs. Once verification completes, the authentication process resumes with the result.
-
-This approach improves server responsiveness without weakening password security or changing the Argon2id verification process.
-
-### WEBRip
-
-#### The streaming challenge
-
-For a WEBRip in MP4 format, the index, called the `moov` atom, is written at the end of the file during the initial raw-encoding process. If the `moov` atom is not present, the browser cannot start playback until the entire file is downloaded.
-
-#### How Nightflex solves it
-
-When the service starts streaming, it first gets the final chunk of the file and downloads it first.
 
 ## Resources
 
