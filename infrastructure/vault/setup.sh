@@ -3,6 +3,12 @@ set -eu
 umask 077
 operation=${1:-ready}
 
+require_import() {
+    printf '%s\n' "$1" 'Run from the project root:' \
+        'docker compose -f infrastructure/docker/docker-compose.vault.yml exec -T vault timeout 180 sh /work/setup.sh import' >&2
+    exit 1
+}
+
 for attempt in $(seq 1 30); do
     state=$(vault status -format=json 2>/dev/null) && break
     test "$?" -ne 2 || break
@@ -32,22 +38,14 @@ fi
 if [ "$operation" = import ]; then
     sh /work/import.sh
 fi
-# Add SMTP to the existing Grafana secret without replacing its admin credentials.
-if ! vault kv get -mount=secret -field=smtp_password nightflex/grafana >/dev/null 2>&1; then
-    smtp_password=$(vault kv get -mount=secret -field=smtp_password nightflex/auth-service)
-    test -n "$smtp_password"
-    printf '%s' "$smtp_password" | vault kv patch -mount=secret nightflex/grafana smtp_password=- >/dev/null
-    unset smtp_password
-fi
+
 for service in auth-service auth-db discovery-service discovery-cache torrent-service social-service grafana; do
-    vault kv get -mount=secret "nightflex/$service" >/dev/null || {
-        echo "Import the existing values once with make vault-import." >&2
-        exit 1
-    }
+    vault kv get -format=json -mount=secret "nightflex/$service" | \
+        jq -e '.data.data | type == "object"' >/dev/null || \
+        require_import "Cannot read Vault secret nightflex/$service."
 done
 if [ "$(vault kv get -mount=secret -field=db_user nightflex/auth-service 2>/dev/null)" != auth_app ]; then
-    vault kv patch -mount=secret nightflex/auth-service \
-        db_password=@/inputs/infrastructure/secrets/auth_app_password.txt db_user=auth_app >/dev/null
+    require_import 'The auth-service secret must use db_user=auth_app; startup will not rewrite database credentials.'
 fi
 sh /work/roles.sh
 echo "Vault is ready. Services can fetch their secrets directly."
