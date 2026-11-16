@@ -4,7 +4,6 @@ providers:
   - name: nightflex
     folder: Nightflex
     type: file
-    disableDeletion: false
     updateIntervalSeconds: 30
     options:
       path: /var/lib/grafana/dashboards
