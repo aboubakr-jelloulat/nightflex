@@ -17,6 +17,7 @@ export LOCAL_GID := $(if $(DOCKER_ROOTLESS),0,$(shell id -g))
 DOCKER_CONTEXT_HOST := $(shell docker context inspect --format '{{.Endpoints.docker.Host}}' 2>/dev/null)
 DOCKER_ENDPOINT := $(if $(DOCKER_CONTEXT),$(DOCKER_CONTEXT_HOST),$(or $(DOCKER_HOST),$(DOCKER_CONTEXT_HOST)))
 export DOCKER_SOCKET_PATH ?= $(patsubst unix://%,%,$(filter unix://%,$(DOCKER_ENDPOINT)))
+export CONTAINERD_SOCKET_PATH ?= $(if $(DOCKER_ROOTLESS),$(dir $(DOCKER_SOCKET_PATH))docker/containerd/containerd.sock,/run/docker/containerd/containerd.sock)
 
 APPS := frontend auth-service auth-migrate auth-db discovery-cache discovery-service \
 	postgres torrent-service social-db social-service prometheus grafana node-exporter cadvisor waf

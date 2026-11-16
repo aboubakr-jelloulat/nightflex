@@ -9,7 +9,7 @@ groups:
       - uid: nightflex-target-down
         title: TargetDown
         condition: B
-        for: 1m
+        for: 15s
         noDataState: Alerting
         execErrState: Error
         annotations:

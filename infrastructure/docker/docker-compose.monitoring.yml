@@ -75,6 +75,7 @@ services:
     - no-new-privileges:true
     command:
     - --docker=unix:///run/docker.sock
+    - --containerd=/run/containerd/containerd.sock
     - --docker_only=true
     - --enable_metrics=cpu,memory
     - --store_container_labels=false
@@ -85,6 +86,12 @@ services:
     - type: bind
       source: ${DOCKER_SOCKET_PATH:?Run via make or export DOCKER_SOCKET_PATH}
       target: /run/docker.sock
+      read_only: true
+      bind:
+        create_host_path: false
+    - type: bind
+      source: ${CONTAINERD_SOCKET_PATH:?Run via make or export CONTAINERD_SOCKET_PATH}
+      target: /run/containerd/containerd.sock
       read_only: true
       bind:
         create_host_path: false
