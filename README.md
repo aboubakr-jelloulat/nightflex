@@ -190,7 +190,7 @@ Grafana account's password. Keep credential values out of Git and the README.
 | Login | Role | Responsibilities |
 |---|---|---|
 | `achat` | Product Owner, Developer | Define product priorities and review features against user requirements. Develop the torrent service, including source validation, download jobs, peer-based downloading, progress tracking, and reuse of completed movies. |
-| `ael-krai` | Project Manager, Scrum Master, Developer | Coordinate project planning, organize tasks, follow up on development progress, and facilitate team communication. Design and develop the authentication service, including user registration, email verification, login, OAuth 2.0, email-based two-factor authentication, session management, password recovery |
+| `ael-krai` | Project Manager, Developer | Coordinate project planning, organize tasks, follow up on development progress, and facilitate team communication. Design and develop the authentication service, including user registration, email verification, login, OAuth 2.0, email-based two-factor authentication, logout, password recovery and profile management |
 | `ajelloul` | Technical Lead, Developer | Take responsibility for choosing the tech stack and distributing task delivery responsibilities among team members. Develop the discovery streaming and social service.|
 | `aqrafi` | Architect, Developer | Design the infrastructure and private service networks. Develop the cybersecurity module with an Nginx/ModSecurity WAF, HTTPS certificates and Vault secret management. Set up Prometheus metrics, Grafana dashboards and alerts. |
 
