@@ -18,7 +18,7 @@ services:
       - ../vault/setup.sh:/work/setup.sh:ro
       - ../vault/import.sh:/work/import.sh:ro
       - ../vault/roles.sh:/work/roles.sh:ro
-      - ../..:/inputs:ro
+      - ../secrets:/inputs:ro
       - ../cybersec/private:/operator
     healthcheck:
       test: [CMD, vault, status]
