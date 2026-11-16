@@ -124,7 +124,12 @@ override is ignored by Git and can hold machine-specific settings.
 Use a local Linux Docker engine with Compose installed. The Makefile reads the
 active Docker context and respects `DOCKER_CONTEXT` / `DOCKER_HOST` selection to
 find the Unix socket used by cAdvisor. If necessary, override
-`DOCKER_SOCKET_PATH` with the actual host socket path. You can inspect the context
+`DOCKER_SOCKET_PATH` with the actual host socket path. cAdvisor also mounts Docker's
+containerd socket at `/run/containerd/containerd.sock`. The Makefile defaults to
+`/run/docker/containerd/containerd.sock` for rootful Docker and
+`docker/containerd/containerd.sock` beside the Docker socket for rootless Docker.
+Override `CONTAINERD_SOCKET_PATH` if your daemon uses another location.
+You can inspect the context
 with:
 
 ```bash
