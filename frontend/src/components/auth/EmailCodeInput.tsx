@@ -30,7 +30,7 @@ export function EmailCodeInput({ challenge, value, onChange, onResend, disabled 
     finally { setSending(false); }
   }
   return <div className="space-y-3">
-    <p className="text-sm text-[#9A9AA0]">Code sent to {challenge.masked_email}.</p>
+    <p className="wrap-anywhere text-sm text-[#9A9AA0]">Code sent to {challenge.masked_email}.</p>
     {error && <Alert variant="error">{error}</Alert>}
     {message && <Alert variant="success">{message}</Alert>}
     {!lifetime ? <Alert variant="error">Verification expired. Start again.</Alert> : <>

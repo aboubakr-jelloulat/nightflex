@@ -114,7 +114,7 @@ export function Search() {
   );
 
   return (
-    <section className="browse-page browse-search-page">
+    <section className="browse-page browse-search-page wrap-anywhere">
       <header className="browse-page__header">
         <h1>Search</h1>
         <p>{query ? 'Search movies from TMDB' : 'Find a movie to watch'}</p>

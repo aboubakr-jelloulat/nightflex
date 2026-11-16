@@ -457,7 +457,7 @@ export function Watch() {
             {movie.posterUrl && <img className="watch-title-row__poster" src={movie.posterUrl} alt="" />}
             <div>
               <span className="watch-movie-info__eyebrow">Now streaming</span>
-              <h1>{movie.title}</h1>
+              <h1 className="wrap-anywhere">{movie.title}</h1>
               {heroDetails.length > 0 && <div className="watch-hero__details">{heroDetails.map((detail, index) => <span key={`${detail}-${index}`}>{detail}</span>)}</div>}
             </div>
           </div>
