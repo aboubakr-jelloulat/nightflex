@@ -18,7 +18,7 @@ class TorrentSearcher:
         """look for a torrent for movie in 2 providers (YTS, The Pirate Bay) concurrently and return the first result found"""
         try:
             results = await asyncio.wait_for(asyncio.gather(
-                *(source.search(movie.get("title"), movie.get("year"), movie.get("tmdb_id"), movie.get("imdb_id")) for source in self.sources),
+                *(source.search(movie.get("title"), movie.get("year"), movie.get("imdb_id")) for source in self.sources),
                 return_exceptions=True,
             ), timeout=self.search_deadline)
         except asyncio.TimeoutError:

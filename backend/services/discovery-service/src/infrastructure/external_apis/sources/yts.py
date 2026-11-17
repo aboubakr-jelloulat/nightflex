@@ -10,12 +10,12 @@ class YTSSource:
     QUALITY_PRIORITY = ["1080p", "720p", "480p"]
     MIN_SEEDS = 10
 
-    async def search(self, title: str, year: Optional[str] = None, tmdb_id: Optional[str] = None,
+    async def search(self, title: str, year: Optional[str] = None,
         imdb_id: Optional[str] = None) -> Optional[Torrent]:
         movie = await self._search_domain(imdb_id)
         if not movie:
             return None
-        return self._pick_best_torrent(movie, tmdb_id)
+        return self._pick_best_torrent(movie)
 
     async def _search_domain(self, imdb_id: Optional[str]) -> Optional[dict]:
         if not isinstance(imdb_id, str) or not imdb_id.startswith("tt") or not imdb_id[2:].isdigit():
@@ -53,7 +53,7 @@ class YTSSource:
 
         return True
 
-    def _pick_best_torrent(self, movie: dict, tmdb_id: Optional[str] = None) -> Optional[Torrent]:
+    def _pick_best_torrent(self, movie: dict) -> Optional[Torrent]:
 
         if not isinstance(movie, dict):
             return None
@@ -79,5 +79,4 @@ class YTSSource:
             rating=movie.get("rating"),
             year=movie.get("year"),
             summary=movie.get("summary"),
-            tmdb_id=tmdb_id,
         )

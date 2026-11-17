@@ -43,7 +43,6 @@ class SearchMoviesHandler:
         year = release_date[:4] if isinstance(release_date, str) else None
         torrent = await self.torrent_searcher.find_torrent({
             "title": movie["title"],
-            "tmdb_id": str(tmdb_id),
             "year": year,
             "imdb_id": imdb_id,
         })
