@@ -8,187 +8,86 @@ Nightflex is a video-streaming website that allows users to search for and watch
 
 ## Instructions
 
-Run Nightflex with Docker Compose through the root Makefile. You need Docker
-Engine, Docker Compose 2.24 or newer, Make, and private TMDB, SMTP and
-OAuth credentials. The Docker images provide OpenSSL and the other runtime tools.
+Use Linux with Docker Engine, Docker Compose and Make installed. Start the Docker daemon for the mode you choose, then run the commands below from the repository root.
 
-1. Create the local configuration files and add the required secret files to
-   `infrastructure/secrets/`:
+### Setup
+
+1. Copy the environment examples and create the secrets directory:
 
    ```bash
    cp backend/services/auth-service/.env.example backend/services/auth-service/.env
    cp infrastructure/waf/.env.example infrastructure/waf/.env
+   mkdir -p infrastructure/secrets
    ```
 
-   Fill in the service configuration, set `FRONTEND_URL=https://localhost:8443`,
-   and configure each OAuth provider's callback URL for that HTTPS origin.
-   Provide the credential files listed in
-   [the Vault import script](infrastructure/vault/import.sh), including
-   `grafana_admin_user.txt` and `grafana_admin_password.txt`. Grafana gets these
-   values from Vault and does not need a monitoring `.env` file.
-   Create `auth_app_password.txt` manually as well; it supplies the password for
-   the auth database's restricted application role. All credential files must
-   contain valid, nonempty values before the first startup. Auth migrations run
-   separately before the API starts.
-   Never commit `.env` files, secrets, certificates, Vault data or initialization records.
+   Fill in the auth service's database, SMTP and OAuth settings. Use `FRONTEND_URL=https://localhost:8443` and configure the OAuth callback URLs for that HTTPS origin.
 
-2. Create the local certificate authority, then trust
-   `infrastructure/cybersec/tls/ca.crt` in your browser:
+2. Create these files in `infrastructure/secrets/`, each containing its required value:
 
-   ```bash
-   make certs
+   ```text
+   auth_db_password.txt
+   auth_app_password.txt
+   auth_jwt_secret.txt
+   auth_csrf_secret.txt
+   auth_smtp_password.txt
+   facebook_client_secret.txt
+   google_client_secret.txt
+   google_token_encryption_key.txt
+   intra42_client_secret.txt
+   two_factor_keys_local.txt
+   redis_password.txt
+   tmdb_access_token.txt
+   postgres_password.txt
+   social_app_password.txt
+   grafana_admin_user.txt
+   grafana_admin_password.txt
    ```
 
-3. Start the project with one command:
+   All values must be nonempty. Use at least 32 characters for `auth_app_password.txt` and different secrets of at least 32 bytes for JWT and CSRF. The Google token encryption file needs a valid Fernet key; `two_factor_keys_local.txt` needs a JSON key map such as `{"v1":"<Fernet key>"}`, matching `TWO_FACTOR_ACTIVE_KEY` in the auth `.env`. Use the Gmail App Password for the SMTP account configured in auth and Grafana. Keep `.env` files and secrets out of Git.
 
-   ```bash
-   make
-   ```
+3. Start the project using the appropriate command:
 
-   On the first run, `make` initializes Vault and imports the credential files
-   automatically before starting the services. Later runs unseal the existing
-   Vault and reuse its saved values. The credential-update procedure below is only
-   needed when you deliberately change secrets. Keep the existing passwords when
-   connecting to existing databases.
+   | Docker mode | Command |
+   |---|---|
+   | Rootless Docker (default) | `make` or `make all` |
+   | Regular Docker (rootful) | `make rootful` |
 
-   One Vault container runs the server and the setup commands. Each consumer
-   authenticates with its own AppRole credentials and reads its permitted secret
-   document. Python services use the shared hvac client; PostgreSQL, Redis and
-   Grafana use a curl startup script. Docker secrets mount the RoleID and SecretID
-   needed for login.
+   Startup creates the local HTTPS certificates, prepares Vault and starts the services. The first run imports your secret files; later runs reuse the values stored in Vault.
 
-   Auth requests use the restricted PostgreSQL role `auth_app`. The separate
-   `auth-migrate` container uses the existing database owner to run migrations
-   and grant application permissions before auth starts. On the first startup,
-   Vault imports the manually supplied application password; existing data is
-   preserved. The auth container does not receive the owner password.
+4. Trust `infrastructure/cybersec/tls/ca.crt` in your browser, then open:
 
-Open the app at [https://localhost:8443](https://localhost:8443), HTTP at
-[http://localhost:8080](http://localhost:8080) (redirects to HTTPS), and Grafana
-at [https://localhost:8443/grafana/](https://localhost:8443/grafana/).
+   - App: [https://localhost:8443](https://localhost:8443)
+   - Grafana: [https://localhost:8443/grafana/](https://localhost:8443/grafana/)
 
-### Makefile commands
+   Grafana's initial login uses `grafana_admin_user.txt` and `grafana_admin_password.txt`.
 
-Run these commands from the repository root. `make` and `make all` are equivalent.
-The default target performs the full startup sequence:
+### Updating secrets
 
-1. Check or create the local HTTPS certificates.
-2. Create the Vault/private and monitoring directories with host permissions `700`.
-3. Start Vault, then initialize/import it on the first run or unseal and validate
-   the saved installation on later runs. Prepare the service AppRole credentials.
-4. Build and recreate the application and monitoring containers. Compose waits for
-   the auth database and one-off `auth-migrate` container before starting the auth API.
+After editing files in `infrastructure/secrets/`, import them into the running Vault, then restart through the normal startup command so services read the updated values.
 
-If a startup step fails, Make stops before running the remaining steps. Vault
-starts before its consumers so secrets are available when they launch. No separate
-preparation or diagnostic Make targets are needed.
-
-| Command | What it does |
-|---|---|
-| `make` / `make all` | Prepare certificates, local directories and secrets, start/unseal Vault, then build and recreate the application and monitoring services. |
-| `make certs` | Generate or validate the local certificates so you can trust the CA before opening the site. Also runs automatically during `make`. |
-| `make stop` | Stop application and monitoring services. Leave Vault running and preserve containers and data. |
-| `make restart` | Restart existing application and monitoring containers, excluding the one-off auth migration. Does not rebuild images, unseal Vault or apply changed Compose settings. |
-| `make re` | Stop application and monitoring services, then run the complete startup sequence again. Preserves stored data. |
-| `make clean` | Remove the stack's containers and networks, including Vault, while retaining persistent data. |
-| `make fclean` | Remove containers, networks and Compose-managed named volumes; delete active Vault data, its initialization record and service AppRole credential files. See the data table below before using it. |
-
-Run `make` after changing application code, Compose settings or the WAF template.
-It also prepares Vault after a direct Docker or machine restart. `make restart`
-is for restarting existing application processes with their current configuration.
-
-### Updating credentials
-
-Changing a file in `infrastructure/secrets/` does not automatically update an
-existing Vault installation. After placing the intended values in those files,
-use the import operation inside the running Vault container:
+For rootless Docker:
 
 ```bash
-docker compose -f infrastructure/docker/docker-compose.vault.yml \
-  exec -T vault timeout 180 sh /work/setup.sh import
+make vault-import
 make
 ```
 
-The import replaces secret fields with the local inputs; `make` then recreates
-the consumers so they read those values. Importing a different database password
-does not change the password inside an existing PostgreSQL database. Keep those
-values consistent with existing databases.
-
-### Docker configuration
-
-The Makefile merges the base, monitoring, cybersecurity and Vault Compose files,
-in that order. It also includes
-`infrastructure/docker/docker-compose.override.yml` when present. This optional
-override is ignored by Git and can hold machine-specific settings.
-
-Use a local Linux Docker engine with Compose installed. The Makefile reads the
-active Docker context and respects `DOCKER_CONTEXT` / `DOCKER_HOST` selection to
-find the Unix socket used by cAdvisor. If necessary, override
-`DOCKER_SOCKET_PATH` with the actual host socket path. cAdvisor also mounts Docker's
-containerd socket at `/run/containerd/containerd.sock`. The Makefile defaults to
-`/run/docker/containerd/containerd.sock` for rootful Docker and
-`docker/containerd/containerd.sock` beside the Docker socket for rootless Docker.
-Override `CONTAINERD_SOCKET_PATH` if your daemon uses another location.
-You can inspect the context
-with:
+For regular Docker:
 
 ```bash
-docker context show
-docker context inspect --format '{{.Endpoints.docker.Host}}'
+make MODE=rootful vault-import
+make rootful
 ```
 
-`LOCAL_UID` and `LOCAL_GID` are exported for Vault, Prometheus, Grafana and
-certificate generation so their bind-mounted files use the local account's
-permissions. With rootless Docker, the Makefile uses container UID/GID `0:0`,
-which map to the host account running the rootless daemon. These lines are
-needed for the local storage setup.
+The import reads all listed secret files. Importing alone does not change passwords in existing PostgreSQL accounts or reset an existing Grafana administrator password; update those accounts separately when needed.
 
-### Persistent data and cleanup
+Use `make stop` to stop the applications or `make restart` to restart existing containers. For regular Docker, add `MODE=rootful`, for example `make MODE=rootful stop`. `make clean` removes containers while keeping data; `make fclean` also deletes application database/cache volumes and resets Vault.
 
-| Data | Location | `make clean` | `make fclean` |
-|---|---|---|---|
-| PostgreSQL databases and Redis cache | Docker-managed named volumes | Preserved | Deleted |
-| Prometheus metrics | `infrastructure/monitoring/prometheus/data/` | Preserved | Preserved |
-| Grafana database and settings | `infrastructure/monitoring/grafana/data/` | Preserved | Preserved |
-| Encrypted Vault storage | `infrastructure/vault/data/` | Preserved | Deleted |
-| Vault initialization record and service RoleID/SecretID files | `infrastructure/cybersec/private/` | Preserved | Active files deleted |
-| Input credentials, local `.env` files and certificates | Local ignored files | Preserved | Preserved |
+### Security and monitoring
 
-**`make fclean` deletes application data and resets Vault.** Back up anything you
-need before using it. A fresh Vault import afterward requires the original input
-credentials. Private archives and historical recovery records are not removed.
-
-Monitoring uses project-local directories rather than Docker-managed volumes.
-The directories are ignored by Git and prepared by `make`. Upgrading from a
-version that used named monitoring volumes does not copy their contents into
-these directories automatically. Back up and migrate the data with the affected
-service stopped before recreating it; inspect any existing local data before
-replacing it.
-
-The stack uses one Nginx/ModSecurity gateway for HTTPS, WAF inspection, API routing
-and rate limits. Vault stores secrets encrypted in
-`infrastructure/vault/data/`, bind-mounted at `/vault/file`. Its initialization
-record is kept in `infrastructure/cybersec/private/vault-init.json`. Keep that
-record with the matching Vault data. Prometheus collects backend, host and
-container metrics; Grafana loads the provisioned dashboards and datasource.
-
-Grafana evaluates the three provisioned alert rules against Prometheus and sends
-Gmail notifications from `nightflex049@gmail.com` to
-`nightflexalerting@gmail.com`, including recovery notifications. It retrieves
-the SMTP App Password through its existing Vault AppRole and secret document;
-no separate alerting container or Vault role is required. Rules and email
-routing are provisioned from `infrastructure/monitoring/grafana/provisioning/alerting/`.
-Run `make` to apply monitoring changes. Related alerts are grouped for 30 seconds,
-updates use a five-minute interval, and ongoing alerts repeat every four hours.
-
-Grafana's initial administrator comes from `grafana_admin_user.txt` and
-`grafana_admin_password.txt`; its Gmail App Password comes from
-`auth_smtp_password.txt`. The import script stores these in Grafana's own Vault
-document. During `make`, Vault setup also fills a missing Grafana SMTP field
-from the existing auth-service secret. Grafana retrieves the values at startup, so it
-must be recreated or restarted after a secret update. The admin values initialize
-a new Grafana database; changing them in Vault does not reset an existing
-Grafana account's password. Keep credential values out of Git and the README.
+- **HTTPS and WAF:** Nginx routes requests to the services. ModSecurity and OWASP CRS inspect incoming traffic, while HTTPS and API rate limits protect access to the application.
+- **Vault:** Store credentials and API keys encrypted. Each service uses its own AppRole credentials to read its secrets. Vault and database traffic use private Docker networks. Keep `infrastructure/vault/data/` together with the initialization record in `infrastructure/cybersec/private/`.
+- **Monitoring:** Prometheus collects backend metrics, host metrics from node-exporter and container metrics from cAdvisor. Grafana displays request rates, latency, CPU and memory usage, and sends email alerts for failed targets, high host memory usage and missing container metrics. Monitoring data stays in the project-local Prometheus and Grafana `data/` directories.
 
 ## Team Information
 

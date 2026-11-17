@@ -88,14 +88,11 @@ downloads
 
 
 *.local.md
-downloads
 torrent_changes.md
 presentation.md
 .github
 DEVNOTES.md
 !README.md
-!backend/services/auth-service/tests/
-!backend/services/auth-service/tests/test_email_only_two_factor.py
 
 # Monitoring and cybersecurity module files.
 /infrastructure/monitoring/grafana/data/
