@@ -9,12 +9,12 @@ groups:
       - uid: nightflex-target-down
         title: TargetDown
         condition: B
-        for: 15s
+        for: 30s
         noDataState: Alerting
         execErrState: Error
         annotations:
           summary: "Prometheus cannot scrape {{ $labels.job }}"
-          description: "Target {{ $labels.instance }} has failed its metrics scrape for at least 1 minute. Check the service, its metrics endpoint, and Docker networking."
+          description: "Target {{ $labels.instance }} is failing its metrics scrapes. Check the service, its metrics endpoint, and Docker networking."
         data:
           - refId: A
             datasourceUid: prometheus
