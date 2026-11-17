@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { NoTorrentDialog } from '../../../components/NoTorrentDialog';
 import { searchMovies, type BrowseMovie, type TorrentSearchPage } from '../../browse/api';
@@ -14,11 +14,19 @@ function pageFromParam(value: string | null): number {
   return Number.isSafeInteger(page) && page > 0 && page <= 500 ? page : 1;
 }
 
+type SortOrder = 'relevance' | 'rating' | 'year' | 'title';
+
+function sortFromParam(value: string | null): SortOrder {
+  return value === 'rating' || value === 'year' || value === 'title' ? value : 'relevance';
+}
+
 export function Search() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const query = normalizeSearchQuery(searchParams.get('query') ?? '');
   const page = pageFromParam(searchParams.get('page'));
+  const year = /^\d{4}$/.test(searchParams.get('year') ?? '') ? searchParams.get('year')! : '';
+  const sort = sortFromParam(searchParams.get('sort'));
   const [input, setInput] = useState(query);
   const [result, setResult] = useState<TorrentSearchPage | null>(null);
   const [isLoading, setIsLoading] = useState(Boolean(query));
@@ -63,7 +71,17 @@ export function Search() {
   };
 
   const changePage = (nextPage: number) => {
-    setSearchParams({ query, page: String(nextPage) });
+    const next = new URLSearchParams(searchParams);
+    next.set('page', String(nextPage));
+    setSearchParams(next);
+  };
+
+  const setSearchOption = (name: 'year' | 'sort', value: string) => {
+    const next = new URLSearchParams(searchParams);
+    if (value) next.set(name, value);
+    else next.delete(name);
+    next.set('page', '1');
+    setSearchParams(next);
   };
 
   const handlePlay = async (movie: BrowseMovie) => {
@@ -88,6 +106,16 @@ export function Search() {
   };
 
   const movies = result?.movies ?? [];
+  const years = useMemo(() => [...new Set(movies.flatMap((movie) => movie.year ? [movie.year] : []))]
+    .sort((first, second) => Number(second) - Number(first)), [movies]);
+  const visibleMovies = useMemo(() => movies
+    .filter((movie) => !year || movie.year === year)
+    .sort((first, second) => {
+      if (sort === 'rating') return (second.rating ?? -1) - (first.rating ?? -1);
+      if (sort === 'year') return Number(second.year ?? 0) - Number(first.year ?? 0);
+      if (sort === 'title') return first.title.localeCompare(second.title);
+      return 0;
+    }), [movies, sort, year]);
   const totalPages = Math.min(500, Math.max(page, Math.ceil((result?.totalResults ?? 0) / 20)));
   const canGoNext = page < totalPages;
   const pageStart = Math.max(1, page - 2);
@@ -122,19 +150,38 @@ export function Search() {
 
       <SearchBar value={input} onChange={setInput} onSubmit={submitSearch} />
       <p className="browse-visually-hidden" role="status" aria-atomic="true">
-        {preparingMovieId ? 'Checking movie availability…' : !query ? '' : isLoading ? 'Searching movies…' : error ? 'Search failed. Please try again.' : `${result?.totalResults ?? 0} results for ${query}. Showing ${movies.length} movies on page ${page}.`}
+        {preparingMovieId ? 'Checking movie availability…' : !query ? '' : isLoading ? 'Searching movies…' : error ? 'Search failed. Please try again.' : `${result?.totalResults ?? 0} results for ${query}. Showing ${visibleMovies.length} movies on page ${page}.`}
       </p>
 
-      {query && <div className="browse-results-header"><h2>Results for “{query}”</h2>{!isLoading && !error && <span>{result?.totalResults ?? 0} results</span>}</div>}
+      {query && !isLoading && !error && <div className="browse-search-controls" aria-label="Search filters">
+        <label>Release year
+          <select value={year} onChange={(event) => setSearchOption('year', event.target.value)}>
+            <option value="">All years</option>
+            {years.map((option) => <option key={option} value={option}>{option}</option>)}
+          </select>
+        </label>
+        <label>Sort by
+          <select value={sort} onChange={(event) => setSearchOption('sort', event.target.value === 'relevance' ? '' : event.target.value)}>
+            <option value="relevance">Relevance</option>
+            <option value="rating">Rating: high to low</option>
+            <option value="year">Release date: newest</option>
+            <option value="title">Title: A to Z</option>
+          </select>
+        </label>
+      </div>}
+
+      {query && <div className="browse-results-header"><h2>Results for “{query}”</h2>{!isLoading && !error && <span>{visibleMovies.length} shown on this page</span>}</div>}
 
       {!query ? <div className="browse-state">Enter a title to search movies.</div> : isLoading ? (
         <div className="browse-grid" aria-label="Searching titles">{Array.from({ length: 12 }, (_, index) => <div className="browse-skeleton" key={index} />)}</div>
       ) : error ? <div className="browse-state browse-state--error">We couldn’t search movies. Please try again.</div> : movies.length === 0 ? (
         <><div className="browse-state">No movies found for “{query}”. Try another title.</div>{pagination}</>
+      ) : visibleMovies.length === 0 ? (
+        <><div className="browse-state">No titles match this year on the current page. Try another year or page.</div>{pagination}</>
       ) : (
         <>
           <div className="browse-grid">
-            {movies.map((movie) => <MovieCard key={movie.id} movie={movie} onPlay={handlePlay} isPreparing={preparingMovieId === movie.id} />)}
+            {visibleMovies.map((movie) => <MovieCard key={movie.id} movie={movie} onPlay={handlePlay} isPreparing={preparingMovieId === movie.id} />)}
           </div>
           {pagination}
         </>

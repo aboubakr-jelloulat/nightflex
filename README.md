@@ -152,12 +152,13 @@ see auth database at: https://dbdiagram.io/d/6afb10da4e0bad6598cf24bc
 | Cybersecurity | Major: Implement a hardened WAF/ModSecurity and HashiCorp Vault for secrets. | 2 |
 | DevOps | Major: Monitoring system with Prometheus and Grafana. | 2 |
 | DevOps | Major: Backend as microservices. | 2 |
-| Modules of Choice | Major: Implement a custom module that is not listed above. | 2 |
-|  | **Total** | **19** |
+| Modules of Choice | Major: Browser-compatible MKV streaming with FFmpeg. | 2 |
+| Modules of Choice | Minor: Browser-compatible subtitles with SRT-to-WebVTT conversion. | 1 |
+|  | **Total** | **21** |
 
-## Custom Module: MKV Support :  (2 points)
+## Custom Modules
 
-### MKV
+### MKV Support (Major, 2 points)
 
 #### What is MKV?
 
@@ -181,6 +182,14 @@ Before conversion, `ffprobe` identifies the source video codec:
 - If the video is already **H.264**, FFmpeg copies the video stream into the MP4 container (`-c:v copy`). This is **remuxing**: it is fast and does not re-encode video frames.
 - If the video uses another codec, such as **H.265/HEVC** or **AV1**, FFmpeg transcodes it to **H.264** (`libx264`, `yuv420p`). H.264 is a reliable baseline for web playback across modern browsers.
 - FFmpeg encodes audio as **AAC** to provide a broadly compatible audio track.
+
+### Subtitle Support (Minor, 1 point)
+
+Torrent releases may include subtitles as .srt or .vtt files, but the native HTML video element expects the WebVTT format for its <track> captions. Nightflex adds an independent subtitle compatibility layer so viewers can use available English captions during playback.
+
+When a stream becomes playable, the Streaming Service detects a nearby English `.srt` or `.vtt` file and exposes its availability through `has_english_subtitle`. The Watch page adds an English `<track kind="subtitles">` only when that flag is true. The subtitle endpoint returns `.vtt` files directly and converts `.srt` timestamps from commas to WebVTT-compatible dots before returning `text/vtt`.
+
+
 
 
 ## Resources

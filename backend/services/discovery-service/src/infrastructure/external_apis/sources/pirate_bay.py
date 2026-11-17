@@ -36,7 +36,7 @@ class PirateBaySource:
             "Accept": "application/json",
         }
 
-    async def search(self, title: str, year: Optional[str] = None, tmdb_id: Optional[str] = None,
+    async def search(self, title: str, year: Optional[str] = None,
         imdb_id: Optional[str] = None) -> Optional[Torrent]:
         if not isinstance(imdb_id, str) or not imdb_id.startswith("tt") or not imdb_id[2:].isdigit():
             return None
@@ -71,7 +71,6 @@ class PirateBaySource:
             summary=meta["summary"],
             rating=meta["rating"],
             year=meta["year"] or year,
-            tmdb_id=tmdb_id,
         )
 
     async def _get_metadata_by_imdb(self, imdb_id: Optional[str]) -> dict:
