@@ -23,7 +23,6 @@ services:
     user: "101:101"
     security_opt: ["no-new-privileges:true"]
     ports:
-      - "127.0.0.1:8080:8080"
       - "127.0.0.1:8443:8443"
     volumes:
       - ../waf/templates/default.conf.template:/etc/nginx/templates/conf.d/default.conf.template:ro
