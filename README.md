@@ -83,12 +83,6 @@ The import reads all listed secret files. Importing alone does not change passwo
 
 Use `make stop` to stop the applications or `make restart` to restart existing containers. For regular Docker, add `MODE=rootful`, for example `make MODE=rootful stop`. `make clean` removes containers while keeping data; `make fclean` also deletes application database/cache volumes and resets Vault.
 
-### Security and monitoring
-
-- **HTTPS and WAF:** Nginx routes requests to the services. ModSecurity and OWASP CRS inspect incoming traffic, while HTTPS and API rate limits protect access to the application.
-- **Vault:** Store credentials and API keys encrypted. Each service uses its own AppRole credentials to read its secrets. Vault and database traffic use private Docker networks. Keep `infrastructure/vault/data/` together with the initialization record in `infrastructure/cybersec/private/`.
-- **Monitoring:** Prometheus collects backend metrics, host metrics from node-exporter and container metrics from cAdvisor. Grafana displays request rates, latency, CPU and memory usage, and sends email alerts for failed targets, high host memory usage and missing container metrics. Monitoring data stays in the project-local Prometheus and Grafana `data/` directories.
-
 ## Team Information
 
 | Login | Role | Responsibilities |
